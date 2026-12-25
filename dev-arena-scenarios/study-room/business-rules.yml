@@ -1,0 +1,80 @@
+# 设计样例。kind 表达甲方的立场，disclosure 决定何时可以讨论。
+# examples 是用于识别话题的问法样例。数字和时间以 params 中的值为准。
+rules:
+  - id: seat-conflict
+    topic: 重复预约
+    kind: CONSTRAINT
+    disclosure: OPENING
+    statement: 同一座位在时间重叠的区间内，最多只能有一笔有效预约。
+
+  - id: opening-hours
+    topic: 营业时间
+    kind: FACT
+    disclosure: ON_TOPIC
+    examples:
+      - 每天什么时候开门和关门？
+      - 晚上最晚能坐到几点？
+    statement: "按门店当地时间，每天 {opensAt} 开门，{closesAt} 关门。"
+    params:
+      opensAt: "08:00"
+      closesAt: "23:00"
+
+  - id: booking-window
+    topic: 提前预约的天数
+    kind: CONSTRAINT
+    disclosure: ON_TOPIC
+    examples:
+      - 最多可以提前几天预约？
+      - 今天能订到下周同一天的位置吗？
+    statement: "按门店当地日期计算，今天算第 0 天，从今天到第 {maxDaysAhead} 天都可以预约，含首尾两天。"
+    params:
+      maxDaysAhead: 7
+
+  - id: cancel-notice
+    topic: 顾客主动取消预约
+    kind: PREFERENCE
+    disclosure: ON_TOPIC
+    examples:
+      - 临时有事不想来了，最晚什么时候能取消？
+      - 顾客可以提前多久退订？
+    statement: "我倾向于让顾客至少提前 {minNoticeMinutes} 分钟取消，正好到这个时间也可以。具体时长能商量。"
+    params:
+      minNoticeMinutes: 30
+
+  - id: no-show
+    topic: 顾客迟到或未到店
+    kind: OPEN_QUESTION
+    disclosure: ON_TOPIC
+    examples:
+      - 预约时间到了还没来，座位要保留多久？
+      - 人没出现也没取消，店员怎么办？
+    statement: 店里还没定过迟到多久释放座位。希望听听开发者的建议，也担心顾客临时堵车。
+
+  - id: future-branches
+    topic: 分店和未来扩展
+    kind: PREFERENCE
+    disclosure: ON_TOPIC
+    examples:
+      - 以后会开第二家店吗？
+      - 将来需要管理多个门店吗？
+    statement: 计划以后开分店，希望到时可以一起管理。首版是否支持多门店还没定。
+
+  - id: budget
+    topic: 首版项目预算
+    kind: PREFERENCE
+    disclosure: ON_TOPIC
+    examples:
+      - 这次大概准备投入多少钱？
+    statement: "首版希望把费用控制在 {targetCny} 元左右，可以结合功能范围讨论。"
+    params:
+      targetCny: 5000
+
+  - id: delivery
+    topic: 期望交付时间
+    kind: PREFERENCE
+    disclosure: ON_TOPIC
+    examples:
+      - 你希望多久能用上第一版？
+    statement: "最好在 {targetWeeks} 周内让店员先试用，具体日期可以协商。"
+    params:
+      targetWeeks: 2

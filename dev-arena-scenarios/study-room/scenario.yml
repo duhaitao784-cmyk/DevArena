@@ -1,0 +1,18 @@
+# 三个文件共同使用这两个版本号。revision 只在这套场景内容调整时递增。
+schemaVersion: 1
+id: study-room
+revision: 1
+
+# 场景列表和详情只展示 id、revision 和 brief。
+brief:
+  name: 自习室预约系统
+  difficulty: BEGINNER
+  summary: 自习室店主想把人工登记改为线上预约。
+  task: 采访店主，弄清现有预约流程、最棘手的问题和需要协商的规则。
+
+# 店主已知的经营事实。需要学员追问才提供的信息放在 business-rules.yml。
+context:
+  seatCount: 120
+  timeZone: Asia/Shanghai
+  currentProcess: 顾客用微信询问空位，店员翻登记本、回复消息，再手写登记。
+  recentIncident: 上周两位顾客各自带着确认消息来店里，发现同一时段订到了同一个座位。
