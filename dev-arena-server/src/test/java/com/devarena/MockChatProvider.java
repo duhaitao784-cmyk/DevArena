@@ -1,0 +1,74 @@
+package com.devarena;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 只监听回环地址，模拟 OpenAI 和 DeepSeek 共用的 Chat Completions 协议。 */
+final class MockChatProvider implements AutoCloseable {
+
+    static final String API_KEY = "local-test-key";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private final HttpServer server;
+    private final String baseUrl;
+    private volatile JsonNode lastRequest;
+
+    MockChatProvider(String prefix) throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext(prefix + "/chat/completions", this::complete);
+        server.start();
+        baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + prefix;
+    }
+
+    String baseUrl() {
+        return baseUrl;
+    }
+
+    JsonNode lastRequest() {
+        return lastRequest;
+    }
+
+    @Override
+    public void close() {
+        server.stop(0);
+    }
+
+    private void complete(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            JsonNode request = JSON.readTree(exchange.getRequestBody());
+            lastRequest = request;
+            if (!("Bearer " + API_KEY).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                exchange.sendResponseHeaders(401, -1);
+            } else if (request.toString().contains("模拟上游故障")) {
+                respond(exchange, 500, "application/json", "{\"error\":{\"message\":\"private-detail\"}}");
+            } else if (request.path("stream").asBoolean(false)) {
+                respond(exchange, 200, "text/event-stream", """
+                        data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[{"index":0,"delta":{"role":"assistant","content":"共有"}}]}
+
+                        data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[{"index":0,"delta":{"content":"120 个座位。"},"finish_reason":"stop"}]}
+
+                        data: [DONE]
+
+                        """);
+            } else {
+                respond(exchange, 200, "application/json", """
+                        {"id":"c2","object":"chat.completion","created":1,"model":"local-test-model",
+                         "choices":[{"index":0,"message":{"role":"assistant","content":"现在靠手写登记。"},"finish_reason":"stop"}]}
+                        """);
+            }
+        }
+    }
+
+    private static void respond(HttpExchange exchange, int status, String type, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", type);
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+    }
+}

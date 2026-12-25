@@ -1,0 +1,33 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+
+spring:
+  application:
+    name: dev-arena-server
+  config:
+    # 工作目录可以是 dev-arena-server 或 DevArena。后端目录下的文件优先。
+    import:
+      - "optional:file:./.env[.properties]"
+      - "optional:file:./dev-arena-server/.env[.properties]"
+  profiles:
+    default: demo
+  mvc:
+    async:
+      request-timeout: 120s
+  ai:
+    # 默认使用本地演示模型。启用 deepseek 或 openai 时才向对应服务发送对话。
+    model:
+      chat: none
+      embedding: none
+      image: none
+      moderation: none
+      decision: none
+      audio:
+        speech: none
+        transcription: none
+
+# 避免流式聚合器多次输出上游错误正文，统一由 ChatException 记录异常类型。
+logging:
+  level:
+    org.springframework.ai.chat.model.MessageAggregator: "OFF"

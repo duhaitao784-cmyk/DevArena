@@ -1,0 +1,37 @@
+@baseUrl = http://127.0.0.1:8080
+@sessionId = study-room-01
+
+### 1. 询问业务背景
+POST {{baseUrl}}/api/v1/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{sessionId}}",
+  "message": "你好，你想做一个什么样的系统？"
+}
+
+### 2. 沿用同一个会话，流式追问
+POST {{baseUrl}}/api/v1/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "sessionId": "{{sessionId}}",
+  "message": "能举一个最近遇到的具体例子吗？"
+}
+
+### 3. 省略 sessionId，创建独立会话
+POST {{baseUrl}}/api/v1/chat
+Content-Type: application/json
+
+{
+  "message": "店里一共有多少个座位？"
+}
+
+### 4. 校验空消息，预期 HTTP 400
+POST {{baseUrl}}/api/v1/chat
+Content-Type: application/json
+
+{
+  "message": "   "
+}

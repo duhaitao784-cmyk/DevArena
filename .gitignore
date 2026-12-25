@@ -1,0 +1,25 @@
+# Build output and IDE metadata
+target/
+out/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+
+# Local credentials and runtime files
+.env
+.env.*
+!.env.example
+application-local.yml
+application-local.yaml
+application-local.properties
+*.log
+logs/
+*.http.private.env.json
+http-client.private.env.json
+
+# OS files
+.DS_Store
+Thumbs.db

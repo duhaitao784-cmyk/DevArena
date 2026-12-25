@@ -1,0 +1,78 @@
+package com.devarena;
+
+import java.io.IOException;
+
+import com.devarena.agent.client.ClientAgent;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import reactor.test.StepVerifier;
+import tools.jackson.databind.JsonNode;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 在回环地址上模拟模型提供商，覆盖 Spring AI 和 SDK 的实际 HTTP 请求。 */
+@SpringBootTest(properties = {"spring.ai.openai.max-retries=0", "spring.ai.openai.timeout=5s"})
+@ActiveProfiles("openai")
+class ClientAgentTest extends ChatProviderTest {
+
+    private static MockChatProvider provider;
+
+    @Autowired
+    ClientAgent agent;
+
+    @DynamicPropertySource
+    static void localProvider(DynamicPropertyRegistry properties) throws IOException {
+        provider = new MockChatProvider("/v1");
+        properties.add("OPENAI_BASE_URL", provider::baseUrl);
+        properties.add("OPENAI_API_KEY", () -> MockChatProvider.API_KEY);
+        properties.add("OPENAI_MODEL", () -> "local-test-model");
+    }
+
+    @AfterAll
+    static void stopProvider() {
+        provider.close();
+    }
+
+    @Test
+    void sendsRoleAndHistoryAcrossStreamingAndBlockingCalls() {
+        String question = "有多少座位？请保留 {seatCount} 这个占位符";
+        StepVerifier.create(agent.stream("one", question))
+                .expectNext("共有", "120 个座位。")
+                .verifyComplete();
+        assertThat(provider.lastRequest().get("model").asString()).isEqualTo("local-test-model");
+        JsonNode messages = provider.lastRequest().get("messages");
+        assertThat(messages.size()).isEqualTo(2);
+        assertThat(messages.get(0).get("role").asString()).isEqualTo("system");
+        assertThat(messages.get(0).get("content").asString()).contains("自习室", "120");
+        assertThat(messages.get(1).get("content").asString()).isEqualTo(question);
+
+        assertThat(agent.reply("one", "如何预约？")).isEqualTo("现在靠手写登记。");
+        messages = provider.lastRequest().get("messages");
+        assertThat(messages.size()).isEqualTo(4);
+        assertThat(messages.get(1).get("content").asString()).isEqualTo(question);
+        assertThat(messages.get(2).get("role").asString()).isEqualTo("assistant");
+        assertThat(messages.get(2).get("content").asString()).isEqualTo("共有120 个座位。");
+        assertThat(messages.get(3).get("content").asString()).isEqualTo("如何预约？");
+
+        agent.reply("two", "新会话");
+        assertThat(provider.lastRequest().get("messages").size()).isEqualTo(2);
+    }
+
+    @Test
+    void limitsHistoryToTenCompleteExchanges() {
+        for (int i = 1; i <= 12; i++) {
+            agent.reply("long-session", "第 " + i + " 轮");
+        }
+        JsonNode messages = provider.lastRequest().get("messages");
+        // 系统提示词、前十轮问答、本轮问题。
+        assertThat(messages.size()).isEqualTo(22);
+        assertThat(messages.get(0).get("role").asString()).isEqualTo("system");
+        assertThat(messages.get(1).get("content").asString()).isEqualTo("第 2 轮");
+        assertThat(messages.get(21).get("content").asString()).isEqualTo("第 12 轮");
+    }
+}

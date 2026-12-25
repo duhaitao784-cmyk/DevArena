@@ -1,0 +1,18 @@
+spring:
+  ai:
+    model:
+      chat: deepseek
+    deepseek:
+      base-url: https://api.deepseek.com
+      api-key: ${DEEPSEEK_API_KEY:}
+      chat:
+        model: ${DEEPSEEK_MODEL:deepseek-flash}
+        thinking:
+          type: disabled
+    retry:
+      max-attempts: 2
+
+# 重试监听器会输出上游错误正文。由 ChatException 统一记录异常类型。
+logging:
+  level:
+    org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: "OFF"

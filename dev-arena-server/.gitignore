@@ -1,0 +1,5 @@
+# 即使在后端目录单独初始化 Git，也要忽略本机密钥和 IDEA 运行配置。
+.env
+.env.*
+!.env.example
+.idea/
