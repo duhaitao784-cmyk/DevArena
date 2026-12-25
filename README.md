@@ -2,7 +2,7 @@
 
 DevArena 是一个软件工程实战平台。第一个练习是和自习室店主沟通预约系统的需求。你扮演开发者，可以先问店主每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前提供 [Java 后端](dev-arena-server/) 的 V0.1 版本，使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。无需数据库或前端。
+当前 [Java 后端](dev-arena-server/) 已支持多轮对话和场景查询（V0.2.2），使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。无需数据库或前端。
 
 ## 启动本地演示
 
@@ -19,6 +19,47 @@ Set-Location .\dev-arena-server
 首次构建会下载 Maven 和依赖。macOS 或 Linux 可在后端目录使用 `sh ./mvnw spring-boot:run`。服务默认只监听 `127.0.0.1:8080`，按 `Ctrl+C` 停止。
 
 默认的 `demo` 模式返回带有“【本地演示】”标识的固定文案，方便调试接口和会话。它不需要密钥，也不会把消息发给外部服务。
+
+## 查询项目场景
+
+启动日志出现 `已加载 1 个项目场景 [study-room]` 后，可以在 [requests.http](dev-arena-server/requests.http) 中执行第 5 至 7 个请求。场景查询只读取内存，不调用大模型。
+
+| GET 请求 | 结果 |
+| --- | --- |
+| `/api/v1/scenarios` | 按场景 ID 排序的公开简介数组 |
+| `/api/v1/scenarios/study-room` | 自习室预约系统的公开简介 |
+| `/api/v1/scenarios/unknown-scenario` | HTTP 404，错误码 `SCENARIO_NOT_FOUND` |
+
+列表中的每一项和详情使用相同的公开字段。以下是 [自习室场景](dev-arena-scenarios/study-room/) 的详情响应。
+
+```json
+{
+  "id": "study-room",
+  "revision": 1,
+  "brief": {
+    "name": "自习室预约系统",
+    "difficulty": "BEGINNER",
+    "summary": "自习室店主想把人工登记改为线上预约。",
+    "task": "采访店主，弄清现有预约流程、最棘手的问题和需要协商的规则。"
+  }
+}
+```
+
+### 加载与校验
+
+[ScenarioLoader](dev-arena-server/src/main/java/com/devarena/scenario/loader/ScenarioLoader.java) 在启动时读取每个场景子目录中的三个文件。[ScenarioService](dev-arena-server/src/main/java/com/devarena/scenario/service/ScenarioService.java) 按 ID 保存只读快照。修改外部 YAML 后重启应用即可生效。
+
+- [scenario.yml](dev-arena-scenarios/study-room/scenario.yml) 定义场景 ID、版本、公开简介和经营背景。目录名必须与 `id` 一致。目前支持 `schemaVersion: 1`，整套内容版本 `revision` 为正整数。
+- [client-profile.yml](dev-arena-scenarios/study-room/client-profile.yml) 定义甲方身份、优先级和沟通风格。
+- [business-rules.yml](dev-arena-scenarios/study-room/business-rules.yml) 定义业务规则。规则 ID 在同一场景内唯一，`ON_TOPIC` 规则需要提供示例问法，`statement` 中的占位符必须与 `params` 匹配。
+
+`context` 和 `params` 是一层键值表，值可以是字符串、整数或布尔值。日期、时间以及容易被 YAML 当作布尔值的文本请加引号。没有值的可选字段可以省略。文件会按字段名严格校验，报错中的 `rules[1].kind` 指第二条规则的 `kind`。
+
+从仓库根目录或后端目录启动时，默认读取仓库中的 `dev-arena-scenarios/`。也可在 `.env` 设置 `DEVARENA_SCENARIOS_PATH=D:/training/scenarios`，或使用启动参数 `--devarena.scenarios.path=D:/training/scenarios`。路径应指向包含多个场景子目录的父目录。新建场景时可复制整个 `study-room` 目录，修改目录名和 `id`，再调整其余字段。
+
+指定的目录优先，应用不会把多个来源的场景混在一起。目录为空、缺少文件或配置不合法时，启动会失败并给出诊断信息。未指定目录且找不到默认外部目录时，使用构建时打包进 JAR 的场景示例。需要保密的场景请放在仓库外单独管理。
+
+场景接口不会返回经营背景、甲方档案或业务规则。V0.2.2 的对话仍使用 [原有甲方提示词](dev-arena-server/src/main/resources/prompts/client-agent.st)，尚未把选定的场景绑定到对话。
 
 ## 接入真实模型
 

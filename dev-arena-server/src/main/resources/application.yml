@@ -2,6 +2,11 @@ server:
   address: 127.0.0.1
   port: 8080
 
+devarena:
+  scenarios:
+    # 指向包含各场景子目录的根目录。留空时自动寻找 dev-arena-scenarios。
+    path: ${DEVARENA_SCENARIOS_PATH:}
+
 spring:
   application:
     name: dev-arena-server

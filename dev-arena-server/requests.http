@@ -35,3 +35,15 @@ Content-Type: application/json
 {
   "message": "   "
 }
+
+### 5. 查询场景列表（不调用大模型）
+GET {{baseUrl}}/api/v1/scenarios
+Accept: application/json
+
+### 6. 查看自习室场景的公开简介
+GET {{baseUrl}}/api/v1/scenarios/study-room
+Accept: application/json
+
+### 7. 查询不存在的场景，预期 HTTP 404 SCENARIO_NOT_FOUND
+GET {{baseUrl}}/api/v1/scenarios/unknown-scenario
+Accept: application/json
