@@ -7,8 +7,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,50 +36,23 @@ class StudyRoomAppTest {
     private static final String CREATE = "/reservations";
     private static final String AVAILABLE = "/seats/available";
     private static final HttpClient HTTP = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
-    private static Process process;
+    private static SampleLearner sample;
     private static String base;
 
     @BeforeAll
     static void start() throws Exception {
-        Path source = Path.of("dev-arena-examples/learner-app/LearnerApp.java");
-        if (!Files.isRegularFile(source)) {
-            source = Path.of("..").resolve(source);
-        }
-        var java = Path.of(System.getProperty("java.home"), "bin", "java");
-        process = new ProcessBuilder(java.toString(), "-Dfile.encoding=UTF-8", "-Dlearner.now=" + DATE + "T07:31",
-                source.toString(), "study-room", "0").redirectErrorStream(true).start();
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var ready = executor.submit(() -> {
-                var reader = process.inputReader(StandardCharsets.UTF_8);
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (line.startsWith("DevArena study-room ")) {
-                        return URI.create(line.substring(line.indexOf("http://")));
-                    }
-                }
-                throw new IOException("示例应用未启动");
-            });
-            try {
-                var url = ready.get(20, TimeUnit.SECONDS);
-                assertThat(url.getHost()).isEqualTo("127.0.0.1");
-                assertThat(url.getPath()).isEqualTo("/dev-arena/v1/manifest");
-                base = url.resolve("/dev-arena/v1/study-room").toString();
-                var manifest = HTTP.send(HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(5)).build(),
-                        HttpResponse.BodyHandlers.ofString());
-                assertThat(JSON.readTree(manifest.body()).get("capabilities").size()).isEqualTo(4);
-            } finally {
-                if (!ready.isDone()) {
-                    process.destroyForcibly();
-                }
-            }
-        }
+        sample = SampleLearner.start(DATE + "T07:31");
+        base = sample.manifest().resolve("/dev-arena/v1/study-room").toString();
+        var manifest = HTTP.send(HttpRequest.newBuilder(sample.manifest()).timeout(Duration.ofSeconds(5)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(JSON.readTree(manifest.body()).get("capabilities").size()).isEqualTo(4);
     }
 
     @AfterAll
     static void stop() throws InterruptedException {
         HTTP.shutdownNow();
-        if (process != null) {
-            process.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
+        if (sample != null) {
+            sample.close();
         }
     }
 

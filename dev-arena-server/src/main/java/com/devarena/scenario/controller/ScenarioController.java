@@ -2,6 +2,7 @@ package com.devarena.scenario.controller;
 
 import java.util.List;
 
+import com.devarena.acceptance.StudyRoomSuite;
 import com.devarena.common.exception.ChatException;
 import com.devarena.common.response.ApiError;
 import com.devarena.integration.model.IntegrationContract;
@@ -51,5 +52,11 @@ public class ScenarioController {
     public Resource studyRoomContract() {
         scenarios.findById("study-room").orElseThrow(ChatException::scenarioNotFound);
         return new ClassPathResource("contracts/study-room-v1.yaml");
+    }
+
+    @GetMapping("/study-room/acceptance-cases")
+    public StudyRoomSuite studyRoomAcceptanceCases() {
+        scenarios.findById("study-room").orElseThrow(ChatException::scenarioNotFound);
+        return StudyRoomSuite.current();
     }
 }

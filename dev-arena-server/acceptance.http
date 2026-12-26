@@ -1,0 +1,86 @@
+# 后端使用 mysql Profile，无需调用模型。另开终端在仓库根目录运行 java dev-arena-examples/learner-app/LearnerApp.java
+# 第 2 步会创建新项目。完成一次接入后，可以单独重复第 5 步。每轮都会在学员应用内实际创建并取消测试预约。
+@baseUrl = http://127.0.0.1:8080/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 查看本版验收用例和所需能力。仅查看清单无需启用 MySQL
+GET {{baseUrl}}/scenarios/study-room/acceptance-cases
+
+> {%
+    client.assert(response.status === 200 && response.body.cases.length === 15, "请启动支持自习室验收的后端");
+    client.global.set("acceptanceSuite", response.body.suiteVersion);
+    client.global.set("acceptanceCount", String(response.body.cases.length));
+%}
+
+### 2. 新建一条独立的自习室训练项目
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{
+  "name": "自习室 · 自动验收",
+  "scenarioId": "study-room"
+}
+
+> {%
+    client.assert(response.status === 201, "请开启 mysql 并检查数据库连接");
+    client.global.set("acceptanceProject", String(response.body.id));
+%}
+
+### 3. 绑定本机学员应用
+PUT {{baseUrl}}/projects/{{acceptanceProject}}/integration
+Content-Type: application/json
+
+{"baseUrl": "{{learnerUrl}}", "version": 0}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNCHECKED", "请检查项目、接入版本和端口");
+    client.global.set("acceptanceVersion", String(response.body.version));
+%}
+
+### 4. 检查应用清单。更换应用版本后可重新运行本步
+POST {{baseUrl}}/projects/{{acceptanceProject}}/integration/check
+Content-Type: application/json
+
+{"version": {{acceptanceVersion}}}
+
+> {%
+    client.assert(response.status === 200, "请核对接入版本");
+    client.global.set("acceptanceVersion", String(response.body.version));
+    client.assert(response.body.status === "CONNECTED", response.body.message || "请启动自习室示例应用");
+    client.assert(response.body.manifest.capabilities.length === 4, "请实现并声明全部四个自习室动作");
+%}
+
+### 5. 一次请求执行整套验收。以下断言针对仓库自带的正常示例
+POST {{baseUrl}}/projects/{{acceptanceProject}}/acceptance/run
+Content-Type: application/json
+
+{"version": {{acceptanceVersion}}}
+
+> {%
+    client.assert(response.status === 200, response.body.message || "未能启动验收，请检查项目和接入信息");
+    const report = response.body;
+    client.assert(report.suiteVersion === client.global.get("acceptanceSuite"), "请重新获取用例清单");
+    client.assert(report.status === "PASSED", "请查看 checks 中的失败或阻塞步骤，以及 cleanup.pending");
+    client.assert(String(report.total) === client.global.get("acceptanceCount") && report.passed === report.total, "应通过全部用例");
+    client.assert(report.cleanup.status === "VERIFIED" && report.cleanup.verifiedCancelled === 2 && report.cleanup.pending.length === 0, "测试预约尚未确认清理完毕");
+    client.assert(report.cleanup.seatCheck === "AVAILABLE", "请复核验收后的座位可用性");
+    client.global.set("acceptanceDate", report.slot.date);
+    client.global.set("acceptanceStart", report.slot.startTime);
+    client.global.set("acceptanceEnd", report.slot.endTime);
+    client.global.set("acceptanceSeat", report.seatId);
+%}
+
+### 6. 通过原业务接口验证本轮使用的座位已可再次预约
+GET {{baseUrl}}/projects/{{acceptanceProject}}/integration/study-room/seats/available?version={{acceptanceVersion}}&date={{acceptanceDate}}&startTime={{acceptanceStart}}&endTime={{acceptanceEnd}}
+
+> {%
+    client.assert(response.status === 200 && response.body.availableSeatIds.includes(client.global.get("acceptanceSeat")), "验收结束后座位应重新可用");
+%}
+
+### 7. 复查项目接入版本。验收不覆盖上次连接检查的快照
+GET {{baseUrl}}/projects/{{acceptanceProject}}/integration
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "连接快照应保持不变");
+    client.assert(String(response.body.version) === client.global.get("acceptanceVersion"), "验收不应递增接入版本");
+%}

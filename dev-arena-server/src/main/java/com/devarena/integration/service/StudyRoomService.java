@@ -12,6 +12,7 @@ import com.devarena.integration.model.StudyRoom.Reservation;
 import com.devarena.integration.model.StudyRoom.Status;
 import com.devarena.integration.model.StudyRoomAction;
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -27,6 +28,13 @@ import static com.devarena.integration.model.StudyRoomAction.QUERY_RESERVATION;
 public class StudyRoomService {
 
     public record Creation(boolean created, Reservation reservation) {
+    }
+
+    /** 已通过写入前的复核，但无法确认创建结果。调用者可以据此保留原请求号。 */
+    public static final class UnconfirmedCreation extends ApiException {
+        private UnconfirmedCreation(ApiException cause) {
+            super(cause.status(), cause.error().code(), cause.getMessage(), cause);
+        }
     }
 
     private final IntegrationService integrations;
@@ -57,9 +65,22 @@ public class StudyRoomService {
         StudyRoom.requireId(request.customerId());
         StudyRoom.requireId(request.seatId());
         StudyRoom.requireSlot(request.date(), request.startTime(), request.endTime());
-        var reply = call(projectId, version, CREATE_RESERVATION, null,
-                Map.of("requestId", request.requestId(), "customerId", request.customerId(), "seatId", request.seatId(),
-                        "date", request.date(), "startTime", request.startTime(), "endTime", request.endTime()));
+        int port = integrations.studyRoomPort(projectId, version, CREATE_RESERVATION);
+        try {
+            var reply = send(port, projectId, version, CREATE_RESERVATION, null,
+                    Map.of("requestId", request.requestId(), "customerId", request.customerId(), "seatId", request.seatId(),
+                            "date", request.date(), "startTime", request.startTime(), "endTime", request.endTime()));
+            return creation(reply, projectId, request);
+        } catch (BusinessRejection ex) {
+            throw ex;
+        } catch (ApiException ex) {
+            throw new UnconfirmedCreation(ex);
+        } catch (DataAccessException ex) {
+            throw new UnconfirmedCreation(ApiException.databaseUnavailable(ex));
+        }
+    }
+
+    private Creation creation(LearnerHttpClient.Reply reply, long projectId, Create request) {
         var row = reservation(reply, projectId, request.customerId());
         boolean created = reply.status() == 201;
         // 首次创建必须确认成功。按原请求号重试时，已有预约可能已经取消。
@@ -103,6 +124,11 @@ public class StudyRoomService {
     private LearnerHttpClient.Reply call(long projectId, int version, StudyRoomAction action,
                                          String reservationId, Map<String, String> fields) {
         int port = integrations.studyRoomPort(projectId, version, action);
+        return send(port, projectId, version, action, reservationId, fields);
+    }
+
+    private LearnerHttpClient.Reply send(int port, long projectId, int version, StudyRoomAction action,
+                                         String reservationId, Map<String, String> fields) {
         var reply = client.studyRoom(port, projectId, action, reservationId, fields);
         integrations.requireUnchanged(projectId, version);
         if (reply.failure() != null) {
@@ -142,12 +168,19 @@ public class StudyRoomService {
     private record Rejection(String code) {
     }
 
+    /** 供自动验收区分已校验的业务拒绝与网络、接入等故障。 */
+    public static final class BusinessRejection extends ApiException {
+        private BusinessRejection(Reason reason) {
+            super(reason.status, reason.name(), reason.message);
+        }
+    }
+
     private ApiException rejection(LearnerHttpClient.Reply reply, StudyRoomAction action) {
         var error = read(reply, Rejection.class);
         for (var reason : Reason.values()) {
             if (reason.name().equals(error.code()) && reason.status.value() == reply.status()
                     && reason.actions.contains(action)) {
-                return new ApiException(reason.status, reason.name(), reason.message);
+                return new BusinessRejection(reason);
             }
         }
         return invalidResponse();

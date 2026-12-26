@@ -82,8 +82,15 @@ public class IntegrationService {
                 result.errorCode(), manifest, checkedAt, elapsed));
     }
 
-    /** 业务操作只复核绑定，不更新上次手动连接检查的快照，也不自动切换应用。 */
-    int studyRoomPort(long projectId, int version, StudyRoomAction action) {
+    /** 验收启动前一次性确认所有必需能力，避免创建预约后才发现应用无法取消。 */
+    public ApplicationManifest requireStudyRoomSuite(long projectId, int version) {
+        return studyRoomTarget(projectId, version, StudyRoomAction.values()).manifest();
+    }
+
+    private record StudyRoomTarget(int port, ApplicationManifest manifest, IntegrationContract contract) {
+    }
+
+    private StudyRoomTarget studyRoomTarget(long projectId, int version, StudyRoomAction... required) {
         var project = projects.writable(projects.get(projectId));
         if (!"study-room".equals(project.getScenarioId())) {
             throw new ApiException(HttpStatus.CONFLICT, "STUDY_ROOM_REQUIRED", "该项目不属于自习室场景");
@@ -93,11 +100,20 @@ public class IntegrationService {
             throw new ApiException(HttpStatus.CONFLICT, "INTEGRATION_NOT_CONNECTED", "请先绑定学员应用并通过连接检查");
         }
         var saved = manifest(target);
-        if (!saved.capabilities().contains(action.name())) {
-            throw new ApiException(HttpStatus.CONFLICT, "CAPABILITY_NOT_DECLARED", "已连接应用未声明该业务能力");
+        for (var action : required) {
+            if (!saved.capabilities().contains(action.name())) {
+                throw new ApiException(HttpStatus.CONFLICT, "CAPABILITY_NOT_DECLARED", "已连接应用未声明业务能力 " + action.name());
+            }
         }
         var contract = IntegrationContract.forScenario(project.getScenarioId(), project.getScenarioRevision());
-        var live = probe.check(target.port(), contract);
+        return new StudyRoomTarget(target.port(), saved, contract);
+    }
+
+    /** 业务操作只复核绑定，不更新上次手动连接检查的快照，也不自动切换应用。 */
+    int studyRoomPort(long projectId, int version, StudyRoomAction action) {
+        var target = studyRoomTarget(projectId, version, action);
+        var saved = target.manifest();
+        var live = probe.check(target.port(), target.contract());
         if (live.errorCode() == CheckFailure.CHECK_TIMEOUT) {
             throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "APPLICATION_TIMEOUT", "复核学员应用清单超时，未发起业务请求");
         }

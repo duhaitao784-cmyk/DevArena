@@ -107,4 +107,4 @@ java "-Dlearner.cancelNoticeMinutes=15" .\dev-arena-examples\learner-app\Learner
 
 **写入超时或调用中途解绑时，学员应用可能已完成写入。** 平台不会自动重发或回滚远端操作。先核对原应用和项目，创建时用原 `requestId` 和完全相同的参数重试，取消时可先查询原预约状态。应用更换或数据清空后，原应用中的去重记录无法提供保证。
 
-目前由开发者主动发起这些操作。清单检查通过、一次预约成功，都不代表已完成全部需求的自动验收。
+V0.5.3 支持[自动验收](acceptance.md)。它复用以上四项业务操作，在真实学员应用上运行 15 项检查。可用 [acceptance.http](../dev-arena-server/acceptance.http) 查看结果，也可继续按本文逐步手动联调。

@@ -1,0 +1,497 @@
+package com.devarena;
+
+import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import com.devarena.project.dto.CreateProjectRequest;
+import com.devarena.project.dto.UpdateProjectRequest;
+import com.devarena.project.entity.Project;
+import com.devarena.project.service.ProjectService;
+import com.sun.net.httpserver.HttpExchange;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
+@ActiveProfiles({"demo", "mysql"})
+@AutoConfigureMockMvc
+class AcceptanceIT extends MySqlIntegrationTestSupport {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestTime {
+        @Bean
+        @Primary
+        Clock fixedClock() {
+            return Clock.fixed(Instant.parse("2030-05-31T23:31:00Z"), ZoneOffset.UTC);
+        }
+    }
+
+    private static final HttpClient HTTP = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
+    private static SampleLearner sample;
+    private static MockLearnerApp app;
+
+    @DynamicPropertySource
+    static void applications(DynamicPropertyRegistry properties) throws Exception {
+        sample = SampleLearner.start("2030-06-01T07:31");
+        app = new MockLearnerApp();
+        properties.add("devarena.integration.allowed-ports", () -> app.port() + "," + sample.manifest().getPort());
+        properties.add("devarena.integration.timeout-ms", () -> 5000);
+    }
+
+    @AfterAll
+    static void stop() throws Exception {
+        HTTP.shutdownNow();
+        if (app != null) {
+            app.close();
+        }
+        if (sample != null) {
+            sample.close();
+        }
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired ProjectService projects;
+    @Autowired JdbcTemplate jdbc;
+
+    private long project;
+    private String integration;
+    private String run;
+
+    @BeforeEach
+    void setup() {
+        project = projects.create(new CreateProjectRequest("自习室验收", "study-room")).getId();
+        integration = "/api/v1/projects/" + project + "/integration";
+        run = "/api/v1/projects/" + project + "/acceptance/run";
+        app.handle(exchange -> forward(exchange).send(exchange));
+    }
+
+    @Test
+    void runsAllCasesAgainstTheRealSampleTwiceWithoutChangingManualBookingsOrProjectData() throws Exception {
+        var snapshot = connect("http://127.0.0.1:" + sample.manifest().getPort());
+        String reservations = integration + "/study-room/reservations";
+        var manual = send(post(reservations).param("version", "2").content("""
+                {"requestId":"manual","customerId":"real","seatId":"S001",
+                 "date":"2030-06-02","startTime":"09:00","endTime":"10:00"}
+                """), 201);
+        var before = seats();
+        var cases = send(get("/api/v1/scenarios/study-room/acceptance-cases"), 200);
+        var report = execute();
+        assertThat(report.get("status").asString()).isEqualTo("PASSED");
+        assertThat(report.get("projectId").asLong()).isEqualTo(project);
+        assertThat(report.get("suiteVersion")).isEqualTo(cases.get("suiteVersion"));
+        assertThat(report.get("applicationVersion")).isEqualTo(snapshot.at("/manifest/applicationVersion"));
+        assertThat(report.get("integrationVersion").asInt()).isEqualTo(2);
+        assertThat(report.at("/slot/date").asString()).isEqualTo("2030-06-02");
+        assertThat(report.get("seatId").asString()).isEqualTo("S002");
+        assertThat(report.get("passed").asInt()).isEqualTo(15);
+        assertThat(report.get("checks").valueStream().map(item -> item.get("id").asString()).toList())
+                .isEqualTo(cases.get("cases").valueStream().map(item -> item.get("id").asString()).toList());
+        assertThat(step(report, "REJECT_OVERLAP").get("code").asString()).isEqualTo("SEAT_CONFLICT");
+        assertThat(step(report, "LAST_BOOKABLE_DAY").at("/slot/date").asString()).isEqualTo("2030-06-08");
+        assertThat(step(report, "OUTSIDE_WINDOW").at("/slot/date").asString()).isEqualTo("2030-06-09");
+        assertThat(report.at("/cleanup/status").asString()).isEqualTo("VERIFIED");
+        assertThat(report.at("/cleanup/verifiedCancelled").asInt()).isEqualTo(2);
+        assertThat(report.at("/cleanup/seatCheck").asString()).isEqualTo("AVAILABLE");
+        assertThat(report.at("/cleanup/pending").size()).isZero();
+        var second = execute();
+        assertThat(second.get("status").asString()).isEqualTo("PASSED");
+        assertThat(second.get("runId")).isNotEqualTo(report.get("runId"));
+        assertThat(seats()).isEqualTo(before);
+        assertThat(send(get(reservations + "/" + manual.get("reservationId").asString())
+                .param("version", "2").param("customerId", "real"), 200)).isEqualTo(manual);
+        assertThat(send(get(integration), 200)).isEqualTo(snapshot);
+        for (var table : List.of("conversation", "agent_execution", "requirement")) {
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE project_id = ?", Long.class, project))
+                    .isZero();
+        }
+    }
+
+    @Test
+    void rejectsUnknownInputsAndIncompleteOrStaleBindingsBeforeSendingAnyBusinessRequest() throws Exception {
+        int before = app.calls();
+        for (var body : List.of("{}", "null", "{\"version\":-1}", "{\"version\":\"2\"}", "{\"version\":1.5}",
+                "{\"version\":0,\"baseUrl\":\"http://localhost:8081\"}", "{\"version\":0,\"seatId\":\"S001\"}")) {
+            assertThat(send(post(run).content(body), 400).get("code").asString()).isEqualTo("INVALID_REQUEST");
+        }
+        error(post(run).content("{\"version\":0}"), "INTEGRATION_NOT_CONNECTED");
+        long tea = projects.create(new CreateProjectRequest("茶饮店", "tea-shop")).getId();
+        error(post("/api/v1/projects/" + tea + "/acceptance/run").content("{\"version\":0}"), "STUDY_ROOM_REQUIRED");
+        assertThat(app.calls()).isEqualTo(before);
+        app.reply(MockLearnerApp.MANIFEST);
+        connect(app.url());
+        error(post(run).content("{\"version\":1}"), "INTEGRATION_VERSION_CONFLICT");
+        error(request(), "CAPABILITY_NOT_DECLARED");
+        projects.update(project, new UpdateProjectRequest(null, Project.Status.ARCHIVED));
+        error(request(), "PROJECT_ARCHIVED");
+        assertThat(app.calls()).isEqualTo(before + 1);
+    }
+
+    @Test
+    void aFullRoomBlocksTheRunWithoutCreatingOrCancellingAnything() throws Exception {
+        connect(app.url());
+        var writes = new AtomicInteger();
+        app.handle(exchange -> {
+            if ("POST".equals(exchange.getRequestMethod())) {
+                writes.incrementAndGet();
+            }
+            var response = forward(exchange);
+            new Reply(response.status(), response.body().replaceFirst("\\[\"S001\"[^]]*]", "[]")).send(exchange);
+        });
+        var report = execute();
+        assertThat(report.get("status").asString()).isEqualTo("BLOCKED");
+        assertThat(step(report, "SELECT_SEAT").get("code").asString()).isEqualTo("NO_AVAILABLE_SEAT");
+        assertThat(report.get("skipped").asInt()).isEqualTo(11);
+        assertThat(report.at("/cleanup/status").asString()).isEqualTo("NOT_NEEDED");
+        assertThat(writes).hasValue(0);
+    }
+
+    @Test
+    void aWrongWindowBoundaryFailsEvenWhenAllOtherChecksAndCleanupPass() throws Exception {
+        connect(app.url());
+        var first = new AtomicBoolean(true);
+        app.handle(exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/available") && first.getAndSet(false)) {
+                new Reply(422, "{\"code\":\"OUTSIDE_BOOKING_WINDOW\"}").send(exchange);
+            } else {
+                forward(exchange).send(exchange);
+            }
+        });
+        var report = execute();
+        assertThat(report.get("status").asString()).isEqualTo("FAILED");
+        assertThat(report.get("passed").asInt()).isEqualTo(14);
+        assertThat(step(report, "LAST_BOOKABLE_DAY").get("code").asString()).isEqualTo("OUTSIDE_BOOKING_WINDOW");
+        assertThat(step(report, "REBOOK").get("status").asString()).isEqualTo("PASSED");
+        assertThat(report.at("/cleanup/status").asString()).isEqualTo("VERIFIED");
+    }
+
+    @Test
+    void aLongerCancellationNoticeBlocksThisSlotInsteadOfGradingTheNegotiablePolicy() throws Exception {
+        connect(app.url());
+        app.handle(exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/cancel")) {
+                new Reply(422, "{\"code\":\"CANCELLATION_TOO_LATE\"}").send(exchange);
+            } else {
+                forward(exchange).send(exchange);
+            }
+        });
+        var report = execute();
+        assertThat(report.get("status").asString()).isEqualTo("BLOCKED");
+        assertThat(report.get("failed").asInt()).isZero();
+        assertThat(step(report, "CANCEL").get("code").asString()).isEqualTo("CANCELLATION_TOO_LATE");
+        assertThat(report.at("/cleanup/status").asString()).isEqualTo("REVIEW_REQUIRED");
+        assertThat(report.at("/cleanup/pending").size()).isOne();
+    }
+
+    @Test
+    void reportsTheWrongBusinessErrorAndStillReleasesTheFirstBooking() throws Exception {
+        connect(app.url());
+        var before = seats();
+        app.handle(exchange -> {
+            var reply = forward(exchange);
+            new Reply(reply.status(), reply.body().replace("SEAT_CONFLICT", "REQUEST_ID_CONFLICT")).send(exchange);
+        });
+        var report = execute();
+        assertThat(report.get("status").asString()).isEqualTo("FAILED");
+        assertThat(step(report, "REJECT_OVERLAP").get("code").asString()).isEqualTo("REQUEST_ID_CONFLICT");
+        assertThat(step(report, "REBOOK").get("status").asString()).isEqualTo("SKIPPED");
+        assertThat(report.at("/cleanup/verifiedCancelled").asInt()).isOne();
+        assertThat(seats()).isEqualTo(before);
+    }
+
+    @Test
+    void catchesAnApplicationThatAcceptsBothBookingsAndCleansBoth() throws Exception {
+        connect(app.url());
+        var extra = new AtomicReference<String>();
+        var cancelled = new AtomicBoolean();
+        app.handle(exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if (path.contains("/reservations/broken")) {
+                if (path.endsWith("/cancel")) {
+                    cancelled.set(true);
+                }
+                new Reply(200, cancelled.get() ? extra.get().replace("CONFIRMED", "CANCELLED") : extra.get()).send(exchange);
+                return;
+            }
+            var response = forward(exchange);
+            if (response.status() == 201) {
+                extra.set(response.body().replaceFirst("\"reservationId\":\"[^\"]+\"", "\"reservationId\":\"broken\"")
+                        .replace("-first\"", "-overlap\"").replace("-a\"", "-b\"")
+                        .replace("09:00", "09:30").replace("10:00", "10:30"));
+            }
+            if (response.status() == 409) {
+                new Reply(201, extra.get()).send(exchange);
+            } else {
+                response.send(exchange);
+            }
+        });
+        var report = execute();
+        assertThat(report.get("status").asString()).isEqualTo("FAILED");
+        assertThat(step(report, "REJECT_OVERLAP").get("code").asString()).isEqualTo("EXPECTED_REJECTION");
+        assertThat(report.at("/cleanup/verifiedCancelled").asInt()).isEqualTo(2);
+        assertThat(cancelled).isTrue();
+    }
+
+    @Test
+    void catchesFakeCancellationsAndReportsTheUnresolvedOriginalWithoutBlindRetries() throws Exception {
+        connect(app.url());
+        var created = new AtomicReference<String>();
+        var attempts = new AtomicInteger();
+        app.handle(exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/cancel")) {
+                attempts.incrementAndGet();
+                new Reply(200, created.get().replace("CONFIRMED", "CANCELLED")).send(exchange);
+                return;
+            }
+            var response = forward(exchange);
+            if (response.status() == 201) {
+                created.set(response.body());
+            }
+            response.send(exchange);
+        });
+        var report = execute();
+        assertThat(report.get("status").asString()).isEqualTo("FAILED");
+        assertThat(step(report, "QUERY_CANCELLED").get("code").asString()).isEqualTo("RESERVATION_MISMATCH");
+        assertThat(report.at("/cleanup/status").asString()).isEqualTo("REVIEW_REQUIRED");
+        assertThat(report.at("/cleanup/pending/0/reservationId")).isEqualTo(json.readTree(created.get()).get("reservationId"));
+        assertThat(attempts).hasValue(2);
+    }
+
+    @Test
+    void allBusinessChecksPassingIsInsufficientIfTheLastBookingCannotBeReleased() throws Exception {
+        connect(app.url());
+        var cancellations = new AtomicInteger();
+        app.handle(exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/cancel") && cancellations.incrementAndGet() == 3) {
+                new Reply(500, "private-details").send(exchange);
+            } else {
+                forward(exchange).send(exchange);
+            }
+        });
+        var report = execute();
+        assertThat(report.get("passed").asInt()).isEqualTo(15);
+        assertThat(report.get("status").asString()).isEqualTo("BLOCKED");
+        assertThat(report.at("/cleanup/status").asString()).isEqualTo("REVIEW_REQUIRED");
+        assertThat(report.at("/cleanup/verifiedCancelled").asInt()).isOne();
+        assertThat(report.at("/cleanup/pending/0/code").asString()).isEqualTo("APPLICATION_UNAVAILABLE");
+        assertThat(report.at("/cleanup/pending/0/customerId").asString()).endsWith("-b");
+        assertThat(cancellations).hasValue(3);
+    }
+
+    @Test
+    void aSeatThatStaysOccupiedAfterCleanupBlocksSuccessWithoutTouchingOtherBookings() throws Exception {
+        connect(app.url());
+        var cancellations = new AtomicInteger();
+        app.handle(exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/cancel")) {
+                cancellations.incrementAndGet();
+            }
+            var reply = forward(exchange);
+            if (cancellations.get() == 3 && exchange.getRequestURI().getPath().endsWith("/available")) {
+                new Reply(200, reply.body().replace("\"S001\",", "")).send(exchange);
+            } else {
+                reply.send(exchange);
+            }
+        });
+        var report = execute();
+        assertThat(report.get("passed").asInt()).isEqualTo(15);
+        assertThat(report.get("status").asString()).isEqualTo("BLOCKED");
+        assertThat(report.at("/cleanup/verifiedCancelled").asInt()).isEqualTo(2);
+        assertThat(report.at("/cleanup/seatCheck").asString()).isEqualTo("NOT_AVAILABLE");
+        assertThat(cancellations).hasValue(3);
+    }
+
+    @Test
+    void changedManifestBeforeFirstWriteNeverLeavesAnUnsentRequestInTheCleanupList() throws Exception {
+        connect(app.url());
+        var queries = new AtomicInteger();
+        app.handle(exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/available")) {
+                queries.incrementAndGet();
+            }
+            if (queries.get() == 4 && exchange.getRequestURI().getPath().endsWith("/manifest")) {
+                new Reply(200, MockLearnerApp.MANIFEST).send(exchange);
+            } else {
+                forward(exchange).send(exchange);
+            }
+        });
+        var report = execute();
+        assertThat(report.get("status").asString()).isEqualTo("BLOCKED");
+        assertThat(step(report, "CREATE").get("code").asString()).isEqualTo("INTEGRATION_RECHECK_REQUIRED");
+        assertThat(report.at("/cleanup/status").asString()).isEqualTo("NOT_NEEDED");
+        assertThat(report.at("/cleanup/pending").size()).isZero();
+    }
+
+    @Test
+    void lostCreationReplyIsNotRetriedOrReportedAsClean() throws Exception {
+        connect(app.url());
+        var writes = new AtomicInteger();
+        app.handle(exchange -> {
+            var reply = forward(exchange);
+            if ("POST".equals(exchange.getRequestMethod())) {
+                writes.incrementAndGet();
+                new Reply(500, "private-details").send(exchange);
+            } else {
+                reply.send(exchange);
+            }
+        });
+        var report = execute();
+        assertThat(report.get("status").asString()).isEqualTo("BLOCKED");
+        assertThat(step(report, "CREATE").get("code").asString()).isEqualTo("APPLICATION_UNAVAILABLE");
+        assertThat(report.at("/cleanup/pending/0/requestId").asString()).contains(report.get("runId").asString());
+        assertThat(report.at("/cleanup/pending/0/reservationId").isNull()).isTrue();
+        assertThat(report.at("/cleanup/status").asString()).isEqualTo("REVIEW_REQUIRED");
+        assertThat(writes).hasValue(1);
+    }
+
+    @Test
+    void anUnbindDuringARunCannotRedirectCleanupAndTheProjectIsUnlockedAfterward() throws Exception {
+        connect(app.url());
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var writes = new AtomicInteger();
+        app.handle(exchange -> {
+            if ("POST".equals(exchange.getRequestMethod())) {
+                writes.incrementAndGet();
+            }
+            var reply = forward(exchange);
+            if (writes.get() == 1 && exchange.getRequestURI().getPath().endsWith("/manifest")) {
+                entered.countDown();
+                try {
+                    release.await(8, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            reply.send(exchange);
+        });
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var pending = executor.submit(this::execute);
+            try {
+                assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+                error(request(), "ACCEPTANCE_IN_PROGRESS");
+                send(delete(integration).param("version", "2"), 200);
+            } finally {
+                release.countDown();
+            }
+            var result = pending.get(6, TimeUnit.SECONDS);
+            assertThat(result.get("status").asString()).isEqualTo("BLOCKED");
+            assertThat(step(result, "REPLAY_CREATE").get("code").asString()).isEqualTo("INTEGRATION_VERSION_CONFLICT");
+            assertThat(result.at("/cleanup/status").asString()).isEqualTo("REVIEW_REQUIRED");
+            assertThat(result.at("/cleanup/pending").size()).isOne();
+            assertThat(result.at("/cleanup/pending/0/reservationId").asString()).isNotBlank();
+            assertThat(writes).hasValue(1);
+        }
+        error(request(), "INTEGRATION_VERSION_CONFLICT");
+    }
+
+    private JsonNode step(JsonNode report, String id) {
+        return report.get("checks").valueStream().filter(item -> item.get("id").asString().equals(id))
+                .findFirst().orElseThrow();
+    }
+
+    private JsonNode seats() throws Exception {
+        return send(get(integration + "/study-room/seats/available").param("date", "2030-06-02")
+                .param("startTime", "09:00").param("endTime", "11:00").param("version", "2"), 200);
+    }
+
+    private JsonNode connect(String url) throws Exception {
+        send(put(integration).content(json.writeValueAsBytes(Map.of("version", 0, "baseUrl", url))), 200);
+        var snapshot = send(post(integration + "/check").content("{\"version\":1}"), 200);
+        assertThat(snapshot.get("status").asString()).isEqualTo("CONNECTED");
+        return snapshot;
+    }
+
+    private MockHttpServletRequestBuilder request() {
+        return post(run).content("{\"version\":2}");
+    }
+
+    private JsonNode execute() throws Exception {
+        var report = send(request(), 200);
+        assertThat(report.get("total").asInt()).isEqualTo(15);
+        int total = 0;
+        for (var field : List.of("passed", "failed", "blocked", "skipped")) {
+            int count = report.get(field).asInt();
+            assertThat(report.get("checks").valueStream()
+                    .filter(check -> check.get("status").asString().equalsIgnoreCase(field)).count()).isEqualTo(count);
+            total += count;
+        }
+        assertThat(total).isEqualTo(15);
+        return report;
+    }
+
+    private void error(MockHttpServletRequestBuilder request, String code) throws Exception {
+        assertThat(send(request, 409).get("code").asString()).isEqualTo(code);
+    }
+
+    private JsonNode send(MockHttpServletRequestBuilder request, int expected) throws Exception {
+        var response = mvc.perform(request.contentType(MediaType.APPLICATION_JSON)).andExpect(status().is(expected))
+                .andReturn().getResponse();
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).doesNotContain("private-details");
+        return json.readTree(response.getContentAsByteArray());
+    }
+
+    private record Reply(int status, String body) {
+        void send(HttpExchange exchange) throws IOException {
+            MockLearnerApp.send(exchange, status, "application/json", body);
+        }
+    }
+
+    /** 故障用例仍执行真实业务，只在测试指定的步骤改写回执。 */
+    private Reply forward(HttpExchange exchange) throws IOException {
+        var uri = exchange.getRequestURI();
+        var request = HttpRequest.newBuilder(sample.manifest().resolve(uri)).timeout(Duration.ofSeconds(4));
+        String id = exchange.getRequestHeaders().getFirst("X-DevArena-Project-Id");
+        if (id != null) {
+            request.header("X-DevArena-Project-Id", id);
+        }
+        if ("POST".equals(exchange.getRequestMethod())) {
+            request.header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(exchange.getRequestBody().readAllBytes()));
+        }
+        try {
+            var reply = HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            return new Reply(reply.statusCode(), reply.body());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException(ex);
+        }
+    }
+}

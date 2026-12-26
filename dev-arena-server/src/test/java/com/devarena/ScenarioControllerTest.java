@@ -60,6 +60,23 @@ class ScenarioControllerTest {
     }
 
     @Test
+    void listsTheStudyRoomAcceptanceSuiteWithoutMysqlOrPrivateRuleParameters() throws Exception {
+        var suite = query(SCENARIOS + "/study-room/acceptance-cases");
+        assertThat(suite.get("scenarioId").asString()).isEqualTo("study-room");
+        assertThat(suite.get("suiteVersion").asString()).isEqualTo("0.5.3");
+        assertThat(suite.get("requiredCapabilities")).isEqualTo(
+                query(SCENARIOS + "/study-room/integration-contract").get("supportedCapabilities"));
+        var cases = suite.get("cases");
+        assertThat(cases.size()).isEqualTo(15);
+        assertThat(cases.valueStream().map(item -> item.get("id").asString()).toList())
+                .doesNotHaveDuplicates().contains("CREATE", "REJECT_OVERLAP", "RELEASE", "REBOOK");
+        for (var item : cases) {
+            assertThat(item.propertyNames()).containsExactlyInAnyOrder("id", "title", "expected");
+        }
+        assertThat(suite.toString()).doesNotContain("minNoticeMinutes", "maxDaysAhead", "08:00", "23:00");
+    }
+
+    @Test
     void publishesTheSamePathsAndCapabilitiesInTheLearnerOpenApiDocument() throws Exception {
         var response = mvc.perform(get(SCENARIOS + "/study-room/integration-contract/openapi"))
                 .andExpect(status().isOk())
