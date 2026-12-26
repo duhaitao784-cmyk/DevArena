@@ -4,7 +4,7 @@
 
 ## 在 IDEA 中核对一次问答
 
-1. 按[数据库指南](database.md)启动 MySQL。运行 `DevArenaApplication` 时可以临时添加程序参数 `--spring.profiles.active=demo,mysql`。已有数据库会自动升级到 V5，无需修改 `.env`。本示例使用默认预算。
+1. 按[数据库指南](database.md)启动 MySQL。运行 `DevArenaApplication` 时可以临时添加程序参数 `--spring.profiles.active=demo,mysql`。Flyway 会自动升级已有数据库，无需修改 `.env`。本示例使用默认预算。
 2. 打开 [executions.http](../dev-arena-server/executions.http)，顺序运行第 1 至 4 步。第 1 步新建练习，后续请求会自动读取项目、会话和执行 ID。第 2 步的 `steps` 先是甲方 `client`，再是分析员 `requirement-analyst`。
 3. 第 3 步问“请查‘预约’的版本历史”。展开第 4 步响应中的 `steps[0].calls`，按表核对本地演示的结果。
 

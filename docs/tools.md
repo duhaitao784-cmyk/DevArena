@@ -4,7 +4,7 @@
 
 ## 在 IDEA 中体验
 
-按[数据库指南](database.md)启动 MySQL 和后端。已有数据库会自动升级到 V5。首次建议使用 `spring.profiles.active=demo,mysql`，打开 [tools.http](../dev-arena-server/tools.http) 顺序执行。下面是本地演示的预期结果。
+按[数据库指南](database.md)启动 MySQL 和后端。Flyway 会自动升级已有数据库。首次建议使用 `spring.profiles.active=demo,mysql`，打开 [tools.http](../dev-arena-server/tools.http) 顺序执行。下面是本地演示的预期结果。
 
 | 步骤 | 操作 | 预期结果 |
 | --- | --- | --- |

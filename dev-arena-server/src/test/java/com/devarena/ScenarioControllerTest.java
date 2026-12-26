@@ -36,6 +36,22 @@ class ScenarioControllerTest {
     ScenarioService service;
 
     @Test
+    void publishesTheIntegrationContractWithoutPrivateScenarioRulesOrADatabase() throws Exception {
+        var study = query(SCENARIOS + "/study-room/integration-contract");
+        assertThat(study.propertyNames()).containsExactlyInAnyOrder("protocolVersion", "manifestPath",
+                "scenarioId", "scenarioRevision", "supportedCapabilities");
+        assertThat(study.get("protocolVersion").asInt()).isOne();
+        assertThat(study.get("manifestPath").asString()).isEqualTo("/dev-arena/v1/manifest");
+        assertThat(study.get("scenarioRevision").asInt()).isEqualTo(2);
+        assertThat(study.get("supportedCapabilities").toString()).contains("CREATE_RESERVATION").doesNotContain("CREATE_ORDER");
+        var tea = query(SCENARIOS + "/tea-shop/integration-contract");
+        assertThat(tea.get("supportedCapabilities").toString()).contains("CREATE_ORDER").doesNotContain("CREATE_RESERVATION");
+        mvc.perform(get(SCENARIOS + "/no-such-scenario/integration-contract"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("SCENARIO_NOT_FOUND"));
+        mvc.perform(get("/api/v1/projects/1/integration")).andExpect(status().isNotFound());
+    }
+
+    @Test
     void loadsAllThreeStudyRoomFilesAtStartup() {
         var definition = service.findById("study-room").orElseThrow();
         assertThat(definition.scenario().context()).containsEntry("seatCount", 120);

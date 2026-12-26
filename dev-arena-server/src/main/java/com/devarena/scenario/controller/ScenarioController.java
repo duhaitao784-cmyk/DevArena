@@ -2,7 +2,9 @@ package com.devarena.scenario.controller;
 
 import java.util.List;
 
+import com.devarena.common.exception.ChatException;
 import com.devarena.common.response.ApiError;
+import com.devarena.integration.model.IntegrationContract;
 import com.devarena.scenario.service.ScenarioService;
 import com.devarena.scenario.vo.ScenarioResponse;
 import org.springframework.http.HttpStatus;
@@ -35,5 +37,11 @@ public class ScenarioController {
                     .body(new ApiError("SCENARIO_NOT_FOUND", "场景不存在"));
         }
         return ResponseEntity.ok(ScenarioResponse.from(definition.get()));
+    }
+
+    @GetMapping("/{id}/integration-contract")
+    public IntegrationContract integrationContract(@PathVariable String id) {
+        var scenario = scenarios.findById(id).orElseThrow(ChatException::scenarioNotFound).scenario();
+        return IntegrationContract.forScenario(scenario.id(), scenario.revision());
     }
 }

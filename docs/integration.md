@@ -1,0 +1,105 @@
+# 接入学员应用
+
+训练项目是你在 DevArena 中创建的一次练习。学员应用是你自己实现、单独启动的软件。例如，你在 `8080` 端口采访王经理，在 `8081` 端口运行自习室预约系统。把应用绑定到练习后，DevArena 就能读取它的能力清单。
+
+**V0.5.1 检查应用连接和清单，不执行预约、下单或其他业务操作。** 你可以自行选择开发框架、数据库和业务接口路径，不需要上传源码、提供数据库账号或填写模型密钥。
+
+## 先试一次完整流程
+
+1. 按[数据库指南](database.md)启动 MySQL。使用 `demo,mysql` 或已有的 `deepseek,mysql` 配置，在 IDEA 中选择 JDK 21 启动 `DevArenaApplication`。本指南的所有请求都不会调用模型。
+2. 另开终端，在仓库根目录用 JDK 17 或 21 启动[示例学员应用](../dev-arena-examples/learner-app/LearnerApp.java)。保持终端运行。
+
+   ```powershell
+   java .\dev-arena-examples\learner-app\LearnerApp.java
+   ```
+
+3. 在 IDEA 顺序运行 [integration.http](../dev-arena-server/integration.http) 第 1 至 6 步。第 2 步会新建一个训练项目。第 5 步的 `status` 应为 `CONNECTED`，`manifest.capabilities` 为空数组，因为示例只实现了接入协议。
+4. 可以按 `Ctrl+C` 停掉示例应用，先运行第 6 步，再运行第 5 步。第 6 步仍读到上次的快照，第 5 步重新检查后会得到 `FAILED` 和 `CONNECTION_FAILED`。重启示例应用并重试第 5 步即可恢复。
+5. 需要解除绑定时运行第 7 步。原项目、采访和需求都保留。
+
+要体验茶饮店，先关闭自习室示例，运行 `java .\dev-arena-examples\learner-app\LearnerApp.java tea-shop`。在 IDEA 请求中将 `study-room` 改为 `tea-shop`，从第 1 步开始创建另一条练习。若用自习室项目连接茶饮店示例，检查会返回 `SCENARIO_MISMATCH`。
+
+## 在自己的应用中提供清单
+
+先从 DevArena 获取 `GET /api/v1/scenarios/{scenarioId}/integration-contract`。该接口无需 MySQL。返回的 `manifestPath` 是应用需要提供的路径，`supportedCapabilities` 是本场景可声明的动作名称。
+
+以自习室为例，在学员应用中实现 `GET /dev-arena/v1/manifest`。返回 HTTP 200、`Content-Type: application/json` 和一个 JSON 对象。下面的应用声明自己能查询空位、创建和查询预约。
+
+```json
+{
+  "protocolVersion": 1,
+  "scenarioId": "study-room",
+  "scenarioRevision": 2,
+  "applicationVersion": "0.1.0",
+  "status": "UP",
+  "capabilities": [
+    "QUERY_AVAILABLE_SEATS",
+    "CREATE_RESERVATION",
+    "QUERY_RESERVATION"
+  ]
+}
+```
+
+清单必须且只能包含这六个字段。使用 UTF-8 编码，响应体最多 16 KiB。请不要在清单里放密钥、用户信息或错误堆栈。
+
+| 字段 | 约定 |
+| --- | --- |
+| `protocolVersion` | 接入协议的整数版本，当前为 `1` |
+| `scenarioId`、`scenarioRevision` | 与训练项目保存的场景 ID 和整数版本一致。内置两个场景当前均为第 2 版 |
+| `applicationVersion` | 你的软件版本，1 至 64 个字符，以英文字母或数字开头，后续还可使用 `.`、`_`、`+`、`-` |
+| `status` | 应用自报的运行状态。`UP` 表示就绪，`DOWN` 表示暂不可用 |
+| `capabilities` | 只填写已实现的动作，不能重复，允许空数组。每个名称区分大小写 |
+
+| 场景 | 可声明的动作 |
+| --- | --- |
+| `study-room` | `QUERY_AVAILABLE_SEATS`、`CREATE_RESERVATION`、`QUERY_RESERVATION`、`CANCEL_RESERVATION` |
+| `tea-shop` | `QUERY_MENU`、`CREATE_ORDER`、`QUERY_ORDER`、`CANCEL_ORDER` |
+
+动作清单只表达应用声明的能力。哪些功能属于本次练习的交付范围，仍以已确认的需求为准。没有预置动作的自定义场景可先用空数组检查连接。
+
+## 绑定已有训练项目
+
+先在 `GET /api/v1/projects` 中找到自己的 `projectId`。以下操作需要启用 `mysql`，路径前缀为 `/api/v1/projects/{projectId}/integration`。请求体使用 JSON，下面的版本号按首次绑定的顺序举例。
+
+| 方法和路径 | 请求体 | 效果 |
+| --- | --- | --- |
+| `GET` 前缀本身 | 无 | 读取当前快照，不发起网络请求。初始为 `UNBOUND`、`version=0` |
+| `PUT` 前缀本身 | `{"version":0,"baseUrl":"http://localhost:8081"}` | 保存地址，返回 `UNCHECKED`、`version=1` |
+| `POST` 前缀加 `/check` | `{"version":1}` | 请求当前应用清单，返回 `CONNECTED` 或 `FAILED`，版本变为 2 |
+| `DELETE` 前缀加 `?version=2` | 无 | 解绑并清除上次检查信息，返回 `UNBOUND`、`version=3` |
+
+**每次写入都使用上次响应的 `version`。** 这是项目接入记录的版本，与协议、场景、应用版本分别计数。重新保存相同地址或再次解除已解除的绑定不会递增。更换地址会立即清空旧检查结果。解绑后版本不会回到 0，避免旧请求覆盖新的绑定。
+
+检查在数据库事务外进行。保存时再次核对接入版本和项目状态。如果等待期间地址变化或项目归档，旧检查结果不会写入。归档项目和场景版本已不可用的旧项目仍可查看原快照。
+
+## 调整本机端口和超时
+
+默认只允许 `http://localhost:8081` 或 `http://127.0.0.1:8081`，末尾的 `/` 可省略。DevArena 总是使用 `127.0.0.1` 直连固定路径，只发送只读 GET 请求。请求不会转发登录凭据、使用系统代理或跟随重定向。地址中不能包含账号、密码、额外路径、查询参数或片段。
+
+例如，需要同时支持 8081 和 9090 时，在 [后端本地配置](../dev-arena-server/.env.example) 对应的 `dev-arena-server/.env` 中加入以下两行并重启后端。
+
+```properties
+DEVARENA_INTEGRATION_ALLOWED_PORTS=8081,9090
+DEVARENA_INTEGRATION_TIMEOUT_MS=3000
+```
+
+端口范围为 1024 至 65535，用英文逗号分隔，只列出自己用于练习的端口。超时时间为 100 至 10000 毫秒，包含等待响应头和读取响应体。示例应用可通过 `java .\dev-arena-examples\learner-app\LearnerApp.java study-room 9090` 指定端口，同时修改请求文件里的 `@learnerUrl`。若学员应用在 Docker 中运行，请把它的 HTTP 端口映射到后端所在主机的回环端口。
+
+## 排查失败
+
+`POST /check` 返回 HTTP 200 表示检查结果已记录。查看 `status`、`checkedAt` 和 `durationMs` 确认最近的状态与耗时。成功时 `manifest` 为校验后的清单。失败时清空旧清单，返回固定的 `errorCode` 和 `message`。检查只保留最近一次快照，不会创建对话或 Agent 执行记录。
+
+| 检查错误码 | 排查步骤 |
+| --- | --- |
+| `CONNECTION_FAILED`、`CHECK_TIMEOUT` | 确认学员应用仍在运行，端口正确，接口能及时返回完整响应 |
+| `REDIRECT_REJECTED`、`HTTP_ERROR` | 检查固定路径是否直接返回 HTTP 200，避免跳转到登录页 |
+| `INVALID_CONTENT_TYPE`、`MANIFEST_TOO_LARGE`、`INVALID_MANIFEST` | 核对内容类型、大小、字段名称和 JSON 类型，移除重复或额外字段 |
+| `PROTOCOL_MISMATCH`、`SCENARIO_MISMATCH`、`REVISION_MISMATCH` | 对照场景接入协议和训练项目，检查协议号、场景和场景版本 |
+| `INVALID_CAPABILITIES`、`APPLICATION_NOT_READY` | 核对可用动作、删除重复项，或待应用就绪再检查 |
+
+若接口返回 HTTP 400，先检查地址、请求字段和接入版本格式。HTTP 404 时核对项目 ID 和 `mysql` Profile。HTTP 409 的处理方式如下。
+
+- `INTEGRATION_NOT_BOUND` 需要先绑定应用。
+- `INTEGRATION_VERSION_CONFLICT` 需要重新 GET 当前快照，确认后用最新版本重试。
+- `INTEGRATION_PORT_NOT_ALLOWED` 表示已保存的端口不再被允许，可以换地址或调整本机配置后重启。
+- `PROJECT_ARCHIVED`、`PROJECT_SCENARIO_UNAVAILABLE` 需要恢复项目或对应的场景版本。

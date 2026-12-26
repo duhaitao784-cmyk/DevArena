@@ -1,6 +1,6 @@
 # DevArena 本地数据库
 
-V0.4.4 在 [Agent 执行记录](executions.md) 中增加[预算快照](budgets.md)。启用 `mysql` 后，启动新版后端即可将此前版本自动升级到 V5，保留原有的[项目与会话](projects.md)、[需求与审核记录](requirements.md)和[变更申请与版本历史](change-requests.md)。无需重建数据卷或手动执行 SQL。
+V0.5.1 新增[学员应用接入](integration.md)。启用 `mysql` 后，启动新版后端即可将此前版本自动升级到 V6，保留原有的[项目与会话](projects.md)、[需求与审核记录](requirements.md)、[变更历史](change-requests.md)和 [Agent 执行记录](executions.md)。无需重建数据卷或手动执行 SQL。
 
 ## 首次启动
 
@@ -51,7 +51,7 @@ SELECT version, script, success FROM flyway_schema_history ORDER BY installed_ra
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 --ssl-mode=REQUIRED -u "$MYSQL_USER" -D "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT version, script, success FROM flyway_schema_history;"'
 ```
 
-可看到七张业务表和 `flyway_schema_history`。五条迁移记录的 `success` 都应为 `1`，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)、[V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)、[V3 变更申请脚本](../dev-arena-server/src/main/resources/db/migration/V3__add_requirement_change_requests.sql)、[V4 执行记录脚本](../dev-arena-server/src/main/resources/db/migration/V4__record_agent_executions.sql)和 [V5 预算快照脚本](../dev-arena-server/src/main/resources/db/migration/V5__snapshot_execution_budget.sql)。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
+可看到八张业务表和 `flyway_schema_history`。六条迁移记录的 `success` 都应为 `1`，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)、[V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)、[V3 变更申请脚本](../dev-arena-server/src/main/resources/db/migration/V3__add_requirement_change_requests.sql)、[V4 执行记录脚本](../dev-arena-server/src/main/resources/db/migration/V4__record_agent_executions.sql)、[V5 预算快照脚本](../dev-arena-server/src/main/resources/db/migration/V5__snapshot_execution_budget.sql)和 [V6 学员应用接入脚本](../dev-arena-server/src/main/resources/db/migration/V6__bind_learner_applications.sql)。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
 
 按顺序执行 [projects.http](../dev-arena-server/projects.http) 的第 1 至 6 个请求后，可用以下只读查询核对项目、会话和完整消息数。一次成功问答产生两条消息，流式分片不单独计数。
 
@@ -79,6 +79,7 @@ LIMIT 20;
 | `requirement_change` | `RequirementChange` | 每次变更后的 JSON 对象快照、变更类型和可选原因。同一需求的同一版本只能有一条记录。 |
 | `requirement_change_request` | `RequirementChangeRequest` | 已确认需求的变更申请，记录依据版本、完整方案、原因、影响、可选引文、决定和生效版本。 |
 | `agent_execution` | `ExecutionDetail` | 一次执行一行。项目必填，会话可空。摘要列用于筛选和统计，`steps` 保存按顺序排列的角色、模型与工具调用指标，`budget` 保存当时的执行预算。 |
+| `project_integration` | `IntegrationRecord` | 每个项目至多一条接入记录。保存端口、接入版本和最近检查结果。检查失败清空旧清单，解除绑定只保留项目、版本和未绑定状态。 |
 
 复合外键把项目 ID 一并纳入会话和消息的关联，防止跨项目引用。已有子记录时，数据库会拒绝直接删除父记录。业务文本使用 `utf8mb4`，时间按 UTC 保存。
 
@@ -164,7 +165,7 @@ WHERE project_id = 1;
 | 命令 | 覆盖范围 |
 | --- | --- |
 | `.\mvnw.cmd clean verify` | 常规测试和打包，无需启动 Docker。 |
-| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)、[RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)、[ChangeRequestIT](../dev-arena-server/src/test/java/com/devarena/ChangeRequestIT.java)、[InterviewWorkflowIT](../dev-arena-server/src/test/java/com/devarena/InterviewWorkflowIT.java)、[RequirementToolsIT](../dev-arena-server/src/test/java/com/devarena/RequirementToolsIT.java)、[ExecutionIT](../dev-arena-server/src/test/java/com/devarena/ExecutionIT.java) 和 [ExecutionBudgetIT](../dev-arena-server/src/test/java/com/devarena/ExecutionBudgetIT.java)，要求 Docker 可用。 |
+| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)、[RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)、[ChangeRequestIT](../dev-arena-server/src/test/java/com/devarena/ChangeRequestIT.java)、[InterviewWorkflowIT](../dev-arena-server/src/test/java/com/devarena/InterviewWorkflowIT.java)、[RequirementToolsIT](../dev-arena-server/src/test/java/com/devarena/RequirementToolsIT.java)、[ExecutionIT](../dev-arena-server/src/test/java/com/devarena/ExecutionIT.java)、[ExecutionBudgetIT](../dev-arena-server/src/test/java/com/devarena/ExecutionBudgetIT.java) 和 [ProjectIntegrationIT](../dev-arena-server/src/test/java/com/devarena/ProjectIntegrationIT.java)，要求 Docker 可用。 |
 
 `mysql-it` 是 Maven 的集成测试开关，`mysql` 是应用运行时的 Spring Profile。集成测试用 Testcontainers 启动独立的 MySQL 容器，使用随机端口和临时密码，结束后清理。无需提前启动开发库或配置模型密钥。
 

@@ -1,0 +1,83 @@
+# 使用 mysql Profile 启动后端。以下请求均不调用模型。
+# 另开终端，在仓库根目录用 JDK 17 或 21 执行 java dev-arena-examples/learner-app/LearnerApp.java
+# 第 2 步创建一条新练习。希望保留已连接状态时，执行到第 6 步即可。
+@baseUrl = http://127.0.0.1:8080/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 查看自习室接入协议。只看协议时无需 MySQL
+GET {{baseUrl}}/scenarios/study-room/integration-contract
+
+> {%
+    client.assert(response.status === 200 && response.body.protocolVersion === 1, "请启动 V0.5.1 后端");
+    client.assert(response.body.manifestPath === "/dev-arena/v1/manifest", "检查接入路径");
+    client.global.set("integrationRevision", String(response.body.scenarioRevision));
+%}
+
+### 2. 创建自习室训练项目
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{
+  "name": "自习室预约 · 学员应用接入",
+  "scenarioId": "study-room"
+}
+
+> {%
+    client.assert(response.status === 201, "创建失败，请检查 mysql Profile");
+    client.global.set("integrationProject", String(response.body.id));
+%}
+
+### 3. 读取当前接入版本。首次为 UNBOUND、版本 0，发生版本冲突时也可重新运行本步
+GET {{baseUrl}}/projects/{{integrationProject}}/integration
+
+> {%
+    client.assert(response.status === 200, "请先创建训练项目");
+    client.global.set("integrationVersion", String(response.body.version));
+%}
+
+### 4. 只保存地址，首次绑定后为 UNCHECKED。相同地址保留上次结果
+PUT {{baseUrl}}/projects/{{integrationProject}}/integration
+Content-Type: application/json
+
+{
+  "baseUrl": "{{learnerUrl}}",
+  "version": {{integrationVersion}}
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.status !== "UNBOUND", "请核对本机端口及接入版本");
+    client.global.set("integrationVersion", String(response.body.version));
+%}
+
+### 5. 读取应用清单。若应用未启动，启动后可直接重试本步
+POST {{baseUrl}}/projects/{{integrationProject}}/integration/check
+Content-Type: application/json
+
+{
+  "version": {{integrationVersion}}
+}
+
+> {%
+    client.assert(response.status === 200, "若版本冲突，请重新运行第 3 步");
+    client.global.set("integrationVersion", String(response.body.version));
+    client.assert(response.body.status === "CONNECTED", response.body.message || "连接检查未通过");
+    client.assert(response.body.manifest.scenarioId === "study-room", "场景不匹配");
+    client.assert(String(response.body.manifest.scenarioRevision) === client.global.get("integrationRevision"), "场景版本不符");
+%}
+
+### 6. 查看最近一次检查结果。可先重启后端，本步不会再次访问学员应用
+GET {{baseUrl}}/projects/{{integrationProject}}/integration
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "应保留连接成功的快照");
+    client.assert(String(response.body.version) === client.global.get("integrationVersion"), "应保留上次的接入版本");
+%}
+
+### 7. 可选，解除绑定并清空检查快照。训练项目保留，可从第 4 步重新绑定
+DELETE {{baseUrl}}/projects/{{integrationProject}}/integration?version={{integrationVersion}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNBOUND", "解除绑定失败");
+    client.assert(response.body.baseUrl === null && response.body.manifest === null, "旧地址和清单应已清空");
+    client.global.set("integrationVersion", String(response.body.version));
+%}
