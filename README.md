@@ -2,7 +2,7 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 支持[双角色采访](docs/agents.md)、[需求问答](docs/tools.md)、审核需求、追溯变更和导出已确认的需求清单。V0.4.4 支持为 Agent 设置[执行预算](docs/budgets.md)，可以限制模型和工具调用次数、Token 用量和执行时间，再通过[执行记录](docs/executions.md)核对实际消耗。
+当前 [Java 后端](dev-arena-server/) 支持[双角色采访](docs/agents.md)、[需求问答](docs/tools.md)、审核需求、追溯变更和导出已确认的需求清单。V0.4.5 增加了 [Agent 自动评测](docs/evaluations.md)。改动场景、角色或工具后，可以一次运行 24 条用例，检查业务回答、草稿、引用、工具选择和[执行预算](docs/budgets.md)。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -85,7 +85,7 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --w
 
 若只匹配一条需求，演示模式会先搜索，再根据查询结果中的编号读取版本历史。响应中 `answer` 是回答，`sources` 是实际查到的引用版本，`toolCalls` 按顺序列出执行过的工具。问答只读，不会追加采访或确认需求。
 
-真实模型会收到问题和查询到的需求业务字段，一次问答可能产生多次模型调用。工具仅在这个入口提供给分析员。使用范围、费用和失败处理见[工具调用指南](docs/tools.md)。
+真实模型会收到问题和查询到的需求业务字段，一次问答可能产生多次模型调用。只有这个入口能让分析员查询训练项目的需求。使用范围、费用和失败处理见[工具调用指南](docs/tools.md)。
 
 ## 查看一次问答的执行过程
 
@@ -98,6 +98,19 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --w
 用 `GET /api/v1/executions/limits` 查看当前预算。默认每次执行最多调用 5 次模型、4 次工具，累计 Token 上限为 32,768，单次输出上限为 4,096，执行时限为 90 秒。联合采访的两个角色共享同一份预算。总量按模型已上报的用量检查，实际费用以服务商账单为准。
 
 在 IDEA 的程序参数中临时填写 `--spring.profiles.active=demo,mysql --devarena.execution.max-model-calls=2`，启动后按顺序执行 [budgets.http](dev-arena-server/budgets.http)。第 3 步按关键词查历史会达到调用上限，第 5 步直接给出需求编号就能成功。长期配置可写入本地 `.env`，详见[执行预算指南](docs/budgets.md)。
+
+## 自动检查 Agent 行为
+
+在后端目录使用 JDK 21 运行以下命令。无需启动服务、连接 MySQL 或填写模型密钥。
+
+```powershell
+.\mvnw.cmd "-Dtest=AgentRegressionTest" test
+Start-Process .\target\agent-evaluation\report.html
+```
+
+也可以直接在 IDEA 中运行 [AgentRegressionTest](dev-arena-server/src/test/java/com/devarena/AgentRegressionTest.java)。任一用例未通过都会使测试失败。打开报告查看失败的检查项，或读取同目录的 `report.json`。
+
+已启动后端时，可执行 [evaluations.http](dev-arena-server/evaluations.http) 前两个请求。默认评测使用本地演示模型和隔离的内存样本，即使启用了 `deepseek,mysql`，也不会调用付费模型或写入训练项目。单独复测、真实模型开关和判分规则见[评测指南](docs/evaluations.md)。
 
 ## 从采访中提取需求草稿
 

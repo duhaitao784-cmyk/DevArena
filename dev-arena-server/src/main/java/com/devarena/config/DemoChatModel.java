@@ -22,11 +22,11 @@ import reactor.core.publisher.Flux;
 /** 离线联调使用固定文案，仍然走真实的 ChatClient 和会话链路。 */
 @Component
 @ConditionalOnProperty(name = "spring.ai.model.chat", havingValue = "none")
-class DemoChatModel implements ChatModel {
+public class DemoChatModel implements ChatModel {
 
     private final ScenarioService scenarios;
 
-    DemoChatModel(ScenarioService scenarios) {
+    public DemoChatModel(ScenarioService scenarios) {
         this.scenarios = scenarios;
     }
 

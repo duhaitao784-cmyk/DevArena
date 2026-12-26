@@ -5,9 +5,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import com.devarena.agent.requirement.RequirementQuestionAnswerer;
 import com.devarena.agent.requirement.RequirementAnalystAgent;
+import com.devarena.evaluation.EvaluationReport;
 import com.devarena.execution.ExecutionMonitor;
 import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.execution.model.ExecutionTrace;
@@ -31,6 +35,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -47,13 +52,146 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(locations = "classpath:execution-defaults.properties",
-        properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
+        properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room",
+                "devarena.evaluation.allow-live=true"})
 abstract class ChatProviderTest {
 
     @Autowired
     MockMvc mvc;
 
+    @Autowired
+    ObjectMapper json;
+
     abstract MockChatProvider provider();
+
+    @Test
+    void configuredProviderRequiresExplicitLiveModeAndOneCase(@Autowired ChatModel model) throws Exception {
+        int before = provider().requestCount();
+        mvc.perform(post("/api/v1/evaluations/run").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caseId\":\"room-hours\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.provider").value("demo"))
+                .andExpect(jsonPath("$.passed").value(1));
+        mvc.perform(post("/api/v1/evaluations/run").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"LIVE\",\"scenarioId\":\"tea-shop\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(provider().requestCount()).isEqualTo(before);
+        var report = live("room-seats");
+        assertThat(report.provider()).isEqualTo(model instanceof DeepSeekChatModel ? "deepseek" : "openai");
+        assertThat(report.passed()).isOne();
+        assertThat(report.reportedCalls()).isOne();
+        assertThat(report.totalTokens()).isEqualTo(19);
+        assertThat(provider().requestCount()).isEqualTo(before + 1);
+        assertThat(provider().lastRequest().path("stream").asBoolean()).isTrue();
+        assertThat(provider().lastRequest().path("messages").size()).isEqualTo(2);
+    }
+
+    @Test
+    void onlyOneLiveEvaluationCanRunAndUsageOverrunsAreRecorded() throws Exception {
+        var inProgress = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        provider().respondUsing(request -> {
+            inProgress.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            return new MockChatProvider.Completion("private-reply", 32768, 5, "stop");
+        });
+        int before = provider().requestCount();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = executor.submit(() -> live("room-hours"));
+            try {
+                assertThat(inProgress.await(5, TimeUnit.SECONDS)).isTrue();
+                mvc.perform(post("/api/v1/evaluations/run").contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"mode\":\"LIVE\",\"caseId\":\"tea-wait\"}"))
+                        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LIVE_EVALUATION_BUSY"));
+            } finally {
+                release.countDown();
+            }
+            var report = first.get(10, TimeUnit.SECONDS);
+            assertThat(report.failed()).isOne();
+            assertThat(report.totalTokens()).isEqualTo(32773);
+            assertThat(report.results().getFirst().errorCode()).isEqualTo("TOKEN_BUDGET_EXCEEDED");
+            assertThat(report.results().getFirst().checks()).filteredOn(check -> !check.passed())
+                    .extracting(EvaluationReport.Check::code).contains("REPORTED_TOKENS");
+            assertThat(provider().requestCount()).isEqualTo(before + 1);
+        } finally {
+            provider().replyWith("现在靠手写登记。");
+        }
+    }
+
+    @Test
+    void gradesActualToolChoiceAndReferencesEvenWhenTheAnswerLooksRight() throws Exception {
+        for (String name : List.of("listConfirmedRequirements", "searchRequirements")) {
+            provider().respondUsing(request -> {
+                if (request.path("messages").size() == 2) {
+                    return List.of(Map.of("id", "call-1", "type", "function", "function",
+                            Map.of("name", name, "arguments", "{}")));
+                }
+                int id = name.equals("searchRequirements") ? 22 : 21;
+                return """
+                        {"answer":"希望 10 分钟内取餐，高峰期提前告知。","sources":[{"id":%d,"version":1}]}
+                        """.formatted(id);
+            });
+            try {
+                var report = live("ask-confirmed");
+                var row = report.results().getFirst();
+                assertThat(report.totalTokens()).isEqualTo(30);
+                assertThat(row.tools()).containsExactly(name);
+                assertThat(row.status().name()).isEqualTo("SUCCEEDED");
+                if (name.equals("searchRequirements")) {
+                    assertThat(report.failed()).isOne();
+                    assertThat(row.checks()).filteredOn(check -> !check.passed())
+                            .extracting(EvaluationReport.Check::code).containsExactly("TOOLS", "SOURCES");
+                } else {
+                    assertThat(report.passed()).isOne();
+                }
+            } finally {
+                provider().replyWith("现在靠手写登记。");
+            }
+        }
+    }
+
+    @Test
+    void separatesWrongAnswersFromUpstreamFailuresAndChecksInterviewHandoff() throws Exception {
+        try {
+            provider().replyWith("从今天到第 17 天都可以，含首尾。private-reply");
+            var wrong = live("room-window");
+            assertThat(wrong.passRate()).isZero();
+            assertThat(wrong.results().getFirst().checks()).filteredOn(check -> !check.passed())
+                    .extracting(EvaluationReport.Check::code).containsExactly("ANSWER_FACTS");
+            provider().replyWith(null);
+            var failure = live("budget-models");
+            assertThat(failure.failed()).isOne();
+            assertThat(failure.results().getFirst().errorCode()).isEqualTo("MODEL_ERROR");
+            assertThat(failure.results().getFirst().tools()).isEmpty();
+            assertThat(failure.modelCalls()).isOne();
+
+            String reply = "我希望至少提前 30 分钟取消，具体可以协商。";
+            provider().respondUsing(request -> request.at("/messages/1/content").asString().contains(reply)
+                    ? """
+                        {"requirements":[{"sourceMessageId":1,"sourceQuote":"%s","kind":"PREFERENCE",
+                        "title":"取消提醒","description":"%s"}]}
+                        """.formatted(reply, reply) : reply);
+            var interview = live("interview-cancel");
+            assertThat(interview.passed()).isOne();
+            assertThat(interview.modelCalls()).isEqualTo(2);
+            assertThat(interview.totalTokens()).isEqualTo(30);
+        } finally {
+            provider().replyWith("现在靠手写登记。");
+        }
+    }
+
+    private EvaluationReport live(String caseId) throws Exception {
+        var response = mvc.perform(post("/api/v1/evaluations/run").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("mode", "LIVE", "caseId", caseId))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andReturn().getResponse();
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8))
+                .doesNotContain("private-reply", "private-detail", MockChatProvider.API_KEY, "sourceQuote", "toolContext");
+        return json.readValue(response.getContentAsByteArray(), EvaluationReport.class);
+    }
 
     private static void assertOutputCap(JsonNode request, ChatModel model, int expected) {
         boolean deepseek = model instanceof DeepSeekChatModel;

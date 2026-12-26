@@ -3,6 +3,9 @@ server:
   port: 8080
 
 devarena:
+  evaluation:
+    # 仅当显式开启且请求指定 LIVE 和单条用例时，才允许使用已配置的真实模型。
+    allow-live: ${DEVARENA_EVALUATION_ALLOW_LIVE:false}
   execution:
     # 一次请求内所有角色和工具轮次共享，timeout-ms 小于 MVC 异步请求超时。
     max-model-calls: ${DEVARENA_MAX_MODEL_CALLS:5}

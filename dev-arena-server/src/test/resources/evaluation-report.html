@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 回归报告 · DevArena</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; padding: 36px 5vw 60px; color: #172c3a; background: #f5f7fa;
+    font: 15px/1.6 system-ui, "Microsoft YaHei", sans-serif; font-variant-numeric: tabular-nums }
+  main { max-width: 1110px; margin: auto }
+  header, form, .stats, summary { display: flex; align-items: center; gap: 12px }
+  header { justify-content: space-between; flex-wrap: wrap; border-bottom: 2px solid #172c3a; padding-bottom: 24px }
+  h1 { margin: 6px 0 0; font-size: 32px; line-height: 1.25; letter-spacing: -.02em }
+  small, .muted { color: #536779 }
+  .brand { font-weight: 700; color: #14645f; margin-right: 12px }
+  .stats { display: grid; grid-template-columns: repeat(5,1fr); margin: 24px 0 }
+  .stats div { border-left: 3px solid #c7d4dc; padding-left: 16px }
+  strong { display: block; font-size: 25px; font-weight: 650 }
+  form { flex-wrap: wrap; margin: 32px 0 12px }
+  select { color: inherit; font: inherit; background: white; border: 1px solid #bfccd6; padding: 7px; border-radius: 5px }
+  output { margin-left: auto; color: #536779 }
+  details { background: white; border-bottom: 1px solid #dce3e9 }
+  summary { display: grid; grid-template-columns: minmax(240px, 2fr) 1fr 1fr 86px 76px 20px;
+    padding: 16px 20px; cursor: pointer; list-style: none }
+  summary::-webkit-details-marker { display: none }
+  summary:hover { background: #edf5f7 }
+  summary::after { content: "+"; font-size: 21px; color: #536779 }
+  details[open] summary::after { content: "−" }
+  summary small { display: block }
+  .pass, .fail { color: #08755f; background: #e1f6ed; border-radius: 6px; padding: 3px 10px; text-align: center }
+  .fail { color: #aa2d20; background: #fcebe6 }
+  #verdict { font-weight: 650; padding: 8px 18px; font-size: 18px }
+  section { border-radius: 8px; overflow: hidden }
+  article { padding: 0 20px 16px; overflow-wrap: anywhere; font-size: 14px }
+  article p { padding: 9px 12px; background: #f5f7fa; margin: 0 0 12px }
+  .check { padding: 4px 0 }
+  .check span { font: 13px/1.5 ui-monospace,Consolas,monospace; margin-right: 9px }
+  footer { margin-top: 22px; font-size: 13px; color: #536779 }
+  @media(max-width: 840px) {
+    body { padding: 22px 4vw }
+    h1 { font-size: 26px }
+    .stats { grid-template-columns: repeat(3,1fr) }
+    .stats div { padding-left: 8px }
+    strong { font-size: 19px }
+    summary { grid-template-columns: 1fr auto 16px; padding: 14px 10px; font-size: 14px; gap: 5px }
+    summary .muted { grid-column: 1/-1; font-size: 13px }
+    summary b { grid-column: 2; grid-row: 1 }
+    summary::after { grid-column: 3; grid-row: 1 }
+    .check span { display: block; width: fit-content; margin-bottom: 6px }
+  }
+</style>
+<main>
+  <header>
+    <div><span class="brand">DevArena</span><small id="meta"></small><h1>Agent 回归报告</h1></div>
+    <div id="verdict"></div>
+  </header>
+  <div class="stats" id="stats"></div>
+  <form>
+    <select id="scenario" aria-label="筛选场景"><option value="">全部场景</option></select>
+    <select id="operation" aria-label="筛选操作"><option value="">全部操作</option></select>
+    <label><input type="checkbox" id="failed"> 仅看未通过</label>
+    <output id="count"></output>
+  </form>
+  <section id="results" aria-label="用例明细"></section>
+  <footer>展开用例查看检查项。预算用例要求在指定的调用点被拦截，角色引导要求跳过模型。Token 仅统计模型上报的用量。</footer>
+</main>
+<script type="application/json" id="data">{{report}}</script>
+<script>
+  const byId = id => document.getElementById(id)
+  const report = JSON.parse(byId('data').textContent)
+  const names = {'study-room':'自习室', 'tea-shop':'茶饮店', CHAT:'甲方问答', STREAM_CHAT:'流式问答',
+    INTERVIEW:'联合采访', EXTRACT_REQUIREMENTS:'草稿提取', ASK_REQUIREMENTS:'需求问答'}
+  const labels = {SUCCEEDED:'正常完成', SKIPPED:'跳过模型', FAILED:'执行失败', PARTIAL:'部分完成', CANCELLED:'已取消'}
+  const add = (parent, tag, text = '', style = '') => {
+    const node = document.createElement(tag)
+    node.textContent = text
+    node.className = style
+    parent.append(node)
+    return node
+  }
+  byId('meta').textContent = '评测集 ' + report.suiteVersion + '  /  ' + (report.provider === 'demo' ? '本地演示' : report.provider)
+  byId('verdict').textContent = report.passed + ' / ' + report.total + ' 通过'
+  byId('verdict').className = report.failed ? 'fail' : 'pass'
+  for (const [label, value] of [['通过率',report.passRate + '%'],['模型调用',report.modelCalls],
+      ['工具调用',report.toolCalls],['Token 用量',report.totalTokens ?? '未上报'],['总耗时',report.durationMs + ' ms']]) {
+    const metric = add(byId('stats'), 'div')
+    add(metric, 'small', label)
+    add(metric, 'strong', value)
+  }
+  for (const [id, field] of [['scenario','scenarioId'],['operation','operation']]) {
+    for (const key of new Set(report.results.map(row => row[field]))) {
+      byId(id).add(new Option(names[key] || key, key))
+    }
+  }
+  const rows = []
+  for (const row of report.results) {
+    const item = add(byId('results'), 'details')
+    rows.push({row, item})
+    item.open = !row.passed
+    const title = add(item, 'summary')
+    const name = add(title, 'div', row.title)
+    add(name, 'small', row.id)
+    add(title, 'span', names[row.scenarioId] + ' · ' + names[row.operation], 'muted')
+    add(title, 'span', '模型 ' + row.modelCalls + ' 次 · 工具 ' + row.tools.length + ' 次', 'muted')
+    add(title, 'span', row.durationMs + ' ms', 'muted')
+    add(title, 'b', row.passed ? '通过' : '未通过', row.passed ? 'pass' : 'fail')
+    const detail = add(item, 'article')
+    const status = row.status === 'FAILED' && row.passed ? '按预算拦截' : labels[row.status]
+    add(detail, 'p', [status, row.errorCode, row.tools.join(' → '),
+        '模型上限 ' + row.limits.maxModelCalls, '工具上限 ' + row.limits.maxToolCalls,
+        '时限 ' + row.limits.timeoutMs + ' ms'].filter(Boolean).join('  ·  '))
+    for (const check of row.checks) {
+      const line = add(detail, 'div', '', 'check')
+      add(line, 'span', (check.passed ? '✓ ' : '× ') + check.code, check.passed ? 'pass' : 'fail')
+      line.append(check.detail)
+    }
+  }
+  function filter() {
+    let shown = 0
+    for (const {row, item} of rows) {
+      item.hidden = (byId('scenario').value && row.scenarioId !== byId('scenario').value) ||
+        (byId('operation').value && row.operation !== byId('operation').value) || (byId('failed').checked && row.passed)
+      if (!item.hidden) shown++
+    }
+    byId('count').textContent = shown ? '显示 ' + shown + ' 条' : '没有符合条件的用例'
+  }
+  document.querySelector('form').addEventListener('change', filter)
+  filter()
+</script>
+</html>

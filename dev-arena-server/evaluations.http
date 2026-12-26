@@ -1,0 +1,81 @@
+# 使用内置场景和默认预算启动后端。所有请求均使用本地演示模型，无需 MySQL 或 API Key。
+# 即使正在使用 deepseek,mysql，也可以直接运行整份文件。
+@baseUrl = http://127.0.0.1:8080/api/v1
+
+### 1. 查看评测目录，不暴露判分词表和固定的甲方回答
+GET {{baseUrl}}/evaluations/cases
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 24, "请确认已启动 V0.4.5 后端");
+    client.assert(response.body.every(item => !item.expected && !item.reply), "目录应仅包含公开字段");
+%}
+
+### 2. 执行整套回归，HTTP 200 表示完成判分，还需检查 failed
+POST {{baseUrl}}/evaluations/run
+Content-Type: application/json
+
+{}
+
+> {%
+    const report = response.body;
+    client.assert(response.status === 200 && report.provider === "demo", "应使用本地演示模型");
+    client.assert(report.total === 24 && report.failed === 0 && report.passRate === 100,
+        "检查 results 中 passed 为 false 的用例，并核对当前场景与预算");
+    client.assert(report.reportedCalls === 0 && report.totalTokens === null, "本地演示不报告 Token");
+%}
+
+### 3. 只跑茶饮店的用例
+POST {{baseUrl}}/evaluations/run
+Content-Type: application/json
+
+{
+  "scenarioId": "tea-shop"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.passed === 9, "茶饮店应通过 9 条用例");
+    client.assert(response.body.results.every(item => item.scenarioId === "tea-shop"), "不应混入其他场景");
+%}
+
+### 4. 先找需求编号，再追溯版本历史
+POST {{baseUrl}}/evaluations/run
+Content-Type: application/json
+
+{
+  "mode": "DEMO",
+  "caseId": "ask-lookup-history"
+}
+
+> {%
+    const row = response.body.results[0];
+    client.assert(row.passed && row.modelCalls === 3, "本用例需要 3 次模型调用");
+    client.assert(row.tools.join(",") === "searchRequirements,getRequirementHistory", "核对工具执行顺序");
+    client.assert(row.checks.some(check => check.code === "SOURCES" && check.passed), "核对实际引用");
+%}
+
+### 5. 同一问题只给两次模型额度，第二个工具应当在执行前被拦截
+POST {{baseUrl}}/evaluations/run
+Content-Type: application/json
+
+{
+  "caseId": "budget-models"
+}
+
+> {%
+    const row = response.body.results[0];
+    client.assert(row.passed && row.status === "FAILED" && row.errorCode === "MODEL_CALL_LIMIT", "拦截符合预期");
+    client.assert(row.modelCalls === 2 && row.tools.join(",") === "searchRequirements", "只允许执行首次搜索");
+%}
+
+### 6. 用例与场景不匹配，不能把空集合当作全部通过
+POST {{baseUrl}}/evaluations/run
+Content-Type: application/json
+
+{
+  "scenarioId": "tea-shop",
+  "caseId": "room-hours"
+}
+
+> {%
+    client.assert(response.status === 404 && response.body.code === "EVALUATION_CASE_NOT_FOUND", "应拒绝空选集");
+%}

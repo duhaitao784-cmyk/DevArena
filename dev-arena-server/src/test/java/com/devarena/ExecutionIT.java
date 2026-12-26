@@ -56,6 +56,28 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
     JdbcTemplate jdbc;
 
     @Test
+    void evaluationLeavesAllTrainingTablesUntouched() throws Exception {
+        var before = trainingRows();
+        var response = mvc.perform(post("/api/v1/evaluations/run").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(24))
+                .andExpect(jsonPath("$.failed").value(0)).andReturn().getResponse();
+        assertThat(response.containsHeader(ExecutionMonitor.HEADER)).isFalse();
+        assertThat(trainingRows()).isEqualTo(before);
+    }
+
+    private Map<String, Object> trainingRows() {
+        return jdbc.queryForMap("""
+                SELECT (SELECT COUNT(*) FROM project) projects,
+                       (SELECT COUNT(*) FROM conversation) conversations,
+                       (SELECT COUNT(*) FROM message) messages,
+                       (SELECT COUNT(*) FROM requirement) requirements,
+                       (SELECT COUNT(*) FROM requirement_change) changes_count,
+                       (SELECT COUNT(*) FROM requirement_change_request) requests,
+                       (SELECT COUNT(*) FROM agent_execution) executions
+                """);
+    }
+
+    @Test
     void groupsBothRolesAndKeepsToolStepsWithoutCopyingTheInterview() throws Exception {
         var session = sessions.resolve(UUID.randomUUID().toString(), "study-room");
         String project = "/api/v1/projects/" + session.projectId();
