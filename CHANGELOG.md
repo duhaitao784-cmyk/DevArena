@@ -2,6 +2,14 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V0.5.2 · 联调自习室空位查询、预约与取消（2026-12-26）
+
+- 新增[自习室学员应用 OpenAPI 契约](dev-arena-server/src/main/resources/contracts/study-room-v1.yaml)，可通过 `GET /api/v1/scenarios/study-room/integration-contract/openapi` 获取。原有清单接口保持兼容。
+- 在训练项目下新增查询空位、创建预约、查询预约和取消预约四个接口。调用前核对项目、接入版本和应用清单，返回时校验数据归属、状态和业务错误码。空位与预约查询禁用缓存。调用不修改接入快照，不使用模型。
+- [示例学员应用](dev-arena-examples/learner-app/LearnerApp.java)按项目在内存中管理 120 个座位，支持重叠时段冲突检查、并发抢座、创建请求去重和重复取消。取消提前量默认 30 分钟，可配置。支持固定门店时间以复现边界条件。茶饮店示例仍只提供清单。
+- 提供[联调指南](docs/study-room.md)与 [13 步 IDEA 请求](dev-arena-server/study-room.http)，补充时段边界、重复提交、项目隔离、异常响应、调用超时和中途解绑的自动化测试。
+- 从 V0.5.1 升级时重新构建并以 `mysql` Profile 启动后端，再重启新版示例应用。已有绑定需用当前接入版本重新执行连接检查，后续请求使用检查返回的新版本。数据库仍为 V6，无需修改原有 `.env`。重启示例应用会清空示例预约。
+
 ## V0.5.1 · 接入本机学员应用并检查场景与能力清单（2026-12-26）
 
 - 增加场景接入协议查询。自习室和茶饮店可以使用相同的只读清单接口，分别声明已实现的业务动作。提供能直接运行的 [Java 示例应用](dev-arena-examples/learner-app/LearnerApp.java)、[IDEA 请求示例](dev-arena-server/integration.http)和[接入指南](docs/integration.md)。

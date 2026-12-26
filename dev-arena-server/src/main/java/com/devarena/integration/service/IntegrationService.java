@@ -3,6 +3,7 @@ package com.devarena.integration.service;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 
@@ -11,9 +12,11 @@ import com.devarena.integration.IntegrationProperties;
 import com.devarena.integration.dto.BindApplicationRequest;
 import com.devarena.integration.mapper.IntegrationMapper;
 import com.devarena.integration.model.ApplicationManifest;
+import com.devarena.integration.model.CheckFailure;
 import com.devarena.integration.model.IntegrationContract;
 import com.devarena.integration.model.IntegrationRecord;
 import com.devarena.integration.model.IntegrationRecord.Status;
+import com.devarena.integration.model.StudyRoomAction;
 import com.devarena.integration.vo.IntegrationResponse;
 import com.devarena.project.service.ProjectService;
 import org.springframework.context.annotation.Profile;
@@ -73,10 +76,46 @@ public class IntegrationService {
         var result = probe.check(target.port(), contract);
         int elapsed = (int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
         var checkedAt = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MILLIS);
-        String manifest = result.manifest() == null ? null : ManifestProbe.JSON.writeValueAsString(result.manifest());
+        String manifest = result.manifest() == null ? null : LearnerHttpClient.JSON.writeValueAsString(result.manifest());
         return change(projectId, version, current -> new IntegrationRecord(projectId, version + 1, current.port(),
                 result.errorCode() == null ? Status.CONNECTED : Status.FAILED,
                 result.errorCode(), manifest, checkedAt, elapsed));
+    }
+
+    /** 业务操作只复核绑定，不更新上次手动连接检查的快照，也不自动切换应用。 */
+    int studyRoomPort(long projectId, int version, StudyRoomAction action) {
+        var project = projects.writable(projects.get(projectId));
+        if (!"study-room".equals(project.getScenarioId())) {
+            throw new ApiException(HttpStatus.CONFLICT, "STUDY_ROOM_REQUIRED", "该项目不属于自习室场景");
+        }
+        var target = requireVersion(projectId, version);
+        if (target.status() != Status.CONNECTED) {
+            throw new ApiException(HttpStatus.CONFLICT, "INTEGRATION_NOT_CONNECTED", "请先绑定学员应用并通过连接检查");
+        }
+        var saved = manifest(target);
+        if (!saved.capabilities().contains(action.name())) {
+            throw new ApiException(HttpStatus.CONFLICT, "CAPABILITY_NOT_DECLARED", "已连接应用未声明该业务能力");
+        }
+        var contract = IntegrationContract.forScenario(project.getScenarioId(), project.getScenarioRevision());
+        var live = probe.check(target.port(), contract);
+        if (live.errorCode() == CheckFailure.CHECK_TIMEOUT) {
+            throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "APPLICATION_TIMEOUT", "复核学员应用清单超时，未发起业务请求");
+        }
+        if (live.errorCode() == CheckFailure.CONNECTION_FAILED) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "APPLICATION_UNAVAILABLE", "无法连接学员应用，未发起业务请求");
+        }
+        if (live.errorCode() != null || !saved.applicationVersion().equals(live.manifest().applicationVersion())
+                || !Set.copyOf(saved.capabilities()).equals(Set.copyOf(live.manifest().capabilities()))) {
+            throw new ApiException(HttpStatus.CONFLICT, "INTEGRATION_RECHECK_REQUIRED",
+                    "应用清单已变化或不再有效，请重新执行连接检查");
+        }
+        requireUnchanged(projectId, version);
+        return target.port();
+    }
+
+    void requireUnchanged(long projectId, int version) {
+        projects.writable(projects.get(projectId));
+        requireVersion(projectId, version);
     }
 
     private IntegrationResponse change(long projectId, int version, UnaryOperator<IntegrationRecord> operation) {
@@ -110,6 +149,10 @@ public class IntegrationService {
                 item.port() == null ? null : IntegrationProperties.baseUrl(item.port()), item.status(), item.errorCode(),
                 item.errorCode() == null ? null : item.errorCode().message(),
                 item.checkedAt() == null ? null : item.checkedAt().toInstant(ZoneOffset.UTC), item.durationMs(),
-                item.manifest() == null ? null : ManifestProbe.JSON.readValue(item.manifest(), ApplicationManifest.class));
+                item.manifest() == null ? null : manifest(item));
+    }
+
+    private ApplicationManifest manifest(IntegrationRecord item) {
+        return LearnerHttpClient.JSON.readValue(item.manifest(), ApplicationManifest.class);
     }
 }

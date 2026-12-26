@@ -1,0 +1,178 @@
+package com.devarena.integration.service;
+
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+import com.devarena.common.exception.ApiException;
+import com.devarena.integration.model.StudyRoom;
+import com.devarena.integration.model.StudyRoom.Availability;
+import com.devarena.integration.model.StudyRoom.Create;
+import com.devarena.integration.model.StudyRoom.Reservation;
+import com.devarena.integration.model.StudyRoom.Status;
+import com.devarena.integration.model.StudyRoomAction;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+
+import static com.devarena.integration.model.StudyRoomAction.CANCEL_RESERVATION;
+import static com.devarena.integration.model.StudyRoomAction.CREATE_RESERVATION;
+import static com.devarena.integration.model.StudyRoomAction.QUERY_AVAILABLE_SEATS;
+import static com.devarena.integration.model.StudyRoomAction.QUERY_RESERVATION;
+
+/** 学员应用持有预约和座位状态。平台负责校验请求、绑定、返回数据和业务错误的归属。 */
+@Service
+@Profile("mysql")
+public class StudyRoomService {
+
+    public record Creation(boolean created, Reservation reservation) {
+    }
+
+    private final IntegrationService integrations;
+    private final LearnerHttpClient client;
+
+    public StudyRoomService(IntegrationService integrations, LearnerHttpClient client) {
+        this.integrations = integrations;
+        this.client = client;
+    }
+
+    public Availability available(long projectId, int version, String date, String startTime, String endTime) {
+        StudyRoom.requireSlot(date, startTime, endTime);
+        var reply = call(projectId, version, QUERY_AVAILABLE_SEATS, null,
+                Map.of("date", date, "startTime", startTime, "endTime", endTime));
+        var result = read(reply, Availability.class);
+        var ids = result.availableSeatIds();
+        if (result.projectId() != projectId || !date.equals(result.date())
+                || !startTime.equals(result.startTime()) || !endTime.equals(result.endTime())
+                || ids.size() > 200 || new HashSet<>(ids).size() != ids.size()
+                || !ids.stream().allMatch(StudyRoom::validId)) {
+            throw invalidResponse();
+        }
+        return result;
+    }
+
+    public Creation create(long projectId, int version, Create request) {
+        StudyRoom.requireId(request.requestId());
+        StudyRoom.requireId(request.customerId());
+        StudyRoom.requireId(request.seatId());
+        StudyRoom.requireSlot(request.date(), request.startTime(), request.endTime());
+        var reply = call(projectId, version, CREATE_RESERVATION, null,
+                Map.of("requestId", request.requestId(), "customerId", request.customerId(), "seatId", request.seatId(),
+                        "date", request.date(), "startTime", request.startTime(), "endTime", request.endTime()));
+        var row = reservation(reply, projectId, request.customerId());
+        boolean created = reply.status() == 201;
+        // 首次创建必须确认成功。按原请求号重试时，已有预约可能已经取消。
+        if (!request.requestId().equals(row.requestId()) || !request.seatId().equals(row.seatId())
+                || !request.date().equals(row.date()) || !request.startTime().equals(row.startTime())
+                || !request.endTime().equals(row.endTime()) || created && row.status() != Status.CONFIRMED) {
+            throw invalidResponse();
+        }
+        return new Creation(created, row);
+    }
+
+    public Reservation get(long projectId, int version, String reservationId, String customerId) {
+        return byId(projectId, version, QUERY_RESERVATION, reservationId, customerId);
+    }
+
+    public Reservation cancel(long projectId, int version, String reservationId, String customerId) {
+        return byId(projectId, version, CANCEL_RESERVATION, reservationId, customerId);
+    }
+
+    private Reservation byId(long projectId, int version, StudyRoomAction action, String reservationId, String customerId) {
+        StudyRoom.requireId(reservationId);
+        StudyRoom.requireId(customerId);
+        var reply = call(projectId, version, action, reservationId, Map.of("customerId", customerId));
+        var row = reservation(reply, projectId, customerId);
+        if (!reservationId.equals(row.reservationId()) || action == CANCEL_RESERVATION && row.status() != Status.CANCELLED) {
+            throw invalidResponse();
+        }
+        return row;
+    }
+
+    private Reservation reservation(LearnerHttpClient.Reply reply, long projectId, String customerId) {
+        var row = read(reply, Reservation.class);
+        if (row.projectId() != projectId || !customerId.equals(row.customerId()) || !StudyRoom.validId(row.reservationId())
+                || !StudyRoom.validId(row.requestId()) || !StudyRoom.validId(row.seatId())
+                || !StudyRoom.validSlot(row.date(), row.startTime(), row.endTime())) {
+            throw invalidResponse();
+        }
+        return row;
+    }
+
+    private LearnerHttpClient.Reply call(long projectId, int version, StudyRoomAction action,
+                                         String reservationId, Map<String, String> fields) {
+        int port = integrations.studyRoomPort(projectId, version, action);
+        var reply = client.studyRoom(port, projectId, action, reservationId, fields);
+        integrations.requireUnchanged(projectId, version);
+        if (reply.failure() != null) {
+            throw switch (reply.failure()) {
+                case TIMEOUT -> new ApiException(HttpStatus.GATEWAY_TIMEOUT, "APPLICATION_TIMEOUT", switch (action) {
+                    case CREATE_RESERVATION -> "学员应用响应超时，写入结果可能未知，请用原请求编号和相同参数重试";
+                    case CANCEL_RESERVATION -> "学员应用响应超时，取消结果可能未知，请查询原预约状态";
+                    case QUERY_AVAILABLE_SEATS, QUERY_RESERVATION -> "学员应用查询超时，请稍后重试";
+                });
+                case UNREACHABLE, HTTP_ERROR -> new ApiException(HttpStatus.BAD_GATEWAY, "APPLICATION_UNAVAILABLE",
+                        "学员应用暂时不可用，请核对操作结果后重试");
+                default -> invalidResponse();
+            };
+        }
+        if (reply.status() != 200 && !(action == CREATE_RESERVATION && reply.status() == 201)) {
+            throw rejection(reply, action);
+        }
+        return reply;
+    }
+
+    private static <T> T read(LearnerHttpClient.Reply reply, Class<T> type) {
+        try {
+            T result = LearnerHttpClient.JSON.readValue(reply.body(), type);
+            if (result != null) {
+                return result;
+            }
+        } catch (JacksonException ignored) {
+            // 解析异常可能包含学员响应正文。
+        }
+        throw invalidResponse();
+    }
+
+    private static ApiException invalidResponse() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, "INVALID_APPLICATION_RESPONSE", "学员应用响应与当前业务请求或协议不符");
+    }
+
+    private record Rejection(String code) {
+    }
+
+    private ApiException rejection(LearnerHttpClient.Reply reply, StudyRoomAction action) {
+        var error = read(reply, Rejection.class);
+        for (var reason : Reason.values()) {
+            if (reason.name().equals(error.code()) && reason.status.value() == reply.status()
+                    && reason.actions.contains(action)) {
+                return new ApiException(reason.status, reason.name(), reason.message);
+            }
+        }
+        return invalidResponse();
+    }
+
+    /** 只转发协议内允许的动作、状态码和错误码组合，不透传学员系统中的异常消息。 */
+    private enum Reason {
+        SEAT_NOT_FOUND(HttpStatus.NOT_FOUND, "座位不存在", CREATE_RESERVATION),
+        SEAT_CONFLICT(HttpStatus.CONFLICT, "同一座位在该时段已有有效预约", CREATE_RESERVATION),
+        REQUEST_ID_CONFLICT(HttpStatus.CONFLICT, "该请求编号已用于其他预约参数", CREATE_RESERVATION),
+        RESERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "未找到该顾客的预约", QUERY_RESERVATION, CANCEL_RESERVATION),
+        OUTSIDE_BUSINESS_HOURS(HttpStatus.UNPROCESSABLE_CONTENT, "所选时段不在营业时间内",
+                QUERY_AVAILABLE_SEATS, CREATE_RESERVATION),
+        OUTSIDE_BOOKING_WINDOW(HttpStatus.UNPROCESSABLE_CONTENT, "所选时段不在可预约范围内",
+                QUERY_AVAILABLE_SEATS, CREATE_RESERVATION),
+        CANCELLATION_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "已超过该预约允许的取消时间", CANCEL_RESERVATION);
+
+        private final HttpStatus status;
+        private final String message;
+        private final Set<StudyRoomAction> actions;
+
+        Reason(HttpStatus status, String message, StudyRoomAction... actions) {
+            this.status = status;
+            this.message = message;
+            this.actions = Set.of(actions);
+        }
+    }
+}

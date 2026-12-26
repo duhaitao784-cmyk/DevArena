@@ -1,0 +1,273 @@
+openapi: 3.1.0
+info:
+  title: DevArena 自习室学员应用
+  version: 1.0.0
+  description: |
+    本文描述学员应用需提供的 HTTP 接口。平台只调用清单中声明的业务动作。
+    除清单外，按训练项目隔离数据。所有日期和时间均使用门店本地时间，同一天内起止递增。
+    所有响应为 UTF-8 JSON，最多 16 KiB。错误对象只能包含 code。
+servers:
+  - url: http://127.0.0.1:8081
+paths:
+  /dev-arena/v1/manifest:
+    get:
+      operationId: getManifest
+      summary: 查询应用清单
+      responses:
+        '200':
+          description: 场景版本须与训练项目保存的版本一致
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Manifest' }
+  /dev-arena/v1/study-room/seats/available:
+    get:
+      operationId: QUERY_AVAILABLE_SEATS
+      summary: 查询指定时段的空位
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: date
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Date' }
+        - name: startTime
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Time' }
+        - name: endTime
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Time' }
+      responses:
+        '200':
+          description: 原项目及时段，满座时返回空数组
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Availability' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '422': { $ref: '#/components/responses/InvalidSlot' }
+  /dev-arena/v1/study-room/reservations:
+    post:
+      operationId: CREATE_RESERVATION
+      summary: 创建预约，按项目和 requestId 去重
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/Create' }
+      responses:
+        '201':
+          description: 首次创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Reservation'
+                  - properties:
+                      status: { const: CONFIRMED }
+        '200':
+          description: 相同请求重放，返回同一预约的当前状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '404':
+          description: 座位不存在
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code: { type: string, const: SEAT_NOT_FOUND }
+        '409':
+          description: 同座位同时间发生冲突，或已使用的请求编号对应不同参数
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code: { type: string, enum: [SEAT_CONFLICT, REQUEST_ID_CONFLICT] }
+        '422': { $ref: '#/components/responses/InvalidSlot' }
+  /dev-arena/v1/study-room/reservations/{reservationId}:
+    get:
+      operationId: QUERY_RESERVATION
+      summary: 查询指定顾客的预约
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ReservationId'
+        - name: customerId
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: 预约当前状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '404': { $ref: '#/components/responses/ReservationNotFound' }
+  /dev-arena/v1/study-room/reservations/{reservationId}/cancel:
+    post:
+      operationId: CANCEL_RESERVATION
+      summary: 取消指定顾客的预约，重复取消返回原结果
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ReservationId'
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [customerId]
+              properties:
+                customerId: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: 指定预约已取消
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Reservation'
+                  - properties:
+                      status: { const: CANCELLED }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '404': { $ref: '#/components/responses/ReservationNotFound' }
+        '422':
+          description: 已超过该预约允许的取消时间
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code: { type: string, const: CANCELLATION_TOO_LATE }
+components:
+  parameters:
+    ProjectId:
+      name: X-DevArena-Project-Id
+      in: header
+      required: true
+      description: 平台提供的训练项目编号，用于隔离练习数据
+      schema: { $ref: '#/components/schemas/ProjectId' }
+    ReservationId:
+      name: reservationId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+  schemas:
+    ProjectId:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 9223372036854775807
+    Id:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'
+    Date:
+      type: string
+      format: date
+      pattern: '^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      example: '2030-06-02'
+    Time:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+      example: '09:00'
+    Manifest:
+      type: object
+      additionalProperties: false
+      required: [protocolVersion, scenarioId, scenarioRevision, applicationVersion, status, capabilities]
+      properties:
+        protocolVersion: { type: integer, const: 1 }
+        scenarioId: { type: string, const: study-room }
+        scenarioRevision: { type: integer, minimum: 1, example: 2 }
+        applicationVersion:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$'
+          example: '0.2.0'
+        status: { type: string, enum: [UP, DOWN] }
+        capabilities:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum: [QUERY_AVAILABLE_SEATS, CREATE_RESERVATION, QUERY_RESERVATION, CANCEL_RESERVATION]
+    Availability:
+      type: object
+      additionalProperties: false
+      required: [projectId, date, startTime, endTime, availableSeatIds]
+      properties:
+        projectId: { $ref: '#/components/schemas/ProjectId' }
+        date: { $ref: '#/components/schemas/Date' }
+        startTime: { $ref: '#/components/schemas/Time' }
+        endTime: { $ref: '#/components/schemas/Time' }
+        availableSeatIds:
+          type: array
+          maxItems: 200
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+    Create:
+      type: object
+      additionalProperties: false
+      required: [requestId, customerId, seatId, date, startTime, endTime]
+      properties:
+        requestId: { $ref: '#/components/schemas/Id' }
+        customerId: { $ref: '#/components/schemas/Id' }
+        seatId: { $ref: '#/components/schemas/Id' }
+        date: { $ref: '#/components/schemas/Date' }
+        startTime: { $ref: '#/components/schemas/Time' }
+        endTime: { $ref: '#/components/schemas/Time' }
+    Reservation:
+      type: object
+      additionalProperties: false
+      required: [projectId, reservationId, requestId, customerId, seatId, date, startTime, endTime, status]
+      properties:
+        projectId: { $ref: '#/components/schemas/ProjectId' }
+        reservationId: { $ref: '#/components/schemas/Id' }
+        requestId: { $ref: '#/components/schemas/Id' }
+        customerId: { $ref: '#/components/schemas/Id' }
+        seatId: { $ref: '#/components/schemas/Id' }
+        date: { $ref: '#/components/schemas/Date' }
+        startTime: { $ref: '#/components/schemas/Time' }
+        endTime: { $ref: '#/components/schemas/Time' }
+        status: { type: string, enum: [CONFIRMED, CANCELLED] }
+  responses:
+    InvalidRequest:
+      description: 请求格式不合法
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [code]
+            properties:
+              code: { type: string, const: INVALID_REQUEST }
+    InvalidSlot:
+      description: 超出预约范围或营业时间
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [code]
+            properties:
+              code: { type: string, enum: [OUTSIDE_BOOKING_WINDOW, OUTSIDE_BUSINESS_HOURS] }
+    ReservationNotFound:
+      description: 该项目中找不到属于指定顾客的预约
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [code]
+            properties:
+              code: { type: string, const: RESERVATION_NOT_FOUND }

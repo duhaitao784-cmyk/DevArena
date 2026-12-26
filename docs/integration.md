@@ -2,7 +2,7 @@
 
 训练项目是你在 DevArena 中创建的一次练习。学员应用是你自己实现、单独启动的软件。例如，你在 `8080` 端口采访王经理，在 `8081` 端口运行自习室预约系统。把应用绑定到练习后，DevArena 就能读取它的能力清单。
 
-**V0.5.1 检查应用连接和清单，不执行预约、下单或其他业务操作。** 你可以自行选择开发框架、数据库和业务接口路径，不需要上传源码、提供数据库账号或填写模型密钥。
+**连接检查只读取清单。** 从 V0.5.2 起，还可以显式请求[自习室查询和预约](study-room.md)。你可以自由选择框架、数据库和内部接口，在应用边界提供约定的路径和字段即可。无需上传源码、提供数据库账号或填写模型密钥。
 
 ## 先试一次完整流程
 
@@ -13,29 +13,30 @@
    java .\dev-arena-examples\learner-app\LearnerApp.java
    ```
 
-3. 在 IDEA 顺序运行 [integration.http](../dev-arena-server/integration.http) 第 1 至 6 步。第 2 步会新建一个训练项目。第 5 步的 `status` 应为 `CONNECTED`，`manifest.capabilities` 为空数组，因为示例只实现了接入协议。
+3. 在 IDEA 顺序运行 [integration.http](../dev-arena-server/integration.http) 第 1 至 6 步。第 2 步会新建一个训练项目。第 5 步的 `status` 应为 `CONNECTED`，`manifest.capabilities` 应包含下方四项自习室动作。要体验实际预约，可直接从 [study-room.http](../dev-arena-server/study-room.http) 第 1 步开始，它会独立创建、绑定并检查另一个训练项目。
 4. 可以按 `Ctrl+C` 停掉示例应用，先运行第 6 步，再运行第 5 步。第 6 步仍读到上次的快照，第 5 步重新检查后会得到 `FAILED` 和 `CONNECTION_FAILED`。重启示例应用并重试第 5 步即可恢复。
 5. 需要解除绑定时运行第 7 步。原项目、采访和需求都保留。
 
-要体验茶饮店，先关闭自习室示例，运行 `java .\dev-arena-examples\learner-app\LearnerApp.java tea-shop`。在 IDEA 请求中将 `study-room` 改为 `tea-shop`，从第 1 步开始创建另一条练习。若用自习室项目连接茶饮店示例，检查会返回 `SCENARIO_MISMATCH`。
+茶饮店示例只提供清单，`capabilities` 为空数组。要体验茶饮店，先关闭自习室示例，运行 `java .\dev-arena-examples\learner-app\LearnerApp.java tea-shop`。在 IDEA 请求中将 `study-room` 改为 `tea-shop`，从第 1 步开始创建另一条练习。若用自习室项目连接茶饮店示例，检查会返回 `SCENARIO_MISMATCH`。
 
 ## 在自己的应用中提供清单
 
 先从 DevArena 获取 `GET /api/v1/scenarios/{scenarioId}/integration-contract`。该接口无需 MySQL。返回的 `manifestPath` 是应用需要提供的路径，`supportedCapabilities` 是本场景可声明的动作名称。
 
-以自习室为例，在学员应用中实现 `GET /dev-arena/v1/manifest`。返回 HTTP 200、`Content-Type: application/json` 和一个 JSON 对象。下面的应用声明自己能查询空位、创建和查询预约。
+以自习室为例，在学员应用中实现 `GET /dev-arena/v1/manifest`。返回 HTTP 200、`Content-Type: application/json` 和一个 JSON 对象。下面的应用声明自己能查询空位、创建、查询和取消预约。
 
 ```json
 {
   "protocolVersion": 1,
   "scenarioId": "study-room",
   "scenarioRevision": 2,
-  "applicationVersion": "0.1.0",
+  "applicationVersion": "0.2.0",
   "status": "UP",
   "capabilities": [
     "QUERY_AVAILABLE_SEATS",
     "CREATE_RESERVATION",
-    "QUERY_RESERVATION"
+    "QUERY_RESERVATION",
+    "CANCEL_RESERVATION"
   ]
 }
 ```
@@ -74,7 +75,7 @@
 
 ## 调整本机端口和超时
 
-默认只允许 `http://localhost:8081` 或 `http://127.0.0.1:8081`，末尾的 `/` 可省略。DevArena 总是使用 `127.0.0.1` 直连固定路径，只发送只读 GET 请求。请求不会转发登录凭据、使用系统代理或跟随重定向。地址中不能包含账号、密码、额外路径、查询参数或片段。
+默认只允许 `http://localhost:8081` 或 `http://127.0.0.1:8081`，末尾的 `/` 可省略。DevArena 总是使用 `127.0.0.1` 直连固定路径，检查清单使用 GET。用户主动发起自习室操作时，查询使用 GET，创建和取消使用 POST。请求不会转发登录凭据、使用系统代理或跟随重定向。地址中不能包含账号、密码、额外路径、查询参数或片段。
 
 例如，需要同时支持 8081 和 9090 时，在 [后端本地配置](../dev-arena-server/.env.example) 对应的 `dev-arena-server/.env` 中加入以下两行并重启后端。
 
@@ -83,7 +84,7 @@ DEVARENA_INTEGRATION_ALLOWED_PORTS=8081,9090
 DEVARENA_INTEGRATION_TIMEOUT_MS=3000
 ```
 
-端口范围为 1024 至 65535，用英文逗号分隔，只列出自己用于练习的端口。超时时间为 100 至 10000 毫秒，包含等待响应头和读取响应体。示例应用可通过 `java .\dev-arena-examples\learner-app\LearnerApp.java study-room 9090` 指定端口，同时修改请求文件里的 `@learnerUrl`。若学员应用在 Docker 中运行，请把它的 HTTP 端口映射到后端所在主机的回环端口。
+端口范围为 1024 至 65535，用英文逗号分隔，只列出自己用于练习的端口。每次清单或业务请求单独计时，超时时间为 100 至 10000 毫秒，包含等待响应头和读取响应体。示例应用可通过 `java .\dev-arena-examples\learner-app\LearnerApp.java study-room 9090` 指定端口，同时修改请求文件里的 `@learnerUrl`。若学员应用在 Docker 中运行，请把它的 HTTP 端口映射到后端所在主机的回环端口。
 
 ## 排查失败
 

@@ -1,5 +1,10 @@
 package com.devarena;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+import com.devarena.integration.model.IntegrationContract;
+import com.devarena.integration.model.StudyRoomAction;
 import com.devarena.scenario.model.BusinessRule;
 import com.devarena.scenario.model.ClientProfile;
 import com.devarena.scenario.service.ScenarioService;
@@ -10,6 +15,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -49,6 +57,45 @@ class ScenarioControllerTest {
         mvc.perform(get(SCENARIOS + "/no-such-scenario/integration-contract"))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("SCENARIO_NOT_FOUND"));
         mvc.perform(get("/api/v1/projects/1/integration")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void publishesTheSamePathsAndCapabilitiesInTheLearnerOpenApiDocument() throws Exception {
+        var response = mvc.perform(get(SCENARIOS + "/study-room/integration-contract/openapi"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("application/yaml"))
+                .andReturn().getResponse();
+        var options = new LoaderOptions();
+        options.setAllowDuplicateKeys(false);
+        var yaml = new Yaml(new SafeConstructor(options));
+        Object model = yaml.load(response.getContentAsString(StandardCharsets.UTF_8));
+        JsonNode document = json.valueToTree(model);
+        assertThat(document.get("openapi").asString()).isEqualTo("3.1.0");
+        var paths = document.get("paths");
+        assertThat(paths.size()).isEqualTo(StudyRoomAction.values().length + 1);
+        assertThat(paths.get(IntegrationContract.MANIFEST_PATH).has("get")).isTrue();
+        var capabilities = document.at("/components/schemas/Manifest/properties/capabilities/items/enum");
+        assertThat(capabilities).isEqualTo(query(SCENARIOS + "/study-room/integration-contract").get("supportedCapabilities"));
+        assertThat(document.at("/components/parameters/ProjectId/name").asString()).isEqualTo("X-DevArena-Project-Id");
+        for (var action : StudyRoomAction.values()) {
+            var path = action.path("exampleId").replace("exampleId", "{reservationId}");
+            var operation = paths.get(path).get(action.method().toLowerCase(Locale.ROOT));
+            assertThat(operation.get("operationId").asString()).isEqualTo(action.name());
+            assertThat(operation.at("/parameters/0/$ref").asString()).isEqualTo("#/components/parameters/ProjectId");
+            if (action.method().equals("POST")) {
+                assertThat(operation.at("/requestBody/content").has("application/x-www-form-urlencoded")).isTrue();
+            }
+        }
+        checkReferences(document, document);
+    }
+
+    private void checkReferences(JsonNode document, JsonNode node) {
+        if (node.has("$ref")) {
+            String ref = node.get("$ref").asString();
+            assertThat(ref).startsWith("#/components/");
+            assertThat(document.at(ref.substring(1)).isMissingNode()).as(ref).isFalse();
+        }
+        node.valueStream().forEach(child -> checkReferences(document, child));
     }
 
     @Test

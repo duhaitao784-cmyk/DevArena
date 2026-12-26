@@ -2,6 +2,8 @@
 
 V0.5.1 新增[学员应用接入](integration.md)。启用 `mysql` 后，启动新版后端即可将此前版本自动升级到 V6，保留原有的[项目与会话](projects.md)、[需求与审核记录](requirements.md)、[变更历史](change-requests.md)和 [Agent 执行记录](executions.md)。无需重建数据卷或手动执行 SQL。
 
+V0.5.2 沿用 V6。[自习室预约](study-room.md)的座位、预约和请求编号由学员应用管理。DevArena 只保存接入信息，重启示例应用会丢失其中的内存预约，重启平台不会清空学员应用的数据。
+
 ## 首次启动
 
 1. 启动 Docker，在仓库根目录执行以下 PowerShell 命令。已有 `.env` 时保留原文件。

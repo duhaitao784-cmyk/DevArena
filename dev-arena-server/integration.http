@@ -8,7 +8,7 @@
 GET {{baseUrl}}/scenarios/study-room/integration-contract
 
 > {%
-    client.assert(response.status === 200 && response.body.protocolVersion === 1, "请启动 V0.5.1 后端");
+    client.assert(response.status === 200 && response.body.protocolVersion === 1, "请启动支持接入协议 v1 的后端");
     client.assert(response.body.manifestPath === "/dev-arena/v1/manifest", "检查接入路径");
     client.global.set("integrationRevision", String(response.body.scenarioRevision));
 %}

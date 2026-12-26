@@ -12,6 +12,7 @@ import com.devarena.common.exception.ApiException;
 import com.devarena.integration.IntegrationProperties;
 import com.devarena.integration.model.CheckFailure;
 import com.devarena.integration.model.IntegrationContract;
+import com.devarena.integration.service.LearnerHttpClient;
 import com.devarena.integration.service.ManifestProbe;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,7 +33,8 @@ class ManifestProbeTest {
     void convertsOnlyAnExplicitLocalAddressIntoAnAllowedPort() {
         assertThat(SETTINGS.parsePort("http://localhost:8081/")).isEqualTo(8081);
         assertThat(SETTINGS.parsePort("http://127.0.0.1:9090")).isEqualTo(9090);
-        try (var probe = new ManifestProbe(SETTINGS)) {
+        try (var client = new LearnerHttpClient(SETTINGS)) {
+            var probe = new ManifestProbe(client);
             assertThatThrownBy(() -> probe.check(8082, CONTRACT)).isInstanceOfSatisfying(ApiException.class,
                     ex -> assertThat(ex.error().code()).isEqualTo("INTEGRATION_PORT_NOT_ALLOWED"));
         }
@@ -49,7 +51,8 @@ class ManifestProbeTest {
 
     @Test
     void checksTheFixedReadOnlyEndpointAndDoesNotFollowRedirects() throws IOException {
-        try (var app = new MockLearnerApp(); var probe = probe(app, 2000)) {
+        try (var app = new MockLearnerApp(); var client = client(app, 2000)) {
+            var probe = new ManifestProbe(client);
             var request = new AtomicReference<List<String>>();
             app.handle(exchange -> {
                 var headers = exchange.getRequestHeaders();
@@ -73,7 +76,8 @@ class ManifestProbeTest {
 
     @Test
     void distinguishesHttpErrorsContentTypesAndChunkedSizeLimits() throws IOException {
-        try (var app = new MockLearnerApp(); var probe = probe(app, 2000)) {
+        try (var app = new MockLearnerApp(); var client = client(app, 2000)) {
+            var probe = new ManifestProbe(client);
             app.handle(exchange -> MockLearnerApp.send(exchange, 404, "application/json", "private-details"));
             assertThat(probe.check(app.port(), CONTRACT).errorCode()).isEqualTo(CheckFailure.HTTP_ERROR);
             app.handle(exchange -> MockLearnerApp.send(exchange, 200, "text/plain", MANIFEST));
@@ -97,7 +101,8 @@ class ManifestProbeTest {
     @ValueSource(booleans = {true, false})
     void deadlineCoversBothHeadersAndUnfinishedBodies(boolean startResponse) throws IOException {
         var release = new CountDownLatch(1);
-        try (var app = new MockLearnerApp(); var probe = probe(app, 500)) {
+        try (var app = new MockLearnerApp(); var client = client(app, 500)) {
+            var probe = new ManifestProbe(client);
             app.handle(exchange -> {
                 if (startResponse) {
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -123,7 +128,8 @@ class ManifestProbeTest {
     @ParameterizedTest
     @MethodSource("invalidManifests")
     void rejectsMalformedOrIncompatibleDeclarations(String body, CheckFailure expected) throws IOException {
-        try (var app = new MockLearnerApp(); var probe = probe(app, 2000)) {
+        try (var app = new MockLearnerApp(); var client = client(app, 2000)) {
+            var probe = new ManifestProbe(client);
             app.reply(body);
             var result = probe.check(app.port(), CONTRACT);
             assertThat(result.errorCode()).isEqualTo(expected);
@@ -153,7 +159,7 @@ class ManifestProbeTest {
                 Arguments.of(MANIFEST.replace("[", "[\"QUERY_RESERVATION\","), CheckFailure.INVALID_CAPABILITIES));
     }
 
-    private static ManifestProbe probe(MockLearnerApp app, int timeout) {
-        return new ManifestProbe(new IntegrationProperties(Set.of(app.port()), timeout));
+    private static LearnerHttpClient client(MockLearnerApp app, int timeout) {
+        return new LearnerHttpClient(new IntegrationProperties(Set.of(app.port()), timeout));
     }
 }

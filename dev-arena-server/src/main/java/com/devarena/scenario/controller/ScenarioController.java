@@ -7,6 +7,8 @@ import com.devarena.common.response.ApiError;
 import com.devarena.integration.model.IntegrationContract;
 import com.devarena.scenario.service.ScenarioService;
 import com.devarena.scenario.vo.ScenarioResponse;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,5 +45,11 @@ public class ScenarioController {
     public IntegrationContract integrationContract(@PathVariable String id) {
         var scenario = scenarios.findById(id).orElseThrow(ChatException::scenarioNotFound).scenario();
         return IntegrationContract.forScenario(scenario.id(), scenario.revision());
+    }
+
+    @GetMapping(value = "/study-room/integration-contract/openapi", produces = "application/yaml")
+    public Resource studyRoomContract() {
+        scenarios.findById("study-room").orElseThrow(ChatException::scenarioNotFound);
+        return new ClassPathResource("contracts/study-room-v1.yaml");
     }
 }

@@ -1,0 +1,158 @@
+# 用 mysql Profile 启动后端。在仓库根目录另开终端运行 java dev-arena-examples/learner-app/LearnerApp.java
+# 按顺序运行。每次从第 1 步开始都会创建一条练习，示例应用重启后会丢失内存中的预约。
+# 第 9 步特意制造冲突，预期收到 HTTP 409。全程不调用模型。
+@baseUrl = http://127.0.0.1:8080/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 新建自习室训练项目
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{
+  "name": "自习室预约 · 两位顾客同时看中一个座位",
+  "scenarioId": "study-room"
+}
+
+> {%
+    client.assert(response.status === 201, "请启用 mysql 并检查数据库连接");
+    client.global.set("roomProject", String(response.body.id));
+%}
+
+### 2. 绑定本机学员应用
+PUT {{baseUrl}}/projects/{{roomProject}}/integration
+Content-Type: application/json
+
+{"baseUrl": "{{learnerUrl}}", "version": 0}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNCHECKED", "请核对地址和允许端口");
+    client.global.set("roomVersion", String(response.body.version));
+%}
+
+### 3. 核对能力，按上海时间计算明天的日期
+POST {{baseUrl}}/projects/{{roomProject}}/integration/check
+Content-Type: application/json
+
+{"version": {{roomVersion}}}
+
+> {%
+    client.assert(response.status === 200, "检查请求失败，请核对接入版本");
+    client.global.set("roomVersion", String(response.body.version));
+    client.assert(response.body.status === "CONNECTED", response.body.message || "请启动自习室示例应用");
+    const capabilities = response.body.manifest.capabilities;
+    for (const name of ["QUERY_AVAILABLE_SEATS", "CREATE_RESERVATION", "QUERY_RESERVATION", "CANCEL_RESERVATION"]) {
+        client.assert(capabilities.includes(name), "学员应用缺少 " + name);
+    }
+    client.global.set("roomDate", new Date(Date.now() + (8 + 24) * 3600000).toISOString().slice(0, 10));
+%}
+
+### 4. 查询明天 09:00 至 10:00 的空位，选取第一个
+GET {{baseUrl}}/projects/{{roomProject}}/integration/study-room/seats/available?version={{roomVersion}}&date={{roomDate}}&startTime=09:00&endTime=10:00
+
+> {%
+    client.assert(response.status === 200 && response.body.availableSeatIds.length > 0, "请核对学员应用和预约时段");
+    client.global.set("roomSeat", response.body.availableSeatIds[0]);
+%}
+
+### 5. 顾客 alice 预约该座位
+POST {{baseUrl}}/projects/{{roomProject}}/integration/study-room/reservations?version={{roomVersion}}
+Content-Type: application/json
+
+{
+  "requestId": "alice-1",
+  "customerId": "alice",
+  "seatId": "{{roomSeat}}",
+  "date": "{{roomDate}}",
+  "startTime": "09:00",
+  "endTime": "10:00"
+}
+
+> {%
+    client.assert(response.status === 201 && response.body.status === "CONFIRMED", "应成功创建预约");
+    client.assert(response.body.seatId === client.global.get("roomSeat"), "座位不一致");
+    client.global.set("roomReservation", response.body.reservationId);
+%}
+
+### 6. 用相同请求编号和参数重试，应返回同一预约
+POST {{baseUrl}}/projects/{{roomProject}}/integration/study-room/reservations?version={{roomVersion}}
+Content-Type: application/json
+
+{
+  "requestId": "alice-1",
+  "customerId": "alice",
+  "seatId": "{{roomSeat}}",
+  "date": "{{roomDate}}",
+  "startTime": "09:00",
+  "endTime": "10:00"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.reservationId === client.global.get("roomReservation"), "不能重复创建预约");
+%}
+
+### 7. 查询 alice 的预约
+GET {{baseUrl}}/projects/{{roomProject}}/integration/study-room/reservations/{{roomReservation}}?version={{roomVersion}}&customerId=alice
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONFIRMED", "应能查到已确认的预约");
+    client.assert(response.body.customerId === "alice", "顾客不一致");
+%}
+
+### 8. 再查空位，刚才的座位已经不可选
+GET {{baseUrl}}/projects/{{roomProject}}/integration/study-room/seats/available?version={{roomVersion}}&date={{roomDate}}&startTime=09:00&endTime=10:00
+
+> {%
+    client.assert(response.status === 200 && !response.body.availableSeatIds.includes(client.global.get("roomSeat")), "已预约座位不应出现在空位中");
+%}
+
+### 9. 顾客 bob 预约同一座位和时段，应收到 HTTP 409
+POST {{baseUrl}}/projects/{{roomProject}}/integration/study-room/reservations?version={{roomVersion}}
+Content-Type: application/json
+
+{
+  "requestId": "bob-1",
+  "customerId": "bob",
+  "seatId": "{{roomSeat}}",
+  "date": "{{roomDate}}",
+  "startTime": "09:00",
+  "endTime": "10:00"
+}
+
+> {%
+    client.assert(response.status === 409 && response.body.code === "SEAT_CONFLICT", "重叠预约应被拒绝");
+%}
+
+### 10. alice 取消预约
+POST {{baseUrl}}/projects/{{roomProject}}/integration/study-room/reservations/{{roomReservation}}/cancel?version={{roomVersion}}
+Content-Type: application/json
+
+{"customerId": "alice"}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CANCELLED", "取消失败，请检查允许取消的时间");
+%}
+
+### 11. 重复取消同一预约，状态保持不变
+POST {{baseUrl}}/projects/{{roomProject}}/integration/study-room/reservations/{{roomReservation}}/cancel?version={{roomVersion}}
+Content-Type: application/json
+
+{"customerId": "alice"}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CANCELLED", "重复取消应返回原结果");
+    client.assert(response.body.reservationId === client.global.get("roomReservation"), "预约编号不一致");
+%}
+
+### 12. 取消后仍能查询原预约
+GET {{baseUrl}}/projects/{{roomProject}}/integration/study-room/reservations/{{roomReservation}}?version={{roomVersion}}&customerId=alice
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CANCELLED", "查询应反映取消结果");
+%}
+
+### 13. 最后核对该座位已经重新可订
+GET {{baseUrl}}/projects/{{roomProject}}/integration/study-room/seats/available?version={{roomVersion}}&date={{roomDate}}&startTime=09:00&endTime=10:00
+
+> {%
+    client.assert(response.status === 200 && response.body.availableSeatIds.includes(client.global.get("roomSeat")), "取消后应释放座位");
+%}

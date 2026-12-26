@@ -4,7 +4,7 @@ server:
 
 devarena:
   integration:
-    # 仅检查显式允许的本机学员应用。每次检查只请求固定的能力清单。
+    # 仅访问允许端口上的固定清单和业务路径。超时分别作用于每次 HTTP 请求。
     allowed-ports: ${DEVARENA_INTEGRATION_ALLOWED_PORTS:8081}
     timeout-ms: ${DEVARENA_INTEGRATION_TIMEOUT_MS:3000}
   evaluation:
