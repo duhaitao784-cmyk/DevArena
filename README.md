@@ -2,7 +2,7 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 支持[双角色采访](docs/agents.md)、审核需求、追溯变更和导出已确认的需求清单。V0.4.2 接入 Spring AI Tool Calling。可以直接问需求分析员“哪些规则已经确认？”，再根据[工具调用记录和引用版本](docs/tools.md)核对答案。
+当前 [Java 后端](dev-arena-server/) 支持[双角色采访](docs/agents.md)、[需求问答](docs/tools.md)、审核需求、追溯变更和导出已确认的需求清单。V0.4.3 新增 [Agent 执行记录](docs/executions.md)，可以查看每次采访或问答调用了几次模型、哪些工具花了多久，以及失败发生在哪一步。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -44,7 +44,7 @@ Set-Location .\dev-arena-server
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --wait mysql
 ```
 
-后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建六张业务表和一张迁移记录表。已有库会自动升至 V3，保留原有需求和历史记录。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
+后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建七张业务表和一张迁移记录表。已有库会自动升至 V4，保留原有需求和历史记录。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
 
 ## 体验重启后续聊
 
@@ -86,6 +86,12 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --w
 若只匹配一条需求，演示模式会先搜索，再根据查询结果中的编号读取版本历史。响应中 `answer` 是回答，`sources` 是实际查到的引用版本，`toolCalls` 按顺序列出执行过的工具。问答只读，不会追加采访或确认需求。
 
 真实模型会收到问题和查询到的需求业务字段，一次问答可能产生多次模型调用。工具仅在这个入口提供给分析员。使用范围、费用和失败处理见[工具调用指南](docs/tools.md)。
+
+## 查看一次问答的执行过程
+
+用 `demo,mysql` 启动后，在 IDEA 中运行 [executions.http](dev-arena-server/executions.http) 的前 4 步。先采访王经理，再查“预约”的版本历史。展开第 4 步的 `steps[0].calls`，可以看到模型在搜索需求、查询版本两次工具调用之间如何继续处理问题。
+
+聊天、联合采访、提取和问答会在响应头返回 `X-Execution-Id`。用它查询 `GET /api/v1/projects/{projectId}/executions/{executionId}`，用 `GET /api/v1/projects/{projectId}/executions/summary` 查看累计指标。未启用 MySQL 时使用 `/api/v1/executions`，只保留最近 100 次执行。模型未上报用量时 Token 显示为 `null`。筛选、统计口径和重试方式见[执行记录指南](docs/executions.md)。
 
 ## 从采访中提取需求草稿
 
@@ -305,6 +311,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、数据约束和事务回滚。
 
-当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史和变更申请。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。
+当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史、变更申请和 Agent 执行记录。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。

@@ -3,6 +3,8 @@ package com.devarena.requirement.controller;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import com.devarena.execution.ExecutionMonitor;
+import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.requirement.dto.AskRequirementsRequest;
 import com.devarena.requirement.dto.ExtractRequirementsRequest;
 import com.devarena.requirement.dto.ReviewRequirementRequest;
@@ -15,6 +17,7 @@ import com.devarena.requirement.vo.RequirementAnswer;
 import com.devarena.requirement.vo.RequirementChangeResponse;
 import com.devarena.requirement.vo.RequirementComparisonResponse;
 import com.devarena.requirement.vo.RequirementResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -40,22 +43,28 @@ public class RequirementController {
 
     private final RequirementExtractionService extraction;
     private final RequirementService requirements;
+    private final ExecutionMonitor monitor;
 
-    public RequirementController(RequirementExtractionService extraction, RequirementService requirements) {
+    public RequirementController(RequirementExtractionService extraction, RequirementService requirements,
+                                 ExecutionMonitor monitor) {
         this.extraction = extraction;
         this.requirements = requirements;
+        this.monitor = monitor;
     }
 
     @PostMapping("/ask")
     public RequirementAnswer ask(@PathVariable @Positive long projectId,
-                                 @Valid @RequestBody AskRequirementsRequest request) {
-        return requirements.ask(projectId, request.question());
+                                 @Valid @RequestBody AskRequirementsRequest request, HttpServletResponse response) {
+        return monitor.run(Operation.ASK_REQUIREMENTS, response,
+                trace -> requirements.ask(projectId, request.question(), trace));
     }
 
     @PostMapping("/extract")
     public ExtractionResponse extract(@PathVariable @Positive long projectId,
-                                      @Valid @RequestBody ExtractRequirementsRequest request) {
-        return extraction.extract(projectId, request.sessionId());
+                                      @Valid @RequestBody ExtractRequirementsRequest request,
+                                      HttpServletResponse response) {
+        return monitor.run(Operation.EXTRACT_REQUIREMENTS, response,
+                trace -> extraction.extract(projectId, request.sessionId(), trace));
     }
 
     @GetMapping

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.devarena.common.exception.ChatException;
+import com.devarena.execution.model.AgentActivity;
 import com.devarena.requirement.entity.Requirement;
 import com.devarena.requirement.model.InterviewTurn;
 import com.devarena.requirement.model.RequirementCandidate;
@@ -32,13 +33,12 @@ public class AiRequirementExtractor implements RequirementExtractor {
     }
 
     @Override
-    public List<RequirementCandidate> extract(List<InterviewTurn> turns) {
+    public List<RequirementCandidate> extract(List<InterviewTurn> turns, AgentActivity activity) {
         String data = JSON.writeValueAsString(turns);
         String response;
         try {
-            response = client.prompt()
-                    .messages(new SystemMessage(instructions), new UserMessage(data))
-                    .call().content();
+            var request = client.prompt().messages(new SystemMessage(instructions), new UserMessage(data));
+            response = activity.content(() -> request.call().chatResponse());
         } catch (RuntimeException ex) {
             throw ChatException.modelFailure(ex);
         }

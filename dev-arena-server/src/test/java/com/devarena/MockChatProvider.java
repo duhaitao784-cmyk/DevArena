@@ -67,6 +67,7 @@ final class MockChatProvider implements AutoCloseable {
             } else if (reply instanceof List<?> calls) {
                 respond(exchange, 200, "application/json", """
                         {"id":"c3","object":"chat.completion","created":1,"model":"local-test-model",
+                         "usage":{"prompt_tokens":11,"completion_tokens":4,"total_tokens":15},
                          "choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":%s},
                          "finish_reason":"tool_calls"}]}
                         """.formatted(JSON.writeValueAsString(calls)));
@@ -76,12 +77,15 @@ final class MockChatProvider implements AutoCloseable {
 
                         data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[{"index":0,"delta":{"content":"120 个座位。"},"finish_reason":"stop"}]}
 
+                        data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[],"usage":{"prompt_tokens":13,"completion_tokens":6,"total_tokens":19}}
+
                         data: [DONE]
 
                         """);
             } else {
                 respond(exchange, 200, "application/json", """
                         {"id":"c2","object":"chat.completion","created":1,"model":"local-test-model",
+                         "usage":{"prompt_tokens":11,"completion_tokens":4,"total_tokens":15},
                          "choices":[{"index":0,"message":{"role":"assistant","content":%s},"finish_reason":"stop"}]}
                         """.formatted(JSON.writeValueAsString(reply)));
             }

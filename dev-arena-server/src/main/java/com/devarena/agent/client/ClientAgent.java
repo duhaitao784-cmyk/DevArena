@@ -9,6 +9,7 @@ import com.devarena.agent.core.Agent;
 import com.devarena.agent.core.AgentRole;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.model.ChatTurn;
+import com.devarena.execution.model.AgentActivity;
 import com.devarena.scenario.model.ScenarioDefinition;
 import com.devarena.scenario.service.ScenarioService;
 import org.springframework.ai.chat.client.ChatClient;
@@ -54,12 +55,14 @@ public class ClientAgent implements Agent<ClientAgent.Context, String> {
     }
 
     @Override
-    public String execute(Context context) {
-        return prompt(context.turn(), context.question()).call().content();
+    public String execute(Context context, AgentActivity activity) {
+        var request = prompt(context.turn(), context.question());
+        return activity.content(() -> request.call().chatResponse());
     }
 
-    public Flux<String> stream(Context context) {
-        return prompt(context.turn(), context.question()).stream().content();
+    public Flux<String> stream(Context context, AgentActivity activity) {
+        var request = prompt(context.turn(), context.question());
+        return activity.stream(() -> request.stream().chatResponse());
     }
 
     private ChatClient.ChatClientRequestSpec prompt(ChatTurn turn, String message) {

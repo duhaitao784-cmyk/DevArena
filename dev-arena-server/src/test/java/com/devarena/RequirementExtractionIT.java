@@ -122,6 +122,15 @@ class RequirementExtractionIT extends MySqlIntegrationTestSupport {
         assertThat(result.at("/sources/0/status").asString()).isEqualTo("DRAFT");
         assertThat(result.at("/sources/0/description").asString()).isEqualTo(ANSWER);
         assertThat(result.at("/toolCalls/1/name").asString()).isEqualTo("getRequirementHistory");
+        var detail = latestExecution(session);
+        assertThat(detail.at("/execution/status").asString()).isEqualTo("SUCCEEDED");
+        assertThat(detail.at("/execution/modelCalls").asInt()).isEqualTo(3);
+        assertThat(detail.at("/execution/reportedCalls").asInt()).isEqualTo(3);
+        assertThat(detail.at("/execution/totalTokens").asInt()).isEqualTo(45);
+        assertThat(detail.at("/execution/toolCalls").asInt()).isEqualTo(2);
+        assertThat(detail.at("/steps/0/calls/1/name").asString()).isEqualTo("searchRequirements");
+        assertThat(detail.at("/steps/0/calls/3/name").asString()).isEqualTo("getRequirementHistory");
+        assertThat(detail.toString()).doesNotContain("预约", "该约束", "keyword", "requirementId", "versions");
         assertThat(requests).hasSize(3);
         assertThat(requests.getLast().at("/messages/3/tool_call_id").asString()).isEqualTo("find");
         assertThat(requests.getLast().at("/messages/5/tool_call_id").asString()).isEqualTo("versions");
@@ -143,11 +152,30 @@ class RequirementExtractionIT extends MySqlIntegrationTestSupport {
         var denied = postJson(path, question, 502);
         assertThat(denied.get("code").asString()).isEqualTo("TOOL_NOT_ALLOWED");
         assertThat(denied.toString()).doesNotContain("private-forbidden-tool");
+        var rejected = latestExecution(session);
+        assertThat(rejected.at("/execution/errorCode").asString()).isEqualTo("TOOL_NOT_ALLOWED");
+        assertThat(rejected.at("/execution/toolCalls").asInt()).isZero();
+        assertThat(rejected.at("/steps/0/calls").size()).isOne();
+        assertThat(rejected.toString()).doesNotContain("private-forbidden-tool", "查项目需求");
         provider.respondUsing(request -> request.get("messages").size() == 2
                 ? List.of(tool("x", "searchRequirements", "{}")) : null);
         var failed = postJson(path, question, 502);
         assertThat(failed.get("code").asString()).isEqualTo("MODEL_ERROR");
         assertThat(failed.toString()).doesNotContain("private-detail", MockChatProvider.API_KEY);
+        var detail = latestExecution(session);
+        assertThat(detail.at("/execution/status").asString()).isEqualTo("FAILED");
+        assertThat(detail.at("/execution/modelCalls").asInt()).isEqualTo(2);
+        assertThat(detail.at("/execution/reportedCalls").asInt()).isOne();
+        assertThat(detail.at("/execution/totalTokens").asInt()).isEqualTo(15);
+        assertThat(detail.at("/execution/toolCalls").asInt()).isOne();
+        assertThat(detail.at("/steps/0/calls/1/status").asString()).isEqualTo("SUCCEEDED");
+        assertThat(detail.at("/steps/0/calls/2/errorCode").asString()).isEqualTo("MODEL_ERROR");
+        assertThat(detail.toString()).doesNotContain("private-detail", MockChatProvider.API_KEY, "查项目需求");
+        var totals = read("/api/v1/projects/" + session.projectId() + "/executions/summary?status=FAILED");
+        assertThat(totals.get("failedCount").asInt()).isEqualTo(2);
+        assertThat(totals.get("reportedCalls").asInt()).isEqualTo(2);
+        assertThat(totals.get("modelCalls").asInt()).isEqualTo(3);
+        assertThat(totals.get("totalTokens").asInt()).isEqualTo(30);
         assertThat(conversations.messages(session.projectId(), session.sessionId(), 0, 10)).isEmpty();
         assertThat(conversations.get(session.projectId(), session.sessionId()).getExtractedThrough()).isZero();
     }
@@ -202,6 +230,16 @@ class RequirementExtractionIT extends MySqlIntegrationTestSupport {
         assertThat(result.at("/chat/content").asString()).isEqualTo(ANSWER);
         assertThat(result.get("answerSequence").asInt()).isEqualTo(2);
         assertThat(result.at("/analysisError/code").asString()).isEqualTo("INVALID_EXTRACTION");
+        var detail = latestExecution(session);
+        assertThat(detail.at("/execution/status").asString()).isEqualTo("PARTIAL");
+        assertThat(detail.at("/execution/errorCode").asString()).isEqualTo("INVALID_EXTRACTION");
+        assertThat(detail.at("/execution/modelCalls").asInt()).isEqualTo(2);
+        assertThat(detail.at("/execution/inputTokens").asInt()).isEqualTo(22);
+        assertThat(detail.at("/execution/outputTokens").asInt()).isEqualTo(8);
+        assertThat(detail.at("/steps/0/status").asString()).isEqualTo("SUCCEEDED");
+        assertThat(detail.at("/steps/1/status").asString()).isEqualTo("FAILED");
+        assertThat(detail.at("/steps/1/calls/0/status").asString()).isEqualTo("SUCCEEDED");
+        assertThat(detail.at("/steps/1/errorCode").asString()).isEqualTo("INVALID_EXTRACTION");
         assertThat(result.has("extraction")).isFalse();
         assertThat(conversations.get(session.projectId(), session.sessionId()).getExtractedThrough()).isZero();
         assertThat(read(api(session)).size()).isZero();
@@ -475,6 +513,13 @@ class RequirementExtractionIT extends MySqlIntegrationTestSupport {
 
     private String api(ChatSession session) {
         return "/api/v1/projects/" + session.projectId() + "/requirements";
+    }
+
+    private JsonNode latestExecution(ChatSession session) throws Exception {
+        String path = "/api/v1/projects/" + session.projectId() + "/executions";
+        var list = read(path + "?limit=1");
+        assertThat(list.size()).isOne();
+        return read(path + "/" + list.at("/0/executionId").asString());
     }
 
     private long sourceId(ChatSession session) {

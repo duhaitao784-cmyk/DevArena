@@ -4,8 +4,12 @@ import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import com.devarena.TestExecutions;
 import com.devarena.agent.client.ClientAgent;
 import com.devarena.common.exception.ApiException;
+import com.devarena.execution.model.ExecutionDetail;
+import com.devarena.execution.model.ExecutionDetail.Operation;
+import com.devarena.execution.model.ExecutionDetail.Status;
 import com.devarena.requirement.entity.Requirement;
 import com.devarena.requirement.mapper.RequirementLookupMapper;
 import com.devarena.requirement.model.RequirementSource;
@@ -115,8 +119,8 @@ class RequirementQuestionAnswererTest {
         when(lookup.search(5, "", false, 6, 0)).thenReturn(List.of(DRAFT));
         var request = request(call("a", RequirementTools.SEARCH, "{}"));
         when(model.call(any(Prompt.class))).thenReturn(request, text(VALID), request, text(VALID));
-        assertThat(answerer.answer(5, "取消？").sources()).containsExactly(DRAFT);
-        var empty = answerer.answer(6, "取消？");
+        assertThat(answerer.answer(5, "取消？", TestExecutions.question()).sources()).containsExactly(DRAFT);
+        var empty = answerer.answer(6, "取消？", TestExecutions.question());
         assertThat(empty.sources()).isEmpty();
         assertThat(empty.answer()).contains("未找到").doesNotContain("偏好");
         assertThat(empty.toolCalls()).singleElement().satisfies(call -> assertThat(call.resultCount()).isZero());
@@ -128,7 +132,14 @@ class RequirementQuestionAnswererTest {
         when(model.call(any(Prompt.class))).thenReturn(request(call("a", RequirementTools.SEARCH, "{}"),
                         call("b", RequirementTools.HISTORY, "{\"requirementId\":9,\"offset\":5}")),
                 text("```json\n" + VALID + "```"));
-        var result = answerer.answer(5, "查历史");
+        var trace = TestExecutions.trace(Operation.ASK_REQUIREMENTS);
+        var result = answerer.answer(5, "查历史",
+                trace.begin(RequirementAnalystAgent.ROLE, Operation.ASK_REQUIREMENTS));
+        var detail = trace.finish(Status.SUCCEEDED, null);
+        assertThat(detail.execution().modelCalls()).isEqualTo(2);
+        assertThat(detail.execution().toolCalls()).isEqualTo(2);
+        assertThat(detail.steps().getFirst().calls()).extracting(ExecutionDetail.Call::name)
+                .containsExactly("test", RequirementTools.SEARCH, RequirementTools.HISTORY, "test");
         assertThat(result.sources()).containsExactly(DRAFT);
         assertThat(result.toolCalls()).extracting("name").containsExactly(RequirementTools.SEARCH, RequirementTools.HISTORY);
         assertThat(result.answer()).isEqualTo("这项偏好尚未确认。");
@@ -147,7 +158,9 @@ class RequirementQuestionAnswererTest {
         var sequence = new AtomicInteger();
         when(model.call(any(Prompt.class))).thenAnswer(invocation ->
                 request(call("id-" + sequence.incrementAndGet(), RequirementTools.SEARCH, "{}")));
-        failsWith("TOOL_CALL_LIMIT");
+        var detail = failsWith("TOOL_CALL_LIMIT");
+        assertThat(detail.execution().modelCalls()).isEqualTo(5);
+        assertThat(detail.execution().toolCalls()).isEqualTo(4);
         assertThat(sequence.get()).isEqualTo(5);
         verify(lookup, times(4)).search(5, "", false, 6, 0);
     }
@@ -156,15 +169,23 @@ class RequirementQuestionAnswererTest {
     void databaseFailureIsNotReturnedToTheModelOrCallerAsRawText() {
         when(model.call(any(Prompt.class))).thenReturn(request(call("a", RequirementTools.SEARCH, "{}")));
         when(lookup.search(5, "", false, 6, 0)).thenThrow(new DataAccessResourceFailureException("private-data"));
-        failsWith("DATABASE_UNAVAILABLE");
+        var detail = failsWith("DATABASE_UNAVAILABLE");
+        var tool = detail.steps().getFirst().calls().getLast();
+        assertThat(tool.name()).isEqualTo(RequirementTools.SEARCH);
+        assertThat(tool.status()).isEqualTo(Status.FAILED);
+        assertThat(tool.errorCode()).isEqualTo("DATABASE_UNAVAILABLE");
+        assertThat(detail.toString()).doesNotContain("private-data");
         verify(model).call(any(Prompt.class));
     }
 
-    private void failsWith(String code) {
-        assertThatThrownBy(() -> answerer.answer(5, "查需求")).isInstanceOfSatisfying(ApiException.class, error -> {
+    private ExecutionDetail failsWith(String code) {
+        var trace = TestExecutions.trace(Operation.ASK_REQUIREMENTS);
+        var activity = trace.begin(RequirementAnalystAgent.ROLE, Operation.ASK_REQUIREMENTS);
+        assertThatThrownBy(() -> answerer.answer(5, "查需求", activity)).isInstanceOfSatisfying(ApiException.class, error -> {
             assertThat(error.error().code()).isEqualTo(code);
             assertThat(error.error().message()).doesNotContain("private-data");
         });
+        return trace.finish(Status.FAILED, code);
     }
 
     private static ToolCall call(String id, String tool, String arguments) {

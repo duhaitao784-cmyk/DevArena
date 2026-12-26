@@ -7,6 +7,8 @@ import java.util.List;
 
 import com.devarena.agent.requirement.RequirementAnalystAgent;
 import com.devarena.common.exception.ApiException;
+import com.devarena.execution.model.ExecutionDetail.Operation;
+import com.devarena.execution.model.ExecutionTrace;
 import com.devarena.orchestration.AgentRegistry;
 import com.devarena.conversation.entity.Conversation;
 import com.devarena.conversation.mapper.ConversationMapper;
@@ -61,9 +63,10 @@ public class RequirementService {
     }
 
     /** 查询归档项目也允许，模型调用期间不占用数据库事务。 */
-    public RequirementAnswer ask(long projectId, String question) {
+    public RequirementAnswer ask(long projectId, String question, ExecutionTrace trace) {
         projects.get(projectId);
-        return analyst.ask(projectId, question);
+        trace.bind(projectId, null, null);
+        return analyst.ask(projectId, question, trace.begin(RequirementAnalystAgent.ROLE, Operation.ASK_REQUIREMENTS));
     }
 
     public List<RequirementResponse> list(long projectId, Status status, int offset, int limit) {

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.devarena.agent.requirement.RequirementQuestionAnswerer;
+import com.devarena.execution.ExecutionMonitor;
 import com.devarena.requirement.entity.Requirement;
 import com.devarena.requirement.mapper.RequirementLookupMapper;
 import com.devarena.requirement.model.RequirementSource;
@@ -31,6 +32,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
@@ -46,6 +48,46 @@ abstract class ChatProviderTest {
     MockMvc mvc;
 
     abstract MockChatProvider provider();
+
+    @Test
+    void tracksUsageIncludingTheLastEmptyStreamChunk(@Autowired ChatModel model) throws Exception {
+        String providerName = model instanceof DeepSeekChatModel ? "deepseek" : "openai";
+        String body = """
+                {"sessionId":"metered","message":"一共多少座位？"}
+                """;
+        var reply = mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var stream = mvc.perform(post("/api/v1/chat/stream").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(request().asyncStarted()).andReturn();
+        var events = mvc.perform(asyncDispatch(stream)).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(events.getContentAsString(StandardCharsets.UTF_8)).containsOnlyOnce("event:done");
+        String chatId = reply.getHeader(ExecutionMonitor.HEADER);
+        String streamId = events.getHeader(ExecutionMonitor.HEADER);
+        assertThat(chatId).isNotBlank().isNotEqualTo(streamId);
+        mvc.perform(get("/api/v1/executions/{id}", chatId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.execution.operation").value("CHAT"))
+                .andExpect(jsonPath("$.execution.modelCalls").value(1))
+                .andExpect(jsonPath("$.execution.reportedCalls").value(1))
+                .andExpect(jsonPath("$.execution.totalTokens").value(15))
+                .andExpect(jsonPath("$.steps[0].calls[0].name").value(providerName));
+        mvc.perform(get("/api/v1/executions/{id}", streamId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.execution.operation").value("STREAM_CHAT"))
+                .andExpect(jsonPath("$.execution.status").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.execution.modelCalls").value(1))
+                .andExpect(jsonPath("$.execution.totalTokens").value(19))
+                .andExpect(jsonPath("$.steps[0].calls[0].usage.inputTokens").value(13));
+        mvc.perform(get("/api/v1/executions/summary?sessionId=metered"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.executionCount").value(2))
+                .andExpect(jsonPath("$.succeededCount").value(2))
+                .andExpect(jsonPath("$.modelCalls").value(2))
+                .andExpect(jsonPath("$.reportedCalls").value(2))
+                .andExpect(jsonPath("$.inputTokens").value(24))
+                .andExpect(jsonPath("$.outputTokens").value(10))
+                .andExpect(jsonPath("$.totalTokens").value(34));
+    }
 
     @Test
     void sendsOnlyAllowedDefinitionsThenReturnsTheToolResultToTheModel(@Autowired ChatModel model) throws Exception {
@@ -66,7 +108,7 @@ abstract class ChatProviderTest {
             return "{\"answer\":\"可以提前 7 天预约。\",\"sources\":[{\"id\":37,\"version\":2}]}";
         });
         try {
-            var result = answerer.answer(835709L, "已经确认的预约规则有哪些？");
+            var result = answerer.answer(835709L, "已经确认的预约规则有哪些？", TestExecutions.question());
             assertThat(result.answer()).isEqualTo("可以提前 7 天预约。");
             assertThat(result.sources()).containsExactly(source);
             assertThat(result.toolCalls()).hasSize(1);
@@ -117,6 +159,20 @@ abstract class ChatProviderTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertThat(events).containsOnlyOnce("event:error").contains("MODEL_ERROR")
                 .doesNotContain("event:done", "private-detail", MockChatProvider.API_KEY);
+        for (var failed : List.of(response, stream.getResponse())) {
+            var id = failed.getHeader(ExecutionMonitor.HEADER);
+            assertThat(id).isNotBlank();
+            var detail = mvc.perform(get("/api/v1/executions/{id}", id))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.execution.status").value("FAILED"))
+                    .andExpect(jsonPath("$.execution.errorCode").value("MODEL_ERROR"))
+                    .andExpect(jsonPath("$.execution.modelCalls").value(1))
+                    .andExpect(jsonPath("$.execution.reportedCalls").value(0))
+                    .andExpect(jsonPath("$.steps[0].calls[0].errorCode").value("MODEL_ERROR"))
+                    .andReturn().getResponse();
+            assertThat(detail.getContentAsString(StandardCharsets.UTF_8))
+                    .doesNotContain("模拟上游故障", "private-detail", MockChatProvider.API_KEY);
+        }
         assertThat(logs.getAll()).doesNotContain("private-detail", MockChatProvider.API_KEY, "王经理", "【经营背景】");
     }
 }

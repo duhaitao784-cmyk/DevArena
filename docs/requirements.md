@@ -18,7 +18,7 @@
 
 | 方法和路径 | 作用 |
 | --- | --- |
-| `POST /api/v1/projects/{projectId}/requirements/ask` | [向分析员提问](tools.md)，查询本项目的需求、当前生效的约定和历史版本。不会写入记录 |
+| `POST /api/v1/projects/{projectId}/requirements/ask` | [向分析员提问](tools.md)，查询本项目的需求、当前生效的约定和历史版本。只新增[执行记录](executions.md)，不改变需求和采访历史 |
 | `POST /api/v1/projects/{projectId}/requirements/extract` | 指定一段会话，分析其中最早尚未处理的最多 10 轮完整问答 |
 | `GET /api/v1/projects/{projectId}/requirements` | 按需求 ID 倒序列出项目需求，可用 `status` 筛选 `DRAFT`、`CONFIRMED` 或 `REJECTED`。默认 `offset=0`、`limit=50`，每页 1 至 100 条 |
 | `GET /api/v1/projects/{projectId}/requirements/{id}` | 查看指定需求及原文出处 |

@@ -6,6 +6,7 @@ import java.util.List;
 import com.devarena.agent.client.ClientAgent;
 import com.devarena.agent.core.Agent;
 import com.devarena.agent.core.AgentRole;
+import com.devarena.execution.model.AgentActivity;
 import com.devarena.orchestration.AgentRegistry;
 import org.junit.jupiter.api.Test;
 
@@ -22,7 +23,7 @@ class AgentRegistryTest {
 
         assertThat(registry.list()).extracting(AgentRole.Info::id).containsExactly("first", "second");
         assertThat(registry.describe("first")).isEqualTo(first.role().info());
-        assertThat(registry.require(role("first")).execute("hello")).isEqualTo("hello");
+        assertThat(registry.require(role("first")).execute("hello", TestExecutions.client())).isEqualTo("hello");
         assertThatThrownBy(() -> registry.require(ClientAgent.ROLE)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> registry.require(new AgentRole<>(ClientAgent.class, first.role().info())))
                 .isInstanceOf(IllegalStateException.class);
@@ -55,7 +56,7 @@ class AgentRegistryTest {
 
     private record EchoAgent(AgentRole<?> role) implements Agent<String, String> {
         @Override
-        public String execute(String input) {
+        public String execute(String input, AgentActivity activity) {
             return input;
         }
     }

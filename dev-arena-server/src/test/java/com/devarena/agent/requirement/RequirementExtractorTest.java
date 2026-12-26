@@ -2,6 +2,7 @@ package com.devarena.agent.requirement;
 
 import java.util.List;
 
+import com.devarena.TestExecutions;
 import com.devarena.common.exception.ApiException;
 import com.devarena.requirement.entity.Requirement.Kind;
 import com.devarena.requirement.model.InterviewBatch;
@@ -30,18 +31,18 @@ class RequirementExtractorTest {
     void analystSkipsEmptyBatchesAndOnlyReturnsVerifiedCandidates() {
         var batch = new InterviewBatch(0, TURNS);
         var questions = mock(RequirementQuestionAnswerer.class);
-        var analyst = new RequirementAnalystAgent(turns -> {
+        var analyst = new RequirementAnalystAgent((turns, activity) -> {
             assertThat(turns).isEqualTo(TURNS);
             return AiRequirementExtractor.parse(VALID);
         }, questions);
-        assertThat(analyst.execute(new InterviewBatch(0, List.of()))).isEmpty();
-        var drafts = analyst.execute(batch);
+        assertThat(analyst.execute(new InterviewBatch(0, List.of()), TestExecutions.analyst())).isEmpty();
+        var drafts = analyst.execute(batch, TestExecutions.analyst());
         assertThat(drafts).hasSize(1);
         assertThatThrownBy(drafts::clear).isInstanceOf(UnsupportedOperationException.class);
         var ungrounded = new RequirementAnalystAgent(
-                turns -> AiRequirementExtractor.parse(VALID.replace("42", "41")), questions);
-        assertThatThrownBy(() -> ungrounded.execute(batch)).isInstanceOfSatisfying(ApiException.class,
-                ex -> assertThat(ex.error().code()).isEqualTo("INVALID_EXTRACTION"));
+                (turns, activity) -> AiRequirementExtractor.parse(VALID.replace("42", "41")), questions);
+        assertThatThrownBy(() -> ungrounded.execute(batch, TestExecutions.analyst()))
+                .isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.error().code()).isEqualTo("INVALID_EXTRACTION"));
         verifyNoInteractions(questions);
     }
 
@@ -97,7 +98,7 @@ class RequirementExtractorTest {
         String preference = "我倾向于让顾客至少提前 30 分钟取消，正好到这个时间也可以。具体时长能商量。";
         var turns = List.of(new InterviewTurn(QUOTE, 2, "还没商量好。"),
                 new InterviewTurn("取消时间和迟到怎么办？", 4, "【本地演示】" + preference + "店里还没定过迟到多久释放座位。"));
-        var result = new DemoRequirementExtractor().extract(turns);
+        var result = new DemoRequirementExtractor().extract(turns, TestExecutions.analyst());
         RequirementEvidence.verify(turns, result);
         assertThat(result).extracting(RequirementCandidate::sourceQuote).containsExactly(preference);
         assertThat(result.getFirst().kind()).isEqualTo(Kind.PREFERENCE);

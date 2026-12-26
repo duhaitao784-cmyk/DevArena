@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.devarena.agent.core.Agent;
 import com.devarena.agent.core.AgentRole;
+import com.devarena.execution.model.AgentActivity;
 import com.devarena.requirement.model.InterviewBatch;
 import com.devarena.requirement.model.RequirementCandidate;
 import com.devarena.requirement.vo.RequirementAnswer;
@@ -33,16 +34,16 @@ public class RequirementAnalystAgent implements Agent<InterviewBatch, List<Requi
     }
 
     @Override
-    public List<RequirementCandidate> execute(InterviewBatch batch) {
+    public List<RequirementCandidate> execute(InterviewBatch batch, AgentActivity activity) {
         if (batch.turns().isEmpty()) {
             return List.of();
         }
-        var candidates = List.copyOf(extractor.extract(batch.turns()));
+        var candidates = List.copyOf(extractor.extract(batch.turns(), activity));
         RequirementEvidence.verify(batch.turns(), candidates);
         return candidates;
     }
 
-    public RequirementAnswer ask(long projectId, String question) {
-        return questions.answer(projectId, question);
+    public RequirementAnswer ask(long projectId, String question, AgentActivity activity) {
+        return questions.answer(projectId, question, activity);
     }
 }

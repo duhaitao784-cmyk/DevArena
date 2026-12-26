@@ -1,6 +1,6 @@
 # DevArena 本地数据库
 
-V0.3.5 增加需求变更申请表。启用 `mysql` 后，启动新版后端即可从 V1 或 V2 自动升级到 V3，已有的项目、会话、需求和版本历史继续保留。无需重建数据卷或手动执行 SQL。详见[训练项目与会话](projects.md)、[需求提取与审核](requirements.md)和[变更申请与历史追踪](change-requests.md)。
+V0.4.3 增加 [Agent 执行记录](executions.md)。启用 `mysql` 后，启动新版后端即可从 V1、V2 或 V3 自动升级到 V4，保留原有的[项目与会话](projects.md)、[需求与审核记录](requirements.md)和[变更申请与版本历史](change-requests.md)。无需重建数据卷或手动执行 SQL。
 
 ## 首次启动
 
@@ -51,7 +51,7 @@ SELECT version, script, success FROM flyway_schema_history ORDER BY installed_ra
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 --ssl-mode=REQUIRED -u "$MYSQL_USER" -D "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT version, script, success FROM flyway_schema_history;"'
 ```
 
-可看到六张业务表和 `flyway_schema_history`。三条迁移记录的 `success` 都应为 `1`，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)、[V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)和 [V3 变更申请脚本](../dev-arena-server/src/main/resources/db/migration/V3__add_requirement_change_requests.sql)。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
+可看到七张业务表和 `flyway_schema_history`。四条迁移记录的 `success` 都应为 `1`，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)、[V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)、[V3 变更申请脚本](../dev-arena-server/src/main/resources/db/migration/V3__add_requirement_change_requests.sql)和 [V4 执行记录脚本](../dev-arena-server/src/main/resources/db/migration/V4__record_agent_executions.sql)。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
 
 按顺序执行 [projects.http](../dev-arena-server/projects.http) 的第 1 至 6 个请求后，可用以下只读查询核对项目、会话和完整消息数。一次成功问答产生两条消息，流式分片不单独计数。
 
@@ -70,7 +70,7 @@ LIMIT 20;
 
 例如，学员在自习室预约项目中问王经理怎样处理重复预约。一条回复可以作为多条需求的来源，每条需求单独维护版本。
 
-| 表 | Java 实体 | 记录的内容与约束 |
+| 表 | Java 类型 | 记录的内容与约束 |
 | --- | --- | --- |
 | `project` | `Project` | 一次练习。保存项目名、场景 ID、场景版本和状态。场景内容仍由 YAML 管理。 |
 | `conversation` | `Conversation` | 一个项目可以有多段会话。外部 `session_id` 区分大小写且全局唯一。`extracted_through` 记录已分析的最后一条消息序号，初始为 0。 |
@@ -78,6 +78,7 @@ LIMIT 20;
 | `requirement` | `Requirement` | 需求的类型、内容、状态和版本。`source_message_id` 指向来源消息，`source_quote` 是甲方的连续原话。同一项目的非空引文唯一，旧记录可为空。 |
 | `requirement_change` | `RequirementChange` | 每次变更后的 JSON 对象快照、变更类型和可选原因。同一需求的同一版本只能有一条记录。 |
 | `requirement_change_request` | `RequirementChangeRequest` | 已确认需求的变更申请，记录依据版本、完整方案、原因、影响、可选引文、决定和生效版本。 |
+| `agent_execution` | `ExecutionDetail` | 一次执行一行。项目必填，会话可空。摘要列用于筛选和统计，`steps` 保存按顺序排列的角色、模型与工具调用指标。 |
 
 复合外键把项目 ID 一并纳入会话和消息的关联，防止跨项目引用。已有子记录时，数据库会拒绝直接删除父记录。业务文本使用 `utf8mb4`，时间按 UTC 保存。
 
@@ -132,22 +133,38 @@ LIMIT 20;
 
 `pending_slot` 是生成列，仅当申请待审时为 1。它与需求 ID 组成唯一索引，同一条需求最多存在一份待审申请。申请结束后该列为 `NULL`，可以保留多次协商记录。外键将依据版本和生效版本关联到同一条需求的快照，另用复合外键限制引用的消息和需求必须属于本项目。
 
+## 核对 Agent 调用次数与用量
+
+执行 [executions.http](../dev-arena-server/executions.http) 后，把下面的项目 ID 换成采访响应里的 `chat.projectId`。对照执行记录接口的 `summary`，如果整个项目都没有上报用量，`total_tokens` 应为 `NULL`。
+
+```sql
+SELECT COUNT(*) AS execution_count,
+       COALESCE(SUM(model_calls), 0) AS model_calls,
+       COALESCE(SUM(tool_calls), 0) AS tool_calls,
+       COALESCE(SUM(reported_calls), 0) AS reported_calls,
+       SUM(total_tokens) AS total_tokens
+FROM agent_execution
+WHERE project_id = 1;
+```
+
+[ExecutionMapper](../dev-arena-server/src/main/java/com/devarena/execution/mapper/ExecutionMapper.java) 在写入时把摘要与步骤保存到同一行。列表和汇总只查询摘要列。执行 ID 对应响应头 `X-Execution-Id`，按项目和执行 ID 查详情时才读取 `steps`。升级前的聊天历史没有执行记录。
+
 ## 代码与测试
 
-每张表对应一个实体和一个继承 `BaseMapper` 的接口，例如 [Project](../dev-arena-server/src/main/java/com/devarena/project/entity/Project.java) 和 [ProjectMapper](../dev-arena-server/src/main/java/com/devarena/project/mapper/ProjectMapper.java)。MySQL 生成自增主键和时间戳。插入后可从实体获取主键，需读取数据库默认值时可按主键重新查询。
+项目、会话和需求等业务表使用实体和继承 `BaseMapper` 的接口，例如 [Project](../dev-arena-server/src/main/java/com/devarena/project/entity/Project.java) 和 [ProjectMapper](../dev-arena-server/src/main/java/com/devarena/project/mapper/ProjectMapper.java)。MySQL 生成自增主键和时间戳。插入后可从实体获取主键，需读取数据库默认值时可按主键重新查询。
 
-[需求问答工具](tools.md)使用单独的 [RequirementLookupMapper](../dev-arena-server/src/main/java/com/devarena/requirement/mapper/RequirementLookupMapper.java)。两个查询都带项目 ID 条件。查历史时通过 `requirement` 关联 `requirement_change`，只读取标题、描述、状态等业务字段。问答不修改会话、提取进度或需求版本，不新增数据库表。
+[需求问答工具](tools.md)使用单独的 [RequirementLookupMapper](../dev-arena-server/src/main/java/com/devarena/requirement/mapper/RequirementLookupMapper.java)。两个查询都带项目 ID 条件。查历史时通过 `requirement` 关联 `requirement_change`，只读取标题、描述、状态等业务字段。问答只新增执行记录，不修改会话、提取进度或需求版本。
 
 项目使用 MyBatis-Plus 的 Spring Boot 4 Starter，以及 Spring Boot 的 Flyway Starter 和 `flyway-mysql` 模块。[MyBatis-Plus 安装说明](https://baomidou.com/getting-started/install/) · [Spring Boot 数据库初始化说明](https://docs.spring.io/spring-boot/how-to/data-initialization.html)
 
-已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V4__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
+已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V5__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
 
 在 `dev-arena-server` 目录运行以下命令。使用本机 Maven 时可将 `.\mvnw.cmd` 换成 `mvn`。
 
 | 命令 | 覆盖范围 |
 | --- | --- |
 | `.\mvnw.cmd clean verify` | 常规测试和打包，无需启动 Docker。 |
-| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)、[RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)、[ChangeRequestIT](../dev-arena-server/src/test/java/com/devarena/ChangeRequestIT.java)、[InterviewWorkflowIT](../dev-arena-server/src/test/java/com/devarena/InterviewWorkflowIT.java) 和 [RequirementToolsIT](../dev-arena-server/src/test/java/com/devarena/RequirementToolsIT.java)，要求 Docker 可用。 |
+| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)、[RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)、[ChangeRequestIT](../dev-arena-server/src/test/java/com/devarena/ChangeRequestIT.java)、[InterviewWorkflowIT](../dev-arena-server/src/test/java/com/devarena/InterviewWorkflowIT.java)、[RequirementToolsIT](../dev-arena-server/src/test/java/com/devarena/RequirementToolsIT.java) 和 [ExecutionIT](../dev-arena-server/src/test/java/com/devarena/ExecutionIT.java)，要求 Docker 可用。 |
 
 `mysql-it` 是 Maven 的集成测试开关，`mysql` 是应用运行时的 Spring Profile。集成测试用 Testcontainers 启动独立的 MySQL 容器，使用随机端口和临时密码，结束后清理。无需提前启动开发库或配置模型密钥。
 

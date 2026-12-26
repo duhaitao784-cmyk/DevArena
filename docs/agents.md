@@ -4,7 +4,7 @@
 
 ## 在 IDEA 中体验
 
-按[数据库指南](database.md)启动 MySQL，用 `spring.profiles.active=demo,mysql` 启动后端。已有 V3 数据库可以直接使用。打开 [agents.http](../dev-arena-server/agents.http)，按顺序发送请求。
+按[数据库指南](database.md)启动 MySQL，用 `spring.profiles.active=demo,mysql` 启动后端。已有 V3 数据库会自动升级到 V4。打开 [agents.http](../dev-arena-server/agents.http)，按顺序发送请求。
 
 | 步骤 | 观察什么 |
 | --- | --- |
@@ -50,6 +50,8 @@
 `answerSequence` 是本轮甲方回答在会话里的序号。每次最多处理 10 轮，按顺序从上次进度读到本轮为止。例如已有 10 轮待处理，又发来第 11 轮，本次会返回 `PENDING`，`answerSequence=22`，`extractedThrough=20`。如果分析期间别人又追加了消息，可能同时看到 `COMPLETED` 和 `hasMore=true`，表示本轮已完成，后续问答仍待处理。
 
 ## 分析失败后如何继续
+
+联合采访响应头的 `X-Execution-Id` 可用于查询[执行详情](executions.md)。如果甲方问答已保存而分析员执行失败，整次执行标为 `PARTIAL`，第二步保留分析错误码。单独重试提取会生成新的执行 ID，可以用同一 `sessionId` 查到两次记录。
 
 如果采访阶段的参数、会话绑定、模型调用或问答保存失败，接口直接返回相应的 4xx 或 5xx，分析员不会启动。若采访已保存而分析失败，接口会返回 HTTP 200 并保留回答。例如分析员未能提供有效的原文依据时，会收到类似结果。
 

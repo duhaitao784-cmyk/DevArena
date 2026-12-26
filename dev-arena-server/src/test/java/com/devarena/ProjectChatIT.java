@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
 import com.devarena.conversation.service.ChatService;
+import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.conversation.service.ChatSessionService;
 import com.devarena.conversation.service.ChatStore;
 import org.junit.jupiter.api.AfterAll;
@@ -315,7 +316,8 @@ class ProjectChatIT extends MySqlIntegrationTestSupport {
             var resumed = app.getBean(ChatSessionService.class).resolve(id, null);
             assertThat(resumed.projectId()).isEqualTo(projectId);
             assertThat(resumed.scenarioId()).isEqualTo("study-room");
-            assertThat(app.getBean(ChatService.class).chat(resumed, "上次是什么情况？")).contains("说到刚才的预约");
+            assertThat(app.getBean(ChatService.class).chat(resumed, "上次是什么情况？",
+                    TestExecutions.trace(Operation.CHAT))).contains("说到刚才的预约");
         }
         var rows = read(history(projectId, id));
         assertThat(rows.size()).isEqualTo(4);

@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 
 import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
+import com.devarena.execution.model.AgentActivity;
 import com.devarena.requirement.vo.RequirementAnswer;
 import com.devarena.tool.core.ToolRegistry;
 import com.devarena.tool.requirement.RequirementTools;
@@ -68,17 +69,17 @@ public class RequirementQuestionAnswerer {
         }
     }
 
-    public RequirementAnswer answer(long projectId, String question) {
+    public RequirementAnswer answer(long projectId, String question, AgentActivity activity) {
         // 保留各适配器的具体选项类型、模型和思考模式，逐次复制后再绑定本项目。
         var builder = model.getOptions() instanceof ToolCallingChatOptions defaults
                 ? defaults.mutate() : ToolCallingChatOptions.builder();
-        var options = builder.toolCallbacks(callbacks)
+        var options = builder.toolCallbacks(callbacks.stream().map(activity::timed).toList())
                 .toolContext(RequirementTools.PROJECT_ID, projectId).build();
         var prompt = new Prompt(List.of(new SystemMessage(instructions), new UserMessage(question)), options);
         var evidence = new RequirementAnswerBuilder(projectId);
         var callIds = new HashSet<String>();
         while (true) {
-            var response = call(prompt);
+            var response = call(prompt, activity);
             if (response == null || response.getResults().size() != 1) {
                 throw invalidAnswer();
             }
@@ -101,9 +102,9 @@ public class RequirementQuestionAnswerer {
         }
     }
 
-    private ChatResponse call(Prompt prompt) {
+    private ChatResponse call(Prompt prompt, AgentActivity activity) {
         try {
-            return model.call(prompt);
+            return activity.model(() -> model.call(prompt));
         } catch (RuntimeException ex) {
             throw ChatException.modelFailure(ex);
         }

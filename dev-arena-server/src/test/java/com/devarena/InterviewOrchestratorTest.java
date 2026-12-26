@@ -7,6 +7,8 @@ import com.devarena.conversation.dto.ChatRequest;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.service.ChatService;
 import com.devarena.conversation.service.ChatSessionService;
+import com.devarena.execution.model.ExecutionDetail.Operation;
+import com.devarena.execution.model.ExecutionTrace;
 import com.devarena.orchestration.InterviewOrchestrator;
 import com.devarena.orchestration.vo.InterviewResponse.AnalysisStatus;
 import com.devarena.requirement.service.RequirementExtractionService;
@@ -27,6 +29,7 @@ class InterviewOrchestratorTest {
     private final ChatService chat = mock(ChatService.class);
     private final RequirementExtractionService extraction = mock(RequirementExtractionService.class);
     private final InterviewOrchestrator workflow = new InterviewOrchestrator(sessions, chat, extraction);
+    private final ExecutionTrace trace = TestExecutions.trace(Operation.INTERVIEW);
     private final ChatRequest request = new ChatRequest("interview", null, null, "营业时间？");
     private final ChatSession session = new ChatSession("interview", "study-room", 3L, 7L);
 
@@ -37,11 +40,12 @@ class InterviewOrchestratorTest {
 
     @Test
     void completedUsesThisAnswerEvenIfLaterMessagesArePending() {
-        when(chat.interview(session, request.message())).thenReturn(new ChatService.InterviewReply("8 点开门", 4L));
-        when(extraction.extractThrough(3L, "interview", 4L))
+        when(chat.interview(session, request.message(), trace))
+                .thenReturn(new ChatService.InterviewReply("8 点开门", 4L));
+        when(extraction.extractThrough(3L, "interview", 4L, trace))
                 .thenReturn(new ExtractionResponse("interview", 2, 4L, true, 0, List.of()));
 
-        var response = workflow.interview(request);
+        var response = workflow.interview(request, trace);
 
         assertThat(response.analysisStatus()).isEqualTo(AnalysisStatus.COMPLETED);
         assertThat(response.answerSequence()).isEqualTo(4);
@@ -51,11 +55,12 @@ class InterviewOrchestratorTest {
 
     @Test
     void databaseFailureAfterCommitKeepsTheAnswerAndHidesPrivateDetails() {
-        when(chat.interview(session, request.message())).thenReturn(new ChatService.InterviewReply("8 点开门", 2L));
-        when(extraction.extractThrough(3L, "interview", 2L))
+        when(chat.interview(session, request.message(), trace))
+                .thenReturn(new ChatService.InterviewReply("8 点开门", 2L));
+        when(extraction.extractThrough(3L, "interview", 2L, trace))
                 .thenThrow(new DataAccessResourceFailureException("private SQL"));
 
-        var response = workflow.interview(request);
+        var response = workflow.interview(request, trace);
 
         assertThat(response.chat().content()).isEqualTo("8 点开门");
         assertThat(response.analysisStatus()).isEqualTo(AnalysisStatus.FAILED);
@@ -66,8 +71,8 @@ class InterviewOrchestratorTest {
 
     @Test
     void rejectedChatDoesNotStartAnalysis() {
-        when(chat.interview(session, request.message())).thenThrow(ChatException.busy());
-        assertThatThrownBy(() -> workflow.interview(request)).isInstanceOfSatisfying(ChatException.class,
+        when(chat.interview(session, request.message(), trace)).thenThrow(ChatException.busy());
+        assertThatThrownBy(() -> workflow.interview(request, trace)).isInstanceOfSatisfying(ChatException.class,
                 ex -> assertThat(ex.error().code()).isEqualTo("SESSION_BUSY"));
         verifyNoInteractions(extraction);
     }

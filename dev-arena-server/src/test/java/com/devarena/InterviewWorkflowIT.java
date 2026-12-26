@@ -7,6 +7,7 @@ import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.service.ChatSessionService;
 import com.devarena.conversation.service.ChatStore;
 import com.devarena.conversation.service.ConversationService;
+import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.project.dto.UpdateProjectRequest;
 import com.devarena.project.entity.Project;
 import com.devarena.project.service.ProjectService;
@@ -139,16 +140,16 @@ class InterviewWorkflowIT extends MySqlIntegrationTestSupport {
         long project = session.projectId();
         store.save(store.load(session), QUESTION, "按门店当地日期计算，从今天到第 7 天都可以预约，含首尾两天。");
         store.save(store.load(session), "怎么取消？", "我倾向于让顾客至少提前 30 分钟取消。具体时长能商量。");
-        var first = extraction.extractThrough(project, id, 2);
+        var first = extraction.extractThrough(project, id, 2, TestExecutions.trace(Operation.INTERVIEW));
         assertThat(first.processedRounds()).isOne();
         assertThat(first.hasMore()).isTrue();
         assertThat(first.created()).singleElement().satisfies(item -> assertThat(item.kind())
                 .isEqualTo(Requirement.Kind.CONSTRAINT));
-        var alreadyDone = extraction.extractThrough(project, id, 2);
+        var alreadyDone = extraction.extractThrough(project, id, 2, TestExecutions.trace(Operation.INTERVIEW));
         assertThat(alreadyDone.processedRounds()).isZero();
         assertThat(alreadyDone.extractedThrough()).isEqualTo(2);
         assertThat(alreadyDone.hasMore()).isTrue();
-        var second = extraction.extract(project, id);
+        var second = extraction.extract(project, id, TestExecutions.trace(Operation.EXTRACT_REQUIREMENTS));
         assertThat(second.processedRounds()).isOne();
         assertThat(second.hasMore()).isFalse();
         assertThat(second.created()).singleElement().satisfies(item -> assertThat(item.kind())

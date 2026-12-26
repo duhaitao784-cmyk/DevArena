@@ -6,7 +6,7 @@ DevArena 将**申请记录**和**需求版本**分开。提出申请时，已确
 
 ## 先跑一次练习
 
-1. 按[数据库指南](database.md)启动 MySQL，使用 `spring.profiles.active=demo,mysql` 启动后端。从 V0.3.4 升级时，Flyway 会自动执行 V3，已有需求可直接使用。
+1. 按[数据库指南](database.md)启动 MySQL，使用 `spring.profiles.active=demo,mysql` 启动后端。Flyway 会自动执行尚未应用的迁移，已有需求可直接使用。
 2. 在 IDEA 中打开 [change-requests.http](../dev-arena-server/change-requests.http)，按顺序运行第 1 至 4 步。王经理说希望顾客至少提前 30 分钟取消，时长可以协商。把它作为偏好确认，查看第 2 版清单。
 3. 第 5 至 7 步尝试把时限改为 60 分钟。考虑顾客临时调整行程的需要后驳回申请。
 4. 第 8、9 步提交另一份试点方案，建议改为 20 分钟。再次读取需求，看到的仍是第 2 版。

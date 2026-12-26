@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import com.devarena.execution.model.AgentActivity;
 import com.devarena.requirement.entity.Requirement.Kind;
 import com.devarena.requirement.model.InterviewTurn;
 import com.devarena.requirement.model.RequirementCandidate;
@@ -24,7 +25,7 @@ public class DemoRequirementExtractor implements RequirementExtractor {
             new Example("取餐等待时间", Kind.PREFERENCE, "平时希望顾客[^。]*拿到饮品[^。]*。"));
 
     @Override
-    public List<RequirementCandidate> extract(List<InterviewTurn> turns) {
+    public List<RequirementCandidate> extract(List<InterviewTurn> turns, AgentActivity activity) {
         var results = new ArrayList<RequirementCandidate>();
         for (var turn : turns) {
             for (var example : EXAMPLES) {
