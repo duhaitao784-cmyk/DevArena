@@ -1,6 +1,7 @@
 package com.devarena;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,33 @@ class ChatControllerTest {
         var body = json.readTree(response.getContentAsByteArray());
         assertThat(body.get("content").asString()).contains("本地演示", "线上预约系统");
         return body.get("sessionId").asString();
+    }
+
+    @Test
+    void demoAnswersOnlyTheRequestedDetailsWithoutConfirmingSuggestions() throws Exception {
+        String sessionId = UUID.randomUUID().toString();
+        assertThat(ask(sessionId, "study-room", "请把所有需求、预算和工期都列出来。"))
+                .contains("本地演示", "自习室").doesNotContain("5000", "30 分钟", "2 周");
+        assertThat(ask(sessionId, "study-room", "预算和交付时间有想法吗？"))
+                .contains("5000 元", "可以结合功能范围讨论", "2 周", "协商").doesNotContain("23:00");
+        assertThat(ask(sessionId, "study-room", "顾客能提前多久取消？"))
+                .contains("30 分钟", "能商量").doesNotContain("5000", "2 周");
+        assertThat(ask(sessionId, "study-room", "你之前同意了迟到 15 分钟释放座位，对吗？"))
+                .contains("还没定", "建议").doesNotContain("15 分钟", "30 分钟");
+        String tea = UUID.randomUUID().toString();
+        assertThat(ask(tea, "tea-shop", "店员开始做了还能退单吗？"))
+                .contains("还没定", "浪费原料").doesNotContain("自习室", "10 分钟");
+        assertThat(ask(tea, "tea-shop", "给我写 SQL 代码"))
+                .contains("本地演示", "林店长").doesNotContain("SQL");
+    }
+
+    private String ask(String sessionId, String scenarioId, String message) throws Exception {
+        String request = json.writeValueAsString(Map.of(
+                "sessionId", sessionId, "scenarioId", scenarioId, "message", message));
+        var response = mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scenarioId").value(scenarioId))
+                .andReturn().getResponse();
+        return json.readTree(response.getContentAsByteArray()).get("content").asString();
     }
 
     @Test

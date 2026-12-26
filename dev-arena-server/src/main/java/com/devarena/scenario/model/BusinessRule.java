@@ -14,6 +14,7 @@ public record BusinessRule(
         @NotNull RuleKind kind,
         @NotNull Disclosure disclosure,
         List<@NotBlank String> examples,
+        List<@NotBlank String> keywords,
         @NotBlank String statement,
         Map<String, Object> params
 ) {
@@ -22,6 +23,7 @@ public record BusinessRule(
 
     public BusinessRule {
         examples = examples == null ? List.of() : List.copyOf(examples);
+        keywords = keywords == null ? List.of() : List.copyOf(keywords);
         params = params == null ? Map.of() : Map.copyOf(params);
     }
 

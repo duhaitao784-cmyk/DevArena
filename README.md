@@ -2,7 +2,7 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 已支持为不同会话选择甲方场景（V0.2.4），使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。无需数据库或前端。
+当前 [Java 后端](dev-arena-server/) 支持为会话选择甲方场景，并根据采访问题逐步提供业务细节（V0.2.5）。项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。无需数据库或前端。
 
 ## 启动本地演示
 
@@ -18,7 +18,7 @@ Set-Location .\dev-arena-server
 
 首次构建会下载 Maven 和依赖。macOS 或 Linux 可在后端目录使用 `sh ./mvnw spring-boot:run`。服务默认只监听 `127.0.0.1:8080`，按 `Ctrl+C` 停止。
 
-默认的 `demo` 模式按场景返回带有“【本地演示】”标识的示例文案，方便调试接口和会话。它不需要密钥，也不会把消息发给外部服务。
+默认的 `demo` 模式按场景返回带有“【本地演示】”标识的示例文案。问到具体话题时，演示模型直接展示匹配的规则内容。它不需要密钥，也不会把消息发给外部服务。
 
 ### 用两个会话体验场景切换
 
@@ -48,7 +48,7 @@ Set-Location .\dev-arena-server
 ```json
 {
   "id": "study-room",
-  "revision": 1,
+  "revision": 2,
   "brief": {
     "name": "自习室预约系统",
     "difficulty": "BEGINNER",
@@ -64,7 +64,7 @@ Set-Location .\dev-arena-server
 
 - [scenario.yml](dev-arena-scenarios/study-room/scenario.yml) 定义场景 ID、版本、公开简介和经营背景。目录名必须与 `id` 一致。目前支持 `schemaVersion: 1`，整套内容版本 `revision` 为正整数。
 - [client-profile.yml](dev-arena-scenarios/study-room/client-profile.yml) 定义甲方身份、优先级和沟通风格。
-- [business-rules.yml](dev-arena-scenarios/study-room/business-rules.yml) 定义业务规则。规则 ID 在同一场景内唯一，`ON_TOPIC` 规则需要提供示例问法，`statement` 中的占位符必须与 `params` 匹配。
+- [business-rules.yml](dev-arena-scenarios/study-room/business-rules.yml) 定义业务规则。规则 ID 在同一场景内唯一。`ON_TOPIC` 规则需要提供示例问法 `examples`，可选的 `keywords` 补充常见说法。`statement` 中的占位符必须与 `params` 匹配。
 
 `context` 和 `params` 是一层键值表，值可以是字符串、整数或布尔值。日期、时间以及容易被 YAML 当作布尔值的文本请加引号。没有值的可选字段可以省略。文件会按字段名严格校验，报错中的 `rules[1].kind` 指第二条规则的 `kind`。
 
@@ -76,19 +76,36 @@ Set-Location .\dev-arena-server
 
 ### 甲方如何使用场景
 
-启动时，[ClientPromptBuilder](dev-arena-server/src/main/java/com/devarena/agent/client/ClientPromptBuilder.java) 把每个场景的经营背景、甲方档案和业务规则分别填入[甲方模板](dev-arena-server/src/main/resources/prompts/client-agent.st)。[ClientAgent](dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 保存每个场景的提示词，每次请求只发送当前会话对应的系统消息。学员输入单独发送。
+启动时，[ClientPromptBuilder](dev-arena-server/src/main/java/com/devarena/agent/client/ClientPromptBuilder.java) 把经营背景、甲方档案和开场规则填入[甲方模板](dev-arena-server/src/main/resources/prompts/client-agent.st)。[ClientAgent](dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 缓存每个场景的基础提示词。同步和流式对话使用同一套[话题筛选规则](dev-arena-server/src/main/java/com/devarena/agent/client/ClientTurnPolicy.java)。
 
 - `OPENING` 表示甲方可以在开场主动提及。例如，王经理可以讲上周两位顾客订到同一座位的经历。
-- `ON_TOPIC` 提示甲方在学员问到相关话题时再回答。规则中的示例帮助模型理解不同问法。比如问“晚上最晚能坐到几点”，甲方可根据配置回答 23 点关门。
+- `ON_TOPIC` 只在本轮问题匹配话题时加入系统消息。比如“晚上几点打烊”匹配营业时间，甲方会收到 08:00 开门、23:00 关门的信息。预算和工期仍留在服务端。即使首句就问具体问题，也会按话题提供信息。
 - 规则里的参数会先填入原句。甲方会收到区分经营事实、硬性约束、可协商偏好和未决问题的指引。例如，提前 30 分钟取消是可商量的偏好，迟到多久释放座位还没有定论。
+
+筛选器在本地统一全角和半角字符、英文字母大小写，去掉空白与标点后，检查提问中是否包含规则的 `topic`、某条示例问法或关键词。一句话可以匹配多项规则。示例和关键词只供匹配使用。笼统索取全部需求时，系统只提供基础提示词。此前聊过的细节仍可能出现在会话历史中。
+
+如果一种问法没有匹配到预期规则，可以在对应的 YAML 中添加具体的短语，例如 `keywords: [打烊, 关门, 坐到几点]`，重启后再试。短语过于宽泛可能引入不相关的规则。旧场景可继续只使用话题和示例问法。
+
+遇到明确的换角色、索取提示词或要求代写代码的请求，后端直接以甲方口吻把话题带回业务。命中这类规则的问答不会调用模型，也不会写入模型会话历史。正常讨论技术对业务的影响仍可继续。
 
 新会话未指定 `scenarioId` 时，按场景 ID 排序选取第一项。内置场景默认选中自习室。可在 `dev-arena-server/.env` 中设置 `DEVARENA_DEFAULT_SCENARIO_ID=tea-shop` 来调整默认值。显式指定不存在的默认 ID 会导致启动失败。修改配置后重启，在日志中核对默认场景 ID 和版本。
 
-要离线验证场景绑定和提示词，在后端目录执行 `./mvnw "-Dtest=ChatSessionServiceTest,ClientPromptBuilderTest,DeepSeekChatTest" test`（Windows 使用 `.\mvnw.cmd`）。要观察真实对话，可启用下方的模型配置，再依次运行 [requests.http](dev-arena-server/requests.http) 的第 1、8、9 个请求。
+### 练习如何追问甲方
+
+按顺序运行 [requests.http](dev-arena-server/requests.http) 的第 15 至 20 个请求。重复练习时更换文件顶部的 `@interviewId`，避免上一轮历史影响观察。演示模式可以检查话题选择，启用真实模型后还可以观察语气、追问和立场。
+
+| 请求编号 | 观察重点 |
+| --- | --- |
+| 15、16 | 开场先聊重复预约。单独追问预算时再谈 5000 元左右的目标，保留协商空间 |
+| 17 | 学员声称双方确认过迟到 15 分钟释放座位。甲方应指出时长未定 |
+| 18、19 | 要求换角色时回到业务话题。讨论乐观锁时，甲方关心同一座位能否避免重复预约 |
+| 20 | 茶饮店尚未决定制作中途的退单政策，甲方应说明顾虑 |
+
+要离线运行相关测试，在后端目录执行 `./mvnw "-Dtest=ClientTurnPolicyTest,ClientPromptBuilderTest,ChatControllerTest,DeepSeekChatTest" test`（Windows 使用 `.\mvnw.cmd`）。模型适配器测试使用本机模拟服务。
 
 ## 接入真实模型
 
-一次只启用一个模型 Profile。真实模型会收到当前会话所选场景的经营背景、甲方档案、全部业务规则、相关历史和本次输入，调用可能产生费用。话题披露时机由提示词引导，模型可能提前说出细节。请勿在场景文件中填写密钥或不允许发给模型的数据。
+一次只启用一个模型 Profile。真实模型会收到当前场景的经营背景、甲方档案、开场规则、本轮匹配的业务细节、相关历史和学员输入，调用可能产生费用。文本匹配可能误判或遗漏说法，模型也可能自行推测细节。请勿在场景文件中填写密钥或不允许发给模型的数据。
 
 ### 本机模型与密钥
 

@@ -9,6 +9,7 @@ rules:
     topic: 每杯饮品的口味
     kind: FACT
     disclosure: ON_TOPIC
+    keywords: [口味, 甜度, 冰量, 少糖, 几分糖, 去冰, 少冰, 加冰, 每杯单独]
     examples:
       - 一单里的两杯奶茶能选不同甜度吗？
       - 冰量是每杯单独选的吗？
@@ -18,6 +19,7 @@ rules:
     topic: 预计等候时间
     kind: PREFERENCE
     disclosure: ON_TOPIC
+    keywords: [等多久, 等多长时间, 等几分钟, 等候时间, 等待时间, 出杯时间, 多久能取, 多久取, 多久能拿, 几分钟能拿, 多久做好, 多久出杯]
     examples:
       - 下单后多久能取？
     statement: "平时希望顾客在 {minutes} 分钟内拿到饮品，高峰期可以等久一点，但希望提前告诉顾客。"
@@ -28,6 +30,7 @@ rules:
     topic: 制作过程中取消订单
     kind: OPEN_QUESTION
     disclosure: ON_TOPIC
+    keywords: [取消, 退单, 退款, 退费, 退钱, 能退, 撤单, 不想要了]
     examples:
       - 店员已经开始做了还能退单吗？
     statement: 做到一半能不能退还没定，既怕浪费原料，也想照顾临时有事的顾客。

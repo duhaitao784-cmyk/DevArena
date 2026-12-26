@@ -1,7 +1,7 @@
 # 三个文件共同使用这两个版本号。revision 只在这套场景内容调整时递增。
 schemaVersion: 1
 id: study-room
-revision: 1
+revision: 2
 
 # 场景列表和详情只展示 id、revision 和 brief。
 brief:

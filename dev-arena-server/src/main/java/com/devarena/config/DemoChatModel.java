@@ -2,7 +2,9 @@ package com.devarena.config;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Collectors;
 
+import com.devarena.agent.client.ClientTurnPolicy;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.scenario.model.BusinessRule;
 import com.devarena.scenario.service.ScenarioService;
@@ -41,6 +43,12 @@ class DemoChatModel implements ChatModel {
     private List<String> parts(Prompt prompt) {
         String id = (String) prompt.getSystemMessage().getMetadata().get(ChatSession.SCENARIO_ID);
         var definition = scenarios.findById(id).orElseThrow();
+        String message = prompt.getUserMessage().getText();
+        var topics = ClientTurnPolicy.topics(definition, message);
+        if (!topics.isEmpty()) {
+            String answer = topics.stream().map(BusinessRule::renderedStatement).collect(Collectors.joining());
+            return List.of("【本地演示】", answer);
+        }
         if (!"study-room".equals(id)) {
             String topic = "我想和你聊聊" + definition.scenario().brief().name() + "。";
             if (prompt.getUserMessages().size() > 1) {
@@ -51,7 +59,7 @@ class DemoChatModel implements ChatModel {
             }
             return List.of("【本地演示】", "我是" + definition.client().displayName() + "。", topic);
         }
-        if (prompt.getUserMessage().getText().contains("座位")) {
+        if (message.contains("座位")) {
             var count = definition.scenario().context().get("seatCount");
             if (count != null) {
                 return List.of("【本地演示】", "我们店有 " + count + " 个座位，", "我希望顾客能自己选时间和座位。");

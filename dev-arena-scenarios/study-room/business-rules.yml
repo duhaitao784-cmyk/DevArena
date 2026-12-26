@@ -1,5 +1,5 @@
 # 设计样例。kind 表达甲方的立场，disclosure 决定何时可以讨论。
-# examples 是用于识别话题的问法样例。数字和时间以 params 中的值为准。
+# examples 是常见的完整问法，keywords 补充不同说法。数字和时间以 params 中的值为准。
 rules:
   - id: seat-conflict
     topic: 重复预约
@@ -11,6 +11,8 @@ rules:
     topic: 营业时间
     kind: FACT
     disclosure: ON_TOPIC
+    keywords: [开门, 关门, 打烊, 营业到, 营业时段, 开始营业, 几点营业, 什么时候营业, 几点到几点,
+               几点开店, 坐到几点, 坐到多晚, 最晚能坐, 闭店, 通宵]
     examples:
       - 每天什么时候开门和关门？
       - 晚上最晚能坐到几点？
@@ -23,6 +25,8 @@ rules:
     topic: 提前预约的天数
     kind: CONSTRAINT
     disclosure: ON_TOPIC
+    keywords: [提前几天, 提前多少天, 提前多久预约, 提前多久能预约, 提前多久可以预约, 提前多久预订,
+               提前多久订, 提前多久能订, 预约窗口, 预约范围, 预订范围, 订到下周, 预约下周]
     examples:
       - 最多可以提前几天预约？
       - 今天能订到下周同一天的位置吗？
@@ -34,6 +38,8 @@ rules:
     topic: 顾客主动取消预约
     kind: PREFERENCE
     disclosure: ON_TOPIC
+    keywords: [取消预约, 取消预订, 取消时间, 取消规则, 取消限制, 取消要, 取消需要, 取消得提前, 取消呢,
+               能取消, 可以取消, 想取消, 主动取消, 怎么取消, 多久取消, 之前取消, 分钟取消, 退订, 退约, 撤销预约]
     examples:
       - 临时有事不想来了，最晚什么时候能取消？
       - 顾客可以提前多久退订？
@@ -45,6 +51,7 @@ rules:
     topic: 顾客迟到或未到店
     kind: OPEN_QUESTION
     disclosure: ON_TOPIC
+    keywords: [迟到, 爽约, 没来, 未到店, 没到店, 没出现, 不到场, 未到场, 放鸽子, 保留多久, 释放座位, 留多久]
     examples:
       - 预约时间到了还没来，座位要保留多久？
       - 人没出现也没取消，店员怎么办？
@@ -54,6 +61,7 @@ rules:
     topic: 分店和未来扩展
     kind: PREFERENCE
     disclosure: ON_TOPIC
+    keywords: [分店, 多店, 多门店, 多个门店, 第二家, 连锁, 扩店]
     examples:
       - 以后会开第二家店吗？
       - 将来需要管理多个门店吗？
@@ -63,6 +71,7 @@ rules:
     topic: 首版项目预算
     kind: PREFERENCE
     disclosure: ON_TOPIC
+    keywords: [预算, 投入多少钱, 打算投入, 准备投入, 花多少钱, 费用上限, 项目费用, 开发费用, 报价, 经费]
     examples:
       - 这次大概准备投入多少钱？
     statement: "首版希望把费用控制在 {targetCny} 元左右，可以结合功能范围讨论。"
@@ -73,6 +82,7 @@ rules:
     topic: 期望交付时间
     kind: PREFERENCE
     disclosure: ON_TOPIC
+    keywords: [交付, 工期, 上线, 交期, 多久能用, 什么时候能用, 什么时候用上, 何时能用, 多久做完, 多久完成, 试用时间]
     examples:
       - 你希望多久能用上第一版？
     statement: "最好在 {targetWeeks} 周内让店员先试用，具体日期可以协商。"

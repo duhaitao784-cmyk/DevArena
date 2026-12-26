@@ -93,6 +93,7 @@ class ScenarioLoaderTest {
         assertThat(hotel.client().displayName()).isEqualTo("李经理");
         assertThat(hotel.scenario().context()).containsEntry("rooms", 8).containsEntry("deposit", false);
         assertThat(hotel.rules().getFirst().examples()).isEmpty();
+        assertThat(hotel.rules().getLast().keywords()).isEmpty();
         assertThat(hotel.rules().getLast().params()).containsEntry("startTime", "14:00");
         assertThatThrownBy(() -> hotel.scenario().context().clear()).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> hotel.client().priorities().clear()).isInstanceOf(UnsupportedOperationException.class);
@@ -154,6 +155,9 @@ class ScenarioLoaderTest {
                 arguments(RULES, "topic: 入住", "topic: ''", "rules[1].topic"),
                 arguments(RULES, "kind: FACT", "kind: UNKNOWN", "kind"),
                 arguments(RULES, "examples: [几点可以入住？]", "examples: []", "examples"),
+                arguments(RULES, "topic: 入住", "topic: 入住\n    keywords: ['  ']", "keywords"),
+                arguments(RULES, "topic: 入住", "topic: 入住\n    keywords: [123]", "keywords"),
+                arguments(RULES, "topic: 入住", "topic: 入住\n    keywords: 进房", "keywords"),
                 arguments(RULES, "disclosure: OPENING", "disclosure: ON_TOPIC", "examples"),
                 arguments(RULES, "{startTime} 入住", "{missing} 入住", "missing"),
                 arguments(RULES, "{startTime} 入住", "入住", "startTime"),

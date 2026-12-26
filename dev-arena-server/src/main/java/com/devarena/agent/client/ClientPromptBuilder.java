@@ -25,7 +25,8 @@ public class ClientPromptBuilder {
         template = new SystemPromptTemplate(resource.getContentAsString(StandardCharsets.UTF_8));
     }
 
-    public String build(ScenarioDefinition definition) {
+    /** 只缓存场景公共的角色和开场信息，不把待追问的规则放进基础提示词。 */
+    public String buildBase(ScenarioDefinition definition) {
         var scenario = definition.scenario();
         var client = definition.client();
         String context = scenario.context().entrySet().stream()
@@ -43,8 +44,14 @@ public class ClientPromptBuilder {
                 Map.entry("priorities", bullets(client.priorities())),
                 Map.entry("openingGoal", client.openingGoal()),
                 Map.entry("responseStyle", bullets(client.responseStyle())),
-                Map.entry("openingRules", rules(definition.rules(), Disclosure.OPENING)),
-                Map.entry("onTopicRules", rules(definition.rules(), Disclosure.ON_TOPIC))));
+                Map.entry("openingRules", rules(definition.rules(), Disclosure.OPENING))));
+    }
+
+    public String forTurn(String base, List<BusinessRule> topics) {
+        if (topics.isEmpty()) {
+            return base;
+        }
+        return base + "\n\n【本轮问到的业务细节】\n" + rules(topics, Disclosure.ON_TOPIC);
     }
 
     private static String describe(TechnicalLevel level) {
@@ -74,7 +81,6 @@ public class ClientPromptBuilder {
             case PREFERENCE -> "可协商偏好";
             case OPEN_QUESTION -> "尚未决定";
         };
-        String line = "【" + stance + "】" + rule.topic() + "　" + rule.renderedStatement();
-        return rule.examples().isEmpty() ? line : line + "\n  问法示例　" + String.join("  ", rule.examples());
+        return "【" + stance + "】" + rule.topic() + "　" + rule.renderedStatement();
     }
 }

@@ -1,6 +1,6 @@
 schemaVersion: 1
 id: tea-shop
-revision: 1
+revision: 2
 
 brief:
   name: 茶饮店自提点单系统
