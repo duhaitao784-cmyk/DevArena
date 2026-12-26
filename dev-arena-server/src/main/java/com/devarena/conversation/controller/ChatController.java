@@ -3,6 +3,7 @@ package com.devarena.conversation.controller;
 import com.devarena.common.exception.ChatException;
 import com.devarena.conversation.dto.ChatRequest;
 import com.devarena.conversation.service.ChatService;
+import com.devarena.conversation.service.ChatSessionService;
 import com.devarena.conversation.vo.ChatResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
@@ -18,23 +19,25 @@ import reactor.core.publisher.Flux;
 public class ChatController {
 
     private final ChatService chatService;
+    private final ChatSessionService sessions;
 
-    public ChatController(ChatService chatService) {
+    public ChatController(ChatService chatService, ChatSessionService sessions) {
         this.chatService = chatService;
+        this.sessions = sessions;
     }
 
     @PostMapping
     public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
-        String content = chatService.chat(request.sessionId(), request.message());
-        return new ChatResponse(request.sessionId(), content);
+        var session = sessions.resolve(request.sessionId(), request.scenarioId());
+        return new ChatResponse(session, chatService.chat(session, request.message()));
     }
 
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<Object>> stream(@Valid @RequestBody ChatRequest request) {
-        String id = request.sessionId();
-        return chatService.stream(id, request.message())
-                .map(text -> event("delta", new ChatResponse(id, text)))
-                .concatWithValues(event("done", new ChatResponse(id, "")))
+        var session = sessions.resolve(request.sessionId(), request.scenarioId());
+        return chatService.stream(session, request.message())
+                .map(text -> event("delta", new ChatResponse(session, text)))
+                .concatWithValues(event("done", new ChatResponse(session, "")))
                 .onErrorResume(ChatException.class, ex -> Flux.just(event("error", ex.error())));
     }
 

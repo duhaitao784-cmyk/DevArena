@@ -1,8 +1,8 @@
 # DevArena
 
-DevArena 是一个软件工程实战平台。第一个练习是和自习室店主沟通预约系统的需求。你扮演开发者，可以先问店主每天如何登记预约，再追问最近一次重复预约是怎么发生的。
+DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 已支持多轮对话、场景查询和根据场景生成甲方提示词（V0.2.3），使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。无需数据库或前端。
+当前 [Java 后端](dev-arena-server/) 已支持为不同会话选择甲方场景（V0.2.4），使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。无需数据库或前端。
 
 ## 启动本地演示
 
@@ -18,16 +18,29 @@ Set-Location .\dev-arena-server
 
 首次构建会下载 Maven 和依赖。macOS 或 Linux 可在后端目录使用 `sh ./mvnw spring-boot:run`。服务默认只监听 `127.0.0.1:8080`，按 `Ctrl+C` 停止。
 
-默认的 `demo` 模式返回带有“【本地演示】”标识的固定文案，方便调试接口和会话。它不需要密钥，也不会把消息发给外部服务。
+默认的 `demo` 模式按场景返回带有“【本地演示】”标识的示例文案，方便调试接口和会话。它不需要密钥，也不会把消息发给外部服务。
+
+### 用两个会话体验场景切换
+
+在 [requests.http](dev-arena-server/requests.http) 中按下表顺序执行请求。第 1 和第 11 个请求分别使用不同的会话 ID。切换窗口或接口时，保留对应的会话 ID 即可继续之前的对话。
+
+| 请求编号 | 操作 | 预期结果 |
+| --- | --- | --- |
+| 1 | 和王经理聊自习室预约 | 返回 `scenarioId` 为 `study-room` |
+| 11 | 和林店长聊茶饮店自提 | 返回 `scenarioId` 为 `tea-shop` |
+| 2、12 | 分别在两个会话中追问，省略场景 ID | 每条流式消息都标明各自的场景 |
+| 13 | 尝试把林店长的会话改成王经理的场景 | 返回 HTTP 409，原会话仍属于茶饮店 |
+| 14 | 选择不存在的场景 | 返回 HTTP 404，模型没有收到请求 |
 
 ## 查询项目场景
 
-启动日志出现 `已加载 1 个项目场景 [study-room]` 后，可以在 [requests.http](dev-arena-server/requests.http) 中执行第 5 至 7 个请求。场景查询只读取内存，不调用大模型。
+启动日志出现 `已加载 2 个项目场景 [study-room, tea-shop]` 后，可以在 [requests.http](dev-arena-server/requests.http) 中执行第 5 至 7、10 个请求。场景查询只读取内存，不调用大模型。
 
 | GET 请求 | 结果 |
 | --- | --- |
 | `/api/v1/scenarios` | 按场景 ID 排序的公开简介数组 |
 | `/api/v1/scenarios/study-room` | 自习室预约系统的公开简介 |
+| `/api/v1/scenarios/tea-shop` | [茶饮店自提点单系统](dev-arena-scenarios/tea-shop/)的公开简介 |
 | `/api/v1/scenarios/unknown-scenario` | HTTP 404，错误码 `SCENARIO_NOT_FOUND` |
 
 列表中的每一项和详情使用相同的公开字段。以下是 [自习室场景](dev-arena-scenarios/study-room/) 的详情响应。
@@ -63,19 +76,19 @@ Set-Location .\dev-arena-server
 
 ### 甲方如何使用场景
 
-启动时，[ClientPromptBuilder](dev-arena-server/src/main/java/com/devarena/agent/client/ClientPromptBuilder.java) 把默认场景的经营背景、甲方档案和业务规则填入[甲方模板](dev-arena-server/src/main/resources/prompts/client-agent.st)。[AiConfig](dev-arena-server/src/main/java/com/devarena/config/AiConfig.java) 将结果设为 Spring AI 的系统消息。同步和流式对话共用这份消息，学员输入单独发送。
+启动时，[ClientPromptBuilder](dev-arena-server/src/main/java/com/devarena/agent/client/ClientPromptBuilder.java) 把每个场景的经营背景、甲方档案和业务规则分别填入[甲方模板](dev-arena-server/src/main/resources/prompts/client-agent.st)。[ClientAgent](dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 保存每个场景的提示词，每次请求只发送当前会话对应的系统消息。学员输入单独发送。
 
 - `OPENING` 表示甲方可以在开场主动提及。例如，王经理可以讲上周两位顾客订到同一座位的经历。
 - `ON_TOPIC` 提示甲方在学员问到相关话题时再回答。规则中的示例帮助模型理解不同问法。比如问“晚上最晚能坐到几点”，甲方可根据配置回答 23 点关门。
 - 规则里的参数会先填入原句。甲方会收到区分经营事实、硬性约束、可协商偏好和未决问题的指引。例如，提前 30 分钟取消是可商量的偏好，迟到多久释放座位还没有定论。
 
-V0.2.3 的所有会话共用默认场景。`sessionId` 只区分对话历史。只有一个自习室场景时无需配置。存在多个场景时，建议在 `dev-arena-server/.env` 中设置 `DEVARENA_DEFAULT_SCENARIO_ID=study-room` 来固定选择。留空时按场景 ID 排序取第一项。显式指定不存在的 ID 会导致启动失败。修改配置后重启，在日志中核对默认场景 ID 和版本。
+新会话未指定 `scenarioId` 时，按场景 ID 排序选取第一项。内置场景默认选中自习室。可在 `dev-arena-server/.env` 中设置 `DEVARENA_DEFAULT_SCENARIO_ID=tea-shop` 来调整默认值。显式指定不存在的默认 ID 会导致启动失败。修改配置后重启，在日志中核对默认场景 ID 和版本。
 
-默认的 `demo` 模式仍返回固定文案。要离线验证提示词，在后端目录执行 `./mvnw "-Dtest=ClientPromptBuilderTest,DeepSeekChatTest" test`（Windows 使用 `.\mvnw.cmd`）。要观察真实对话，可启用下方的模型配置，再依次运行 [requests.http](dev-arena-server/requests.http) 的第 1、8、9 个请求。
+要离线验证场景绑定和提示词，在后端目录执行 `./mvnw "-Dtest=ChatSessionServiceTest,ClientPromptBuilderTest,DeepSeekChatTest" test`（Windows 使用 `.\mvnw.cmd`）。要观察真实对话，可启用下方的模型配置，再依次运行 [requests.http](dev-arena-server/requests.http) 的第 1、8、9 个请求。
 
 ## 接入真实模型
 
-一次只启用一个模型 Profile。真实模型会收到默认场景的经营背景、甲方档案、全部业务规则、相关历史和本次输入，调用可能产生费用。话题披露时机由提示词引导，模型可能提前说出细节。请勿在场景文件中填写密钥或不允许发给模型的数据。
+一次只启用一个模型 Profile。真实模型会收到当前会话所选场景的经营背景、甲方档案、全部业务规则、相关历史和本次输入，调用可能产生费用。话题披露时机由提示词引导，模型可能提前说出细节。请勿在场景文件中填写密钥或不允许发给模型的数据。
 
 ### 本机模型与密钥
 
@@ -127,13 +140,22 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 ## 对话接口
 
-两个端点均使用 `POST` 和 `Content-Type: application/json`。字段值使用 JSON 字符串。`message` 不能为空，长度上限为 4000。可省略 `sessionId` 让服务生成 UUID，也可传入 1 至 64 位英文字母、数字、短横线或下划线。
+两个端点均使用 `POST` 和 `Content-Type: application/json`。请求字段使用 JSON 字符串。
+
+| 字段 | 必填 | 用途 |
+| --- | --- | --- |
+| `message` | 是 | 本轮消息，不能为空或全是空白，长度上限 4000 |
+| `sessionId` | 否 | 1 至 64 位英文字母、数字、短横线或下划线。省略时服务生成 UUID |
+| `scenarioId` | 否 | 从 `GET /api/v1/scenarios` 获取。新会话省略时选择默认场景，已有会话省略时沿用之前的场景 |
+
+首个合法请求在调用模型前绑定场景。追问时只需带上同一 `sessionId`，也可重复传入相同的 `scenarioId`。即使模型调用失败，绑定仍然有效。要换场景，请指定新场景并省略 `sessionId`，或使用新的会话 ID。
 
 **同步对话** `/api/v1/chat`
 
 ```json
 {
   "sessionId": "study-room-01",
+  "scenarioId": "study-room",
   "message": "你好，你想做一个什么样的系统？"
 }
 ```
@@ -143,25 +165,28 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 ```json
 {
   "sessionId": "study-room-01",
+  "scenarioId": "study-room",
   "content": "【本地演示】我经营着一家自习室，想把手写的预约登记本换成线上预约系统。"
 }
 ```
 
 **流式对话** `/api/v1/chat/stream`
 
-请求体相同，添加 `Accept: text/event-stream`。按顺序拼接每个 `delta` 的 `content`。收到 `done` 即正常完成，收到 `error` 即停止并读取 `code` 和 `message`。浏览器端可使用 `fetch` 发送 POST 并读取响应流。
+请求体相同，添加 `Accept: text/event-stream`。每条 `delta` 和 `done` 的数据都包含 `sessionId`、`scenarioId` 和 `content`。按顺序拼接每个 `delta` 的 `content`。收到 `done` 即正常完成，收到 `error` 即停止并读取 `code` 和 `message`。浏览器端可使用 `fetch` 发送 POST，先检查 HTTP 状态再读取响应流。
 
 | 情况 | 同步接口 | 流式接口 |
 | --- | --- | --- |
 | 请求体或字段无效 | 400 `INVALID_REQUEST` | 建立流之前返回相同的 JSON 错误 |
+| 请求的场景不存在 | 404 `SCENARIO_NOT_FOUND` | 建立流之前返回相同的 JSON 错误 |
+| 已有会话指定了另一个有效场景 | 409 `SESSION_SCENARIO_MISMATCH` | 建立流之前返回相同的 JSON 错误 |
 | 同一会话仍在回复 | 409 `SESSION_BUSY` | `error` 事件 |
 | 模型调用失败 | 502 `MODEL_ERROR` | `error` 事件 |
 | 模型响应超时 | 504 `MODEL_TIMEOUT` | `error` 事件 |
 
 ## 工程与测试
 
-从 [ChatController](dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 进入，依次由 [ChatService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 协调会话、[ClientAgent](dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 调用模型。[AiConfig](dev-arena-server/src/main/java/com/devarena/config/AiConfig.java) 负责配置提示词与 Spring AI Session。
+请求进入 [ChatController](dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 后，[ChatSessionService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatSessionService.java) 从 Spring AI 会话元数据读取或首次写入场景 ID。[ChatService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 控制同一会话的并发请求，[ClientAgent](dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 选择对应的提示词并调用模型。[AiConfig](dev-arena-server/src/main/java/com/devarena/config/AiConfig.java) 配置 Spring AI 会话和历史消息窗口。
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-当前版本只供本地单用户练习。两个接口共享内存会话，按最近 20 条历史消息加载上下文，并保留完整轮次。完整会话日志保存在进程内，重启后清空。暂未引入登录、需求持久化、多 Agent 编排或故障演练。
+当前版本只供本地单用户练习。两个接口共享内存会话，按最近 20 条历史消息加载上下文，并保留完整轮次。场景绑定和完整聊天历史随进程重启一起清空。暂未引入登录、需求持久化、多 Agent 编排或故障演练。

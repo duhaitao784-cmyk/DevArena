@@ -6,7 +6,7 @@ devarena:
   scenarios:
     # 指向包含各场景子目录的根目录。留空时自动寻找 dev-arena-scenarios。
     path: ${DEVARENA_SCENARIOS_PATH:}
-    # 所有会话共用的甲方场景。留空时按场景 ID 排序取第一项。
+    # 新会话未指定 scenarioId 时使用。留空时按场景 ID 排序取第一项。
     default-id: ${DEVARENA_DEFAULT_SCENARIO_ID:}
 
 spring:

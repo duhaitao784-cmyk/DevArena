@@ -43,9 +43,12 @@ final class MockChatProvider implements AutoCloseable {
         try (exchange) {
             JsonNode request = JSON.readTree(exchange.getRequestBody());
             lastRequest = request;
+            // 历史中可能保留上次失败的提问，只有本轮用户消息可以触发模拟故障。
+            var messages = request.get("messages");
+            var current = messages.get(messages.size() - 1);
             if (!("Bearer " + API_KEY).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
                 exchange.sendResponseHeaders(401, -1);
-            } else if (request.toString().contains("模拟上游故障")) {
+            } else if ("模拟上游故障".equals(current.get("content").asString())) {
                 respond(exchange, 500, "application/json", "{\"error\":{\"message\":\"private-detail\"}}");
             } else if (request.path("stream").asBoolean(false)) {
                 respond(exchange, 200, "text/event-stream", """

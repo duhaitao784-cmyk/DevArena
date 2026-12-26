@@ -1,0 +1,33 @@
+rules:
+  - id: pickup-check
+    topic: 核对自提订单
+    kind: CONSTRAINT
+    disclosure: OPENING
+    statement: 两单饮品就算品名一样，店员也得分清哪一单该交给哪位顾客。
+
+  - id: cup-options
+    topic: 每杯饮品的口味
+    kind: FACT
+    disclosure: ON_TOPIC
+    examples:
+      - 一单里的两杯奶茶能选不同甜度吗？
+      - 冰量是每杯单独选的吗？
+    statement: 每杯饮品单独记录甜度和冰量，同一单里可以各选各的。
+
+  - id: preparation-time
+    topic: 预计等候时间
+    kind: PREFERENCE
+    disclosure: ON_TOPIC
+    examples:
+      - 下单后多久能取？
+    statement: "平时希望顾客在 {minutes} 分钟内拿到饮品，高峰期可以等久一点，但希望提前告诉顾客。"
+    params:
+      minutes: 10
+
+  - id: cancellation
+    topic: 制作过程中取消订单
+    kind: OPEN_QUESTION
+    disclosure: ON_TOPIC
+    examples:
+      - 店员已经开始做了还能退单吗？
+    statement: 做到一半能不能退还没定，既怕浪费原料，也想照顾临时有事的顾客。

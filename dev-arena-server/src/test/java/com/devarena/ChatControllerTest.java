@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
 @AutoConfigureMockMvc
 @ActiveProfiles("demo")
 class ChatControllerTest {
@@ -54,7 +54,8 @@ class ChatControllerTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         assertThat(events).containsSubsequence("event:delta", first, "说到刚才的预约", "event:done")
-                .containsOnlyOnce("event:done").doesNotContain("event:error", second);
+                .containsOnlyOnce("event:done").contains("\"scenarioId\":\"study-room\"")
+                .doesNotContain("event:error", second);
     }
 
     private String startConversation() throws Exception {
@@ -63,6 +64,7 @@ class ChatControllerTest {
                                 {"message":"你好，你想做什么系统？"}
                                 """))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scenarioId").value("study-room"))
                 .andExpect(jsonPath("$.content").isString())
                 .andReturn().getResponse();
         var body = json.readTree(response.getContentAsByteArray());
@@ -70,9 +72,69 @@ class ChatControllerTest {
         return body.get("sessionId").asString();
     }
 
+    @Test
+    void streamingFirstTurnReturnsTheGeneratedSessionAndKeepsItsSceneForBlockingFollowUps() throws Exception {
+        var result = mvc.perform(post(CHAT + "/stream")
+                        .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
+                        .content("""
+                                {"scenarioId":"tea-shop","message":"您好，请介绍一下自己。"}
+                                """))
+                .andExpect(request().asyncStarted()).andReturn();
+        String events = mvc.perform(asyncDispatch(result)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(events).containsSubsequence("event:delta", "林店长", "茶饮店自提点单系统", "event:done")
+                .doesNotContain("event:error", "自习室");
+        var data = events.lines().filter(line -> line.startsWith("data:"))
+                .map(line -> json.readTree(line.substring("data:".length()))).toList();
+        String id = data.getFirst().get("sessionId").asString();
+        assertThat(UUID.fromString(id)).isNotNull();
+        assertThat(data).allSatisfy(event -> {
+            assertThat(event.get("sessionId").asString()).isEqualTo(id);
+            assertThat(event.get("scenarioId").asString()).isEqualTo("tea-shop");
+        });
+        assertThat(data.getLast().get("content").asString()).isEmpty();
+
+        var reply = mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sessionId":"%s","message":"刚才说的麻烦具体是什么？"}
+                                """.formatted(id)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scenarioId").value("tea-shop"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(reply).contains("两单饮品").doesNotContain("自习室");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {CHAT, CHAT + "/stream"})
+    void rejectsUnknownOrConflictingScenariosBeforeCallingTheAgent(String endpoint) throws Exception {
+        String id = UUID.randomUUID().toString();
+        MediaType accept = endpoint.equals(CHAT) ? MediaType.APPLICATION_JSON : MediaType.TEXT_EVENT_STREAM;
+        String body = """
+                {"sessionId":"%s","scenarioId":"%s","message":"你好"}
+                """;
+        mvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).accept(accept)
+                        .content(body.formatted(id, "unknown-scenario")))
+                .andExpect(request().asyncNotStarted()).andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("SCENARIO_NOT_FOUND"));
+
+        // 场景不存在的首轮没有占用会话。之后可以选定茶饮店，但不能改成自习室。
+        mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON).content(body.formatted(id, "tea-shop")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scenarioId").value("tea-shop"));
+        mvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).accept(accept)
+                        .content(body.formatted(id, "study-room")))
+                .andExpect(request().asyncNotStarted()).andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("SESSION_SCENARIO_MISMATCH"));
+        mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON).content(body.formatted(id, "tea-shop")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scenarioId").value("tea-shop"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{", "null", "{\"message\":\"   \"}",
             "{\"message\":15}", "{\"message\":true}", "{\"sessionId\":42,\"message\":\"你好\"}",
+            "{\"scenarioId\":12,\"message\":\"你好\"}", "{\"scenarioId\":false,\"message\":\"你好\"}",
+            "{\"scenarioId\":\"\",\"message\":\"你好\"}", "{\"scenarioId\":\"tea/shop\",\"message\":\"你好\"}",
+            "{\"scenarioId\":\"Tea-Shop\",\"message\":\"你好\"}",
             "{\"sessionId\":\"\",\"message\":\"你好\"}", "{\"sessionId\":\"a/b\",\"message\":\"你好\"}"})
     void rejectsInvalidRequest(String body) throws Exception {
         mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON).content(body))

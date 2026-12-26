@@ -3,6 +3,9 @@ package com.devarena.config;
 import java.time.Duration;
 import java.util.List;
 
+import com.devarena.conversation.model.ChatSession;
+import com.devarena.scenario.model.BusinessRule;
+import com.devarena.scenario.service.ScenarioService;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -17,6 +20,12 @@ import reactor.core.publisher.Flux;
 @ConditionalOnProperty(name = "spring.ai.model.chat", havingValue = "none")
 class DemoChatModel implements ChatModel {
 
+    private final ScenarioService scenarios;
+
+    DemoChatModel(ScenarioService scenarios) {
+        this.scenarios = scenarios;
+    }
+
     @Override
     public ChatResponse call(Prompt prompt) {
         return response(String.join("", parts(prompt)));
@@ -30,8 +39,23 @@ class DemoChatModel implements ChatModel {
     }
 
     private List<String> parts(Prompt prompt) {
+        String id = (String) prompt.getSystemMessage().getMetadata().get(ChatSession.SCENARIO_ID);
+        var definition = scenarios.findById(id).orElseThrow();
+        if (!"study-room".equals(id)) {
+            String topic = "我想和你聊聊" + definition.scenario().brief().name() + "。";
+            if (prompt.getUserMessages().size() > 1) {
+                topic = definition.rules().stream()
+                        .filter(rule -> rule.disclosure() == BusinessRule.Disclosure.OPENING)
+                        .map(BusinessRule::renderedStatement)
+                        .findFirst().orElse(topic);
+            }
+            return List.of("【本地演示】", "我是" + definition.client().displayName() + "。", topic);
+        }
         if (prompt.getUserMessage().getText().contains("座位")) {
-            return List.of("【本地演示】", "我们店有 120 个座位，", "我希望顾客能自己选时间和座位。");
+            var count = definition.scenario().context().get("seatCount");
+            if (count != null) {
+                return List.of("【本地演示】", "我们店有 " + count + " 个座位，", "我希望顾客能自己选时间和座位。");
+            }
         }
         if (prompt.getUserMessages().size() > 1) {
             return List.of("【本地演示】", "说到刚才的预约，", "上周两位顾客同一时间订到了同一个位置。");

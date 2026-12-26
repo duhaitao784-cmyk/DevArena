@@ -4,6 +4,7 @@ import java.time.Duration;
 
 import com.devarena.agent.client.ClientAgent;
 import com.devarena.common.exception.ChatException;
+import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.service.ChatService;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
@@ -18,42 +19,44 @@ class ChatServiceTest {
 
     private final ClientAgent agent = mock(ClientAgent.class);
     private final ChatService service = new ChatService(agent);
+    private final ChatSession first = new ChatSession("a", "study-room");
+    private final ChatSession other = new ChatSession("b", "tea-shop");
 
     @Test
     void concurrentTurnIsRejectedUntilStreamIsCancelled() {
-        when(agent.stream("a", "first")).thenReturn(Flux.never());
-        when(agent.reply("b", "hi")).thenReturn("other");
-        when(agent.reply("a", "next")).thenReturn("ok");
+        when(agent.stream(first, "first")).thenReturn(Flux.never());
+        when(agent.reply(other, "hi")).thenReturn("other");
+        when(agent.reply(first, "next")).thenReturn("ok");
 
-        StepVerifier.create(service.stream("a", "first"))
+        StepVerifier.create(service.stream(first, "first"))
                 .then(() -> {
-                    assertThatThrownBy(() -> service.chat("a", "next"))
+                    assertThatThrownBy(() -> service.chat(first, "next"))
                             .isInstanceOfSatisfying(ChatException.class,
                                     ex -> assertThat(ex.error().code()).isEqualTo("SESSION_BUSY"));
-                    assertThat(service.chat("b", "hi")).isEqualTo("other");
+                    assertThat(service.chat(other, "hi")).isEqualTo("other");
                 })
                 .thenCancel()
                 .verify();
-        assertThat(service.chat("a", "next")).isEqualTo("ok");
+        assertThat(service.chat(first, "next")).isEqualTo("ok");
     }
 
     @Test
     void stalledStreamTimesOutAndReleasesSession() {
-        when(agent.stream("a", "hi")).thenReturn(Flux.never());
-        when(agent.reply("a", "retry")).thenReturn("ok");
-        StepVerifier.withVirtualTime(() -> service.stream("a", "hi"))
+        when(agent.stream(first, "hi")).thenReturn(Flux.never());
+        when(agent.reply(first, "retry")).thenReturn("ok");
+        StepVerifier.withVirtualTime(() -> service.stream(first, "hi"))
                 .thenAwait(Duration.ofSeconds(61))
                 .expectErrorSatisfies(error -> assertThat(error).isInstanceOfSatisfying(ChatException.class,
                         ex -> assertThat(ex.error().code()).isEqualTo("MODEL_TIMEOUT")))
                 .verify();
-        assertThat(service.chat("a", "retry")).isEqualTo("ok");
+        assertThat(service.chat(first, "retry")).isEqualTo("ok");
     }
 
     @Test
     void emptyModelResponsesAreFailures() {
-        when(agent.reply("a", "hi")).thenReturn(null);
-        when(agent.stream("a", "hi")).thenReturn(Flux.empty());
-        assertThatThrownBy(() -> service.chat("a", "hi")).isInstanceOf(ChatException.class);
-        StepVerifier.create(service.stream("a", "hi")).expectError(ChatException.class).verify();
+        when(agent.reply(first, "hi")).thenReturn(null);
+        when(agent.stream(first, "hi")).thenReturn(Flux.empty());
+        assertThatThrownBy(() -> service.chat(first, "hi")).isInstanceOf(ChatException.class);
+        StepVerifier.create(service.stream(first, "hi")).expectError(ChatException.class).verify();
     }
 }

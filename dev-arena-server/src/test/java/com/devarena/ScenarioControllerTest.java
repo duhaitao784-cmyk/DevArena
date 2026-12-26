@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
 @ActiveProfiles("demo")
 @AutoConfigureMockMvc
 class ScenarioControllerTest {
@@ -59,7 +59,7 @@ class ScenarioControllerTest {
         JsonNode list = query(SCENARIOS);
         assertThat(list.isArray()).isTrue();
         assertThat(list.valueStream().map(entry -> entry.get("id").asString()).toList())
-                .isSorted().doesNotHaveDuplicates().contains("study-room");
+                .isSorted().doesNotHaveDuplicates().contains("study-room", "tea-shop");
         for (JsonNode entry : list) {
             assertThat(entry.propertyNames()).containsExactlyInAnyOrder("id", "revision", "brief");
             assertThat(entry.get("brief").propertyNames())
@@ -71,7 +71,9 @@ class ScenarioControllerTest {
         assertThat(detail.get("revision").asInt()).isPositive();
         assertThat(detail.at("/brief/name").asString()).isEqualTo("自习室预约系统");
         assertThat(detail.at("/brief/difficulty").asString()).isEqualTo("BEGINNER");
-        assertThat(list.valueStream().toList()).contains(detail);
+        JsonNode tea = query(SCENARIOS + "/tea-shop");
+        assertThat(tea.at("/brief/name").asString()).isEqualTo("茶饮店自提点单系统");
+        assertThat(list.valueStream().toList()).contains(detail, tea);
     }
 
     @Test

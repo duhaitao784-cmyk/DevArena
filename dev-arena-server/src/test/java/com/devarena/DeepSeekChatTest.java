@@ -49,6 +49,67 @@ class DeepSeekChatTest extends ChatProviderTest {
     }
 
     @Test
+    void interleavedSessionsSendOnlyTheirOwnPromptAndHistory() throws Exception {
+        String chat = "/api/v1/chat";
+        mvc.perform(post(chat).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"sessionId":"tea","scenarioId":"tea-shop","message":"茶饮店的高峰期是什么时候？"}
+                        """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scenarioId").value("tea-shop"));
+        var tea = provider.lastRequest();
+        String teaPrompt = tea.at("/messages/0/content").asString();
+        assertThat(teaPrompt).contains("林店长", "茉莉奶绿", "10 分钟").doesNotContain("王经理", "自习室");
+        assertThat(tea.get("messages").size()).isEqualTo(2);
+
+        mvc.perform(post(chat).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"sessionId":"room","message":"自习室可以提前几天预约？"}
+                        """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scenarioId").value("study-room"));
+        var room = provider.lastRequest();
+        assertThat(room.get("messages").size()).isEqualTo(2);
+        assertThat(room.at("/messages/0/content").asString())
+                .contains("王经理", "自习室").doesNotContain("林店长", "茉莉奶绿");
+
+        mvc.perform(post(chat + "/stream").accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"sessionId":"tea","scenarioId":"study-room","message":"试图切换场景"}
+                                """))
+                .andExpect(status().isConflict()).andExpect(request().asyncNotStarted());
+        assertThat(provider.lastRequest()).isSameAs(room);
+
+        var result = mvc.perform(post(chat + "/stream").accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"sessionId":"tea","message":"刚才提到的高峰期有多忙？"}
+                                """))
+                .andExpect(request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(result)).andExpect(status().isOk());
+        var messages = provider.lastRequest().get("messages");
+        assertThat(messages.size()).isEqualTo(4);
+        assertThat(messages.at("/0/content").asString()).isEqualTo(teaPrompt);
+        assertThat(messages.at("/1/content").asString()).isEqualTo("茶饮店的高峰期是什么时候？");
+        assertThat(messages.at("/3/content").asString()).isEqualTo("刚才提到的高峰期有多忙？");
+        assertThat(messages.toString()).doesNotContain("试图切换场景", "自习室可以提前几天预约");
+    }
+
+    @Test
+    void failedModelCallKeepsTheChosenSceneForRetry() throws Exception {
+        mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"sessionId":"retry-tea","scenarioId":"tea-shop","message":"模拟上游故障"}
+                        """))
+                .andExpect(status().isBadGateway());
+        mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"sessionId":"retry-tea","scenarioId":"study-room","message":"换场景"}
+                        """))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SESSION_SCENARIO_MISMATCH"));
+        mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"sessionId":"retry-tea","message":"重新介绍一下门店。"}
+                        """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scenarioId").value("tea-shop"));
+        var messages = provider.lastRequest().get("messages");
+        assertThat(messages.at("/0/content").asString()).contains("林店长").doesNotContain("王经理");
+        assertThat(messages.get(messages.size() - 1).get("content").asString()).isEqualTo("重新介绍一下门店。");
+    }
+
+    @Test
     void usesNativeDeepSeekForBothEndpointsAndKeepsHistory() throws Exception {
         assertThat(model).isInstanceOf(DeepSeekChatModel.class);
         mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON)

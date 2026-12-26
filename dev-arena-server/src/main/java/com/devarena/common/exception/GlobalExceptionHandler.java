@@ -24,7 +24,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ChatException.class)
     ResponseEntity<ApiError> chatFailure(ChatException ex) {
-        return ResponseEntity.status(ex.status()).body(ex.error());
+        // 场景绑定失败时尚未建立 SSE 流，两个接口都返回 JSON。
+        return ResponseEntity.status(ex.status()).contentType(MediaType.APPLICATION_JSON).body(ex.error());
     }
 
     private ResponseEntity<ApiError> badRequest(String message) {

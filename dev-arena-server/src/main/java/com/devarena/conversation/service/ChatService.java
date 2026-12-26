@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import com.devarena.agent.client.ClientAgent;
 import com.devarena.common.exception.ChatException;
+import com.devarena.conversation.model.ChatSession;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Flux;
@@ -20,10 +21,10 @@ public class ChatService {
         this.clientAgent = clientAgent;
     }
 
-    public String chat(String sessionId, String message) {
-        beginTurn(sessionId);
+    public String chat(ChatSession session, String message) {
+        beginTurn(session);
         try {
-            String reply = clientAgent.reply(sessionId, message);
+            String reply = clientAgent.reply(session, message);
             if (!StringUtils.hasText(reply)) {
                 throw new IllegalStateException("Empty model response");
             }
@@ -31,25 +32,29 @@ public class ChatService {
         } catch (RuntimeException ex) {
             throw ChatException.modelFailure(ex);
         } finally {
-            activeSessions.remove(sessionId);
+            endTurn(session);
         }
     }
 
-    public Flux<String> stream(String sessionId, String message) {
+    public Flux<String> stream(ChatSession session, String message) {
         // using 在正常结束、异常和客户端取消订阅时都会释放会话。
         return Flux.using(
-                () -> beginTurn(sessionId),
-                id -> Flux.defer(() -> clientAgent.stream(id, message))
+                () -> beginTurn(session),
+                active -> Flux.defer(() -> clientAgent.stream(active, message))
                         .timeout(Duration.ofSeconds(60))
                         .switchIfEmpty(Flux.error(() -> new IllegalStateException("Empty model response")))
                         .onErrorMap(ChatException::modelFailure),
-                activeSessions::remove);
+                this::endTurn);
     }
 
-    private String beginTurn(String sessionId) {
-        if (!activeSessions.add(sessionId)) {
+    private ChatSession beginTurn(ChatSession session) {
+        if (!activeSessions.add(session.sessionId())) {
             throw ChatException.busy();
         }
-        return sessionId;
+        return session;
+    }
+
+    private void endTurn(ChatSession session) {
+        activeSessions.remove(session.sessionId());
     }
 }

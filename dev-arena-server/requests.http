@@ -1,12 +1,14 @@
 @baseUrl = http://127.0.0.1:8080
 @sessionId = study-room-01
+@teaSessionId = tea-shop-01
 
-### 1. 询问业务背景
+### 1. 选择自习室场景，询问业务背景
 POST {{baseUrl}}/api/v1/chat
 Content-Type: application/json
 
 {
   "sessionId": "{{sessionId}}",
+  "scenarioId": "study-room",
   "message": "你好，你想做一个什么样的系统？"
 }
 
@@ -20,7 +22,7 @@ Accept: text/event-stream
   "message": "能举一个最近遇到的具体例子吗？"
 }
 
-### 3. 省略 sessionId，创建独立会话
+### 3. 省略两个 ID，为默认场景生成独立会话
 POST {{baseUrl}}/api/v1/chat
 Content-Type: application/json
 
@@ -65,4 +67,48 @@ Accept: text/event-stream
 {
   "sessionId": "{{sessionId}}",
   "message": "你希望顾客提前多久取消？如果到了时间还没来，座位要给他留多久？"
+}
+
+### 10. 查看茶饮店的公开简介
+GET {{baseUrl}}/api/v1/scenarios/tea-shop
+Accept: application/json
+
+### 11. 用另一个会话询问茶饮店的需求
+POST {{baseUrl}}/api/v1/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{teaSessionId}}",
+  "scenarioId": "tea-shop",
+  "message": "您好，请介绍一下店里最近遇到的问题。"
+}
+
+### 12. 沿用第 11 步的会话，不传 scenarioId，所有 delta 和 done 仍应标记 tea-shop
+POST {{baseUrl}}/api/v1/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "sessionId": "{{teaSessionId}}",
+  "message": "两笔订单的饮品名字一样时，店员怎么分清该给谁？"
+}
+
+### 13. 尝试给茶饮店会话重新指定自习室，预期 HTTP 409 SESSION_SCENARIO_MISMATCH
+POST {{baseUrl}}/api/v1/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{teaSessionId}}",
+  "scenarioId": "study-room",
+  "message": "换一个项目。"
+}
+
+### 14. 流式请求指定未知场景，建立流之前返回 HTTP 404 SCENARIO_NOT_FOUND
+POST {{baseUrl}}/api/v1/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "scenarioId": "unknown-scenario",
+  "message": "你好。"
 }

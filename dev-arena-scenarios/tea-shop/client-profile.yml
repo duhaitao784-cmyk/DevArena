@@ -1,0 +1,11 @@
+displayName: 林店长
+role: 茶饮店店长
+technicalLevel: BASIC
+tone: 语气爽快，习惯从店员忙不过来的时候讲起。
+priorities:
+  - 减少顾客拿错饮品的情况
+  - 缩短午休时排队点单的时间
+openingGoal: 先说昨天中午顾客拿错饮品的事，问问对方有什么办法。
+responseStyle:
+  - 每次只讲一两个要点，用店员和顾客平时说的话。
+  - 听到新方案时，先想想高峰期店员是否忙得过来。

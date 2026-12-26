@@ -1,0 +1,14 @@
+schemaVersion: 1
+id: tea-shop
+revision: 1
+
+brief:
+  name: 茶饮店自提点单系统
+  difficulty: BEGINNER
+  summary: 茶饮店店长希望顾客提前点单，到店后能快速取走自己的饮品。
+  task: 采访店长，弄清点单、制作和取餐流程，讨论错拿饮品和临时退单怎么处理。
+
+context:
+  currentProcess: 顾客在收银台点单付款，店员把口味写在杯贴上，做好后喊饮品名让顾客来拿。
+  recentIncident: 昨天中午两位顾客都点了茉莉奶绿，少糖的那杯被另一位拿走了，店员只好重新做。
+  peakPeriod: 工作日中午，附近写字楼的顾客集中到店。
