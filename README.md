@@ -2,7 +2,7 @@
 
 DevArena 是一个软件工程实战平台。第一个练习是和自习室店主沟通预约系统的需求。你扮演开发者，可以先问店主每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 已支持多轮对话和场景查询（V0.2.2），使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。无需数据库或前端。
+当前 [Java 后端](dev-arena-server/) 已支持多轮对话、场景查询和根据场景生成甲方提示词（V0.2.3），使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。无需数据库或前端。
 
 ## 启动本地演示
 
@@ -59,11 +59,23 @@ Set-Location .\dev-arena-server
 
 指定的目录优先，应用不会把多个来源的场景混在一起。目录为空、缺少文件或配置不合法时，启动会失败并给出诊断信息。未指定目录且找不到默认外部目录时，使用构建时打包进 JAR 的场景示例。需要保密的场景请放在仓库外单独管理。
 
-场景接口不会返回经营背景、甲方档案或业务规则。V0.2.2 的对话仍使用 [原有甲方提示词](dev-arena-server/src/main/resources/prompts/client-agent.st)，尚未把选定的场景绑定到对话。
+场景接口只返回公开简介。经营背景、甲方档案和业务规则供服务端生成提示词使用。
+
+### 甲方如何使用场景
+
+启动时，[ClientPromptBuilder](dev-arena-server/src/main/java/com/devarena/agent/client/ClientPromptBuilder.java) 把默认场景的经营背景、甲方档案和业务规则填入[甲方模板](dev-arena-server/src/main/resources/prompts/client-agent.st)。[AiConfig](dev-arena-server/src/main/java/com/devarena/config/AiConfig.java) 将结果设为 Spring AI 的系统消息。同步和流式对话共用这份消息，学员输入单独发送。
+
+- `OPENING` 表示甲方可以在开场主动提及。例如，王经理可以讲上周两位顾客订到同一座位的经历。
+- `ON_TOPIC` 提示甲方在学员问到相关话题时再回答。规则中的示例帮助模型理解不同问法。比如问“晚上最晚能坐到几点”，甲方可根据配置回答 23 点关门。
+- 规则里的参数会先填入原句。甲方会收到区分经营事实、硬性约束、可协商偏好和未决问题的指引。例如，提前 30 分钟取消是可商量的偏好，迟到多久释放座位还没有定论。
+
+V0.2.3 的所有会话共用默认场景。`sessionId` 只区分对话历史。只有一个自习室场景时无需配置。存在多个场景时，建议在 `dev-arena-server/.env` 中设置 `DEVARENA_DEFAULT_SCENARIO_ID=study-room` 来固定选择。留空时按场景 ID 排序取第一项。显式指定不存在的 ID 会导致启动失败。修改配置后重启，在日志中核对默认场景 ID 和版本。
+
+默认的 `demo` 模式仍返回固定文案。要离线验证提示词，在后端目录执行 `./mvnw "-Dtest=ClientPromptBuilderTest,DeepSeekChatTest" test`（Windows 使用 `.\mvnw.cmd`）。要观察真实对话，可启用下方的模型配置，再依次运行 [requests.http](dev-arena-server/requests.http) 的第 1、8、9 个请求。
 
 ## 接入真实模型
 
-一次只启用一个模型 Profile。真实模型会收到[甲方提示词](dev-arena-server/src/main/resources/prompts/client-agent.st)、相关历史和本次输入，调用可能产生费用。
+一次只启用一个模型 Profile。真实模型会收到默认场景的经营背景、甲方档案、全部业务规则、相关历史和本次输入，调用可能产生费用。话题披露时机由提示词引导，模型可能提前说出细节。请勿在场景文件中填写密钥或不允许发给模型的数据。
 
 ### 本机模型与密钥
 

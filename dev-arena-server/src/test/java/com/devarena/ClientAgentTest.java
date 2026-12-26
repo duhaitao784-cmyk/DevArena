@@ -48,12 +48,15 @@ class ClientAgentTest extends ChatProviderTest {
         JsonNode messages = provider.lastRequest().get("messages");
         assertThat(messages.size()).isEqualTo(2);
         assertThat(messages.get(0).get("role").asString()).isEqualTo("system");
-        assertThat(messages.get(0).get("content").asString()).contains("自习室", "120");
+        String system = messages.get(0).get("content").asString();
+        assertThat(system).contains("王经理", "自习室经营者", "120", "减少顾客到店后的争执")
+                .doesNotContain(question, "{seatCount}");
         assertThat(messages.get(1).get("content").asString()).isEqualTo(question);
 
         assertThat(agent.reply("one", "如何预约？")).isEqualTo("现在靠手写登记。");
         messages = provider.lastRequest().get("messages");
         assertThat(messages.size()).isEqualTo(4);
+        assertThat(messages.get(0).get("content").asString()).isEqualTo(system);
         assertThat(messages.get(1).get("content").asString()).isEqualTo(question);
         assertThat(messages.get(2).get("role").asString()).isEqualTo("assistant");
         assertThat(messages.get(2).get("content").asString()).isEqualTo("共有120 个座位。");

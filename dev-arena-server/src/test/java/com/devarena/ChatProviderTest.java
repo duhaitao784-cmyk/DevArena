@@ -9,6 +9,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 各模型适配器都必须保证上游错误正文不会进入客户端响应或应用日志。 */
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
+@TestPropertySource(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
 abstract class ChatProviderTest {
 
     @Autowired
@@ -43,6 +45,6 @@ abstract class ChatProviderTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertThat(events).containsOnlyOnce("event:error").contains("MODEL_ERROR")
                 .doesNotContain("event:done", "private-detail", MockChatProvider.API_KEY);
-        assertThat(logs.getAll()).doesNotContain("private-detail", MockChatProvider.API_KEY);
+        assertThat(logs.getAll()).doesNotContain("private-detail", MockChatProvider.API_KEY, "王经理", "【经营背景】");
     }
 }

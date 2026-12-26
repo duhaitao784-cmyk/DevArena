@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.devarena.scenario.model.BusinessRule;
@@ -32,7 +31,6 @@ import static com.devarena.scenario.loader.ScenarioYamlReader.invalid;
 public class ScenarioLoader {
 
     private static final String ROOT = "dev-arena-scenarios";
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z][a-zA-Z0-9_]*)}");
 
     private final ScenarioYamlReader reader;
 
@@ -123,7 +121,7 @@ public class ScenarioLoader {
                 throw invalid(file, rule.id() + " 的 ON_TOPIC 规则必须提供 examples");
             }
             validateFlatMap(file, rule.id() + ".params", rule.params());
-            var matcher = PLACEHOLDER.matcher(rule.statement());
+            var matcher = BusinessRule.PLACEHOLDER.matcher(rule.statement());
             var names = matcher.results().map(match -> match.group(1)).collect(Collectors.toSet());
             String remaining = matcher.replaceAll("");
             if (remaining.contains("{") || remaining.contains("}") || !names.equals(rule.params().keySet())) {

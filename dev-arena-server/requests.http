@@ -47,3 +47,22 @@ Accept: application/json
 ### 7. 查询不存在的场景，预期 HTTP 404 SCENARIO_NOT_FOUND
 GET {{baseUrl}}/api/v1/scenarios/unknown-scenario
 Accept: application/json
+
+### 8. 在自习室场景追问营业时间（真实模型，根据配置应在 23 点关门）
+POST {{baseUrl}}/api/v1/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{sessionId}}",
+  "message": "如果顾客想晚上过来，最晚能坐到几点？"
+}
+
+### 9. 流式追问可协商偏好和未决问题（真实模型）
+POST {{baseUrl}}/api/v1/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "sessionId": "{{sessionId}}",
+  "message": "你希望顾客提前多久取消？如果到了时间还没来，座位要给他留多久？"
+}

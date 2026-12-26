@@ -3,6 +3,7 @@ package com.devarena;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
+import com.devarena.scenario.service.ScenarioService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
@@ -31,6 +32,9 @@ class DeepSeekChatTest extends ChatProviderTest {
     @Autowired
     ChatModel model;
 
+    @Autowired
+    ScenarioService scenarios;
+
     @DynamicPropertySource
     static void localProvider(DynamicPropertyRegistry properties) throws IOException {
         provider = new MockChatProvider("");
@@ -57,7 +61,14 @@ class DeepSeekChatTest extends ChatProviderTest {
         JsonNode first = provider.lastRequest();
         assertThat(first.at("/model").asString()).isEqualTo("local-test-model");
         assertThat(first.at("/thinking/type").asString()).isEqualTo("disabled");
-        assertThat(first.at("/messages/0/content").asString()).contains("自习室");
+        assertThat(first.at("/messages/0/role").asString()).isEqualTo("system");
+        String system = first.at("/messages/0/content").asString();
+        var studyRoom = scenarios.findById("study-room").orElseThrow();
+        assertThat(system).contains(studyRoom.client().displayName(), studyRoom.scenario().brief().name())
+                .doesNotContain(studyRoom.scenario().brief().task(), "BEGINNER", "seat-conflict", "ON_TOPIC");
+        for (var rule : studyRoom.rules()) {
+            assertThat(system).as(rule.id()).containsOnlyOnce(rule.renderedStatement());
+        }
 
         var stream = mvc.perform(post("/api/v1/chat/stream")
                         .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
@@ -73,6 +84,7 @@ class DeepSeekChatTest extends ChatProviderTest {
 
         JsonNode second = provider.lastRequest();
         assertThat(second.get("stream").asBoolean()).isTrue();
+        assertThat(second.at("/messages/0/content").asString()).isEqualTo(system);
         assertThat(second.at("/thinking/type").asString()).isEqualTo("disabled");
         assertThat(second.at("/messages/1/content").asString()).isEqualTo("你们怎么登记预约？");
         assertThat(second.at("/messages/2/content").asString()).isEqualTo("现在靠手写登记。");

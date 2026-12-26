@@ -101,6 +101,17 @@ class ScenarioLoaderTest {
     }
 
     @Test
+    void selectsDefaultByIdOrCatalogOrderAndRejectsAnUnknownId() throws IOException {
+        writeScenario("airport");
+        var service = new ScenarioService(LOADER, root.toString());
+        assertThat(service.selectDefault(" ").scenario().id()).isEqualTo("airport");
+        assertThat(service.selectDefault(" hotel ").scenario().id()).isEqualTo("hotel");
+        assertThatThrownBy(() -> service.selectDefault("missing"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("missing").hasMessageContaining("devarena.scenarios.default-id");
+    }
+
+    @Test
     void invalidOrEmptyConfiguredDirectoryDoesNotFallBackToExamples() throws IOException {
         Path missing = root.resolve("missing");
         assertThatThrownBy(() -> LOADER.loadAll(missing.toString()))
