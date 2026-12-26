@@ -1,0 +1,27 @@
+name: devarena
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEVARENA_DB_PORT:-13306}:3306"
+    environment:
+      MYSQL_DATABASE: devarena
+      MYSQL_USER: devarena_app
+      MYSQL_PASSWORD: ${DEVARENA_DB_PASSWORD:?Set DEVARENA_DB_PASSWORD in dev-arena-server/.env}
+      MYSQL_ROOT_PASSWORD: ${DEVARENA_DB_ROOT_PASSWORD:?Set DEVARENA_DB_ROOT_PASSWORD in dev-arena-server/.env}
+      MYSQL_ROOT_HOST: localhost
+      TZ: UTC
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--default-time-zone=+00:00"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" -D \"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 20s
+
+volumes:
+  mysql-data:

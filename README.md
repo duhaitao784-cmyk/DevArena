@@ -2,7 +2,9 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 支持为会话选择甲方场景，并根据采访问题逐步提供业务细节（V0.2.5）。项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。无需数据库或前端。
+当前 [Java 后端](dev-arena-server/) 支持为会话选择甲方场景，并根据采访问题逐步提供业务细节。V0.3.1 新增可选的 MySQL 数据库、Flyway 迁移和 MyBatis-Plus 数据访问层。聊天仍使用内存，重启会清空历史。
+
+项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。
 
 ## 启动本地演示
 
@@ -31,6 +33,18 @@ Set-Location .\dev-arena-server
 | 2、12 | 分别在两个会话中追问，省略场景 ID | 每条流式消息都标明各自的场景 |
 | 13 | 尝试把林店长的会话改成王经理的场景 | 返回 HTTP 409，原会话仍属于茶饮店 |
 | 14 | 选择不存在的场景 | 返回 HTTP 404，模型没有收到请求 |
+
+## 启用 MySQL（可选）
+
+1. 启动 Docker。在 `dev-arena-server/.env` 中配置两个不同的随机密码 `DEVARENA_DB_PASSWORD` 和 `DEVARENA_DB_ROOT_PASSWORD`。如果文件还不存在，先复制同目录的 [.env.example](dev-arena-server/.env.example)，已有文件请保留原来的模型密钥。
+2. 在原有模型 Profile 后追加 `,mysql`，例如 `spring.profiles.active=demo,mysql` 或 `spring.profiles.active=deepseek,mysql`。
+3. 从仓库根目录运行以下命令，等 MySQL 健康检查通过，再在 IDEA 中重新加载 Maven 项目并运行 `DevArenaApplication`。
+
+```powershell
+docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --wait mysql
+```
+
+后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建五张业务表和一张迁移记录表。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
 
 ## 查询项目场景
 
@@ -117,7 +131,7 @@ if (-not (Test-Path -LiteralPath .\dev-arena-server\.env)) {
 }
 ```
 
-模板默认使用 `demo`。例如，要使用 DeepSeek，在 `dev-arena-server/.env` 中将 `spring.profiles.active` 改为 `deepseek`，并在 `DEEPSEEK_API_KEY=` 后粘贴密钥，不加引号。`OPENAI_API_KEY` 可以留空。
+模板默认使用 `demo`。例如，要使用 DeepSeek，在 `dev-arena-server/.env` 中将 `spring.profiles.active` 改为 `deepseek`，并在 `DEEPSEEK_API_KEY=` 后粘贴密钥，不加引号。`OPENAI_API_KEY` 可以留空。若同时启用数据库，切换模型时保留 `,mysql` 后缀。
 
 ```properties
 spring.profiles.active=deepseek
@@ -204,6 +218,8 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 请求进入 [ChatController](dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 后，[ChatSessionService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatSessionService.java) 从 Spring AI 会话元数据读取或首次写入场景 ID。[ChatService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 控制同一会话的并发请求，[ClientAgent](dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 选择对应的提示词并调用模型。[AiConfig](dev-arena-server/src/main/java/com/devarena/config/AiConfig.java) 配置 Spring AI 会话和历史消息窗口。
 
-在后端目录执行 `.\mvnw.cmd clean verify` 运行测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
+在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
+
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、Mapper 读写、数据约束和事务回滚。
 
 当前版本只供本地单用户练习。两个接口共享内存会话，按最近 20 条历史消息加载上下文，并保留完整轮次。场景绑定和完整聊天历史随进程重启一起清空。暂未引入登录、需求持久化、多 Agent 编排或故障演练。

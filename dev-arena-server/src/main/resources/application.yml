@@ -38,3 +38,14 @@ spring:
 logging:
   level:
     org.springframework.ai.chat.model.MessageAggregator: "OFF"
+
+---
+# 保留无需数据库的本地演示和对话测试，只有 mysql Profile 启用数据源和迁移。
+spring:
+  config:
+    activate:
+      on-profile: "!mysql"
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration

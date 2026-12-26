@@ -1,0 +1,99 @@
+# DevArena 本地数据库
+
+V0.3.1 建立了 MySQL 表结构和 Java 数据访问层。启用 `mysql` 后，后端启动时会检查并升级表结构。现有聊天接口仍使用 Spring AI 的内存会话，重启后无法恢复历史。刚建好的五张业务表应当为空。
+
+## 首次启动
+
+1. 启动 Docker，在仓库根目录执行以下 PowerShell 命令。已有 `.env` 时保留原文件。
+
+```powershell
+if (-not (Test-Path -LiteralPath .\dev-arena-server\.env)) {
+    Copy-Item -LiteralPath .\dev-arena-server\.env.example -Destination .\dev-arena-server\.env
+}
+```
+
+2. 编辑 `dev-arena-server/.env`。为 `DEVARENA_DB_PASSWORD` 和 `DEVARENA_DB_ROOT_PASSWORD` 分别填写不同的随机密码，建议使用密码管理器生成至少 32 位的随机字母和数字，避免两种配置文件解析器对特殊字符的处理差异。只在本机文件中填写密码。
+3. 在同一个文件里设置 `spring.profiles.active=demo,mysql`。使用真实模型时改为 `deepseek,mysql` 或 `openai,mysql`，并配置对应的 API Key。保留一个模型 Profile 即可。
+4. 在仓库根目录启动 [Compose 中的 MySQL 服务](../deploy/compose.yaml)。默认复用本机的 `mysql:8.4` 镜像，缺失时 Docker 会拉取它。
+
+```powershell
+docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --wait mysql
+docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml ps
+```
+
+5. 确认状态为 `healthy`。在 IDEA 里重新加载 [Maven 项目](../dev-arena-server/pom.xml)，选择 JDK 21，运行 [DevArenaApplication](../dev-arena-server/src/main/java/com/devarena/DevArenaApplication.java)。工作目录可选仓库根目录或 `dev-arena-server`。如果希望由 `.env` 选择 Profile，将 IDEA 的 **Active profiles** 留空，并检查是否有启动参数或环境变量覆盖它。
+
+## 连接与验收
+
+在 IDEA 的 Database 工具窗口中添加 MySQL 数据源，或在其他数据库客户端中填写以下参数。
+
+| 参数 | 默认值 |
+| --- | --- |
+| Host | `127.0.0.1`，只监听本机回环地址 |
+| Port | `13306`，映射到容器的 `3306` |
+| Database | `devarena` |
+| User | `devarena_app` |
+| Password | 本机 `.env` 中的 `DEVARENA_DB_PASSWORD` |
+| JDBC 加密连接 | `sslMode=REQUIRED` |
+
+后端使用[数据源配置](../dev-arena-server/src/main/resources/application-mysql.yml)中的应用账号。容器首次初始化时使用 root 密码，后端连接无需 root。若端口已被占用，修改 `DEVARENA_DB_PORT`，重新执行上面的 `up` 命令，再重启后端。
+
+首次启动后，在 SQL 控制台执行以下查询。
+
+```sql
+SHOW TABLES;
+SELECT version, script, success FROM flyway_schema_history ORDER BY installed_rank;
+```
+
+也可以直接在仓库根目录用 PowerShell 7 调用容器内的客户端。
+
+```powershell
+docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 --ssl-mode=REQUIRED -u "$MYSQL_USER" -D "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT version, script, success FROM flyway_schema_history;"'
+```
+
+在 V0.3.1 中会看到五张业务表和 `flyway_schema_history`。版本 `1` 对应 `V1__create_training_tables.sql`，`success` 应为 `1`。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
+
+## 如何从一段采访追溯到一条需求
+
+例如，学员在自习室预约项目中问王经理怎样处理重复预约。一条回复可以作为多条需求的来源，每条需求单独维护版本。以下是[初始迁移](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)定义的关系。
+
+| 表 | Java 实体 | 记录的内容与约束 |
+| --- | --- | --- |
+| `project` | `Project` | 一次练习。保存项目名、场景 ID、场景版本和状态。场景内容仍由 YAML 管理。 |
+| `conversation` | `Conversation` | 一个项目可以有多段会话。外部 `session_id` 区分大小写且全局唯一，内部关联使用数字主键。 |
+| `message` | `ChatMessage` | 学员或甲方的一条完整消息。读取时按会话内的 `sequence_no` 排序，同一会话内序号不能重复。 |
+| `requirement` | `Requirement` | 需求的当前内容、状态和版本。`source_message_id` 可以追溯到同一项目的消息，手工录入时可为空。 |
+| `requirement_change` | `RequirementChange` | 每次变更后的 JSON 对象快照、变更类型和可选原因。同一需求的同一版本只能有一条记录。 |
+
+复合外键把项目 ID 一并纳入会话和消息的关联，防止跨项目引用。已有子记录时，数据库会拒绝直接删除父记录。业务文本使用 `utf8mb4`，时间按 UTC 保存。
+
+三个版本号各有用途。`project.scenario_revision` 记录练习采用的场景版本，`requirement.version` 标识当前需求版本，Flyway 版本只跟踪数据库结构。后续实现需求服务时，应在同一事务中更新需求并追加对应快照，数据库不会自动生成变更记录。
+
+## 代码与测试
+
+每张表对应一个实体和一个继承 `BaseMapper` 的接口，例如 [Project](../dev-arena-server/src/main/java/com/devarena/project/entity/Project.java) 和 [ProjectMapper](../dev-arena-server/src/main/java/com/devarena/project/mapper/ProjectMapper.java)。MySQL 生成自增主键和时间戳。插入后可从实体获取主键，需读取数据库默认值时可按主键重新查询。
+
+项目使用 MyBatis-Plus 的 Spring Boot 4 Starter，以及 Spring Boot 的 Flyway Starter 和 `flyway-mysql` 模块。[MyBatis-Plus 安装说明](https://baomidou.com/getting-started/install/) · [Spring Boot 数据库初始化说明](https://docs.spring.io/spring-boot/how-to/data-initialization.html)
+
+已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V2__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
+
+在 `dev-arena-server` 目录运行以下命令。使用本机 Maven 时可将 `.\mvnw.cmd` 换成 `mvn`。
+
+| 命令 | 覆盖范围 |
+| --- | --- |
+| `.\mvnw.cmd clean verify` | 常规测试和打包，无需启动 Docker。 |
+| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)，要求 Docker 可用。 |
+
+`mysql-it` 是 Maven 的集成测试开关，`mysql` 是应用运行时的 Spring Profile。集成测试用 Testcontainers 启动独立的 MySQL 容器，使用随机端口和临时密码，结束后清理。无需提前启动开发库或配置模型密钥。
+
+## 停止与恢复
+
+停止后端后，可以从仓库根目录暂停数据库。
+
+```powershell
+docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml stop mysql
+```
+
+再次执行首次启动的 `up -d --wait mysql` 命令即可恢复。数据保存在 Docker 命名卷 `devarena_mysql-data` 中。请保留该卷和对应密码。已有数据卷时，仅修改 `.env` 无法重设库内账号密码，轮换密码时需同步更新 MySQL 账号、`.env` 和容器配置。
+
+如需脱离 Docker 运行，移除 `spring.profiles.active` 中的 `,mysql` 并重启后端。例如 `demo` 可完全离线演示，`deepseek` 使用真实模型且无需数据库。

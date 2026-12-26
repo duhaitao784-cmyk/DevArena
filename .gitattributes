@@ -3,5 +3,7 @@
 *.yml text eol=lf
 *.st text eol=lf
 *.xml text eol=lf
+*.sql text eol=lf
+*.yaml text eol=lf
 mvnw text eol=lf
 *.cmd text eol=crlf
