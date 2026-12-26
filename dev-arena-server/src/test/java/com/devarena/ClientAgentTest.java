@@ -47,7 +47,7 @@ class ClientAgentTest extends ChatProviderTest {
     void sendsRoleAndHistoryAcrossStreamingAndBlockingCalls() {
         String question = "有多少座位？请保留 {seatCount} 这个占位符";
         var session = ChatTurn.empty(sessions.resolve("one", null));
-        StepVerifier.create(agent.stream(session, question))
+        StepVerifier.create(agent.stream(new ClientAgent.Context(session, question)))
                 .expectNext("共有", "120 个座位。")
                 .verifyComplete();
         assertThat(provider.lastRequest().get("model").asString()).isEqualTo("local-test-model");
@@ -59,7 +59,7 @@ class ClientAgentTest extends ChatProviderTest {
                 .doesNotContain(question, "{seatCount}");
         assertThat(messages.get(1).get("content").asString()).isEqualTo(question);
 
-        assertThat(agent.reply(session, "如何预约？")).isEqualTo("现在靠手写登记。");
+        assertThat(agent.execute(new ClientAgent.Context(session, "如何预约？"))).isEqualTo("现在靠手写登记。");
         messages = provider.lastRequest().get("messages");
         assertThat(messages.size()).isEqualTo(4);
         assertThat(messages.get(0).get("content").asString()).isEqualTo(system);
@@ -68,7 +68,7 @@ class ClientAgentTest extends ChatProviderTest {
         assertThat(messages.get(2).get("content").asString()).isEqualTo("共有120 个座位。");
         assertThat(messages.get(3).get("content").asString()).isEqualTo("如何预约？");
 
-        agent.reply(ChatTurn.empty(sessions.resolve("two", "tea-shop")), "新会话");
+        agent.execute(new ClientAgent.Context(ChatTurn.empty(sessions.resolve("two", "tea-shop")), "新会话"));
         assertThat(provider.lastRequest().get("messages").size()).isEqualTo(2);
         assertThat(provider.lastRequest().at("/messages/0/content").asString())
                 .contains("林店长", "茶饮店自提点单系统").doesNotContain("王经理", "自习室", "5000 元");
@@ -78,7 +78,7 @@ class ClientAgentTest extends ChatProviderTest {
     void limitsHistoryToTenCompleteExchanges() {
         var session = ChatTurn.empty(sessions.resolve("long-session", "study-room"));
         for (int i = 1; i <= 12; i++) {
-            agent.reply(session, "第 " + i + " 轮");
+            agent.execute(new ClientAgent.Context(session, "第 " + i + " 轮"));
         }
         JsonNode messages = provider.lastRequest().get("messages");
         // 系统提示词、前十轮问答、本轮问题。

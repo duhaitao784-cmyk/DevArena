@@ -9,6 +9,7 @@ import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.model.ChatTurn;
+import com.devarena.orchestration.AgentRegistry;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
@@ -24,22 +25,30 @@ public class ChatService {
     private final ChatStore store;
     private final Set<String> activeSessions = ConcurrentHashMap.newKeySet();
 
-    public ChatService(ClientAgent clientAgent, ChatStore store) {
-        this.clientAgent = clientAgent;
+    public ChatService(AgentRegistry agents, ChatStore store) {
+        this.clientAgent = agents.require(ClientAgent.ROLE);
         this.store = store;
     }
 
     public String chat(ChatSession session, String message) {
+        return interview(session, message).content();
+    }
+
+    /** 仅成功提交的 MySQL 问答有消息序号。引导回复没有入库，不能交给分析员。 */
+    public record InterviewReply(String content, Long answerSequence) {
+    }
+
+    public InterviewReply interview(ChatSession session, String message) {
         beginTurn(session);
         try {
             var redirect = clientAgent.redirect(session, message);
             if (redirect.isPresent()) {
-                return redirect.get();
+                return new InterviewReply(redirect.get(), null);
             }
             var turn = store.load(session);
             String reply = modelReply(turn, message);
-            store.save(turn, message, reply);
-            return reply;
+            Long answerSequence = store.save(turn, message, reply);
+            return new InterviewReply(reply, answerSequence);
         } finally {
             endTurn(session);
         }
@@ -47,7 +56,7 @@ public class ChatService {
 
     private String modelReply(ChatTurn turn, String message) {
         try {
-            String reply = clientAgent.reply(turn, message);
+            String reply = clientAgent.execute(new ClientAgent.Context(turn, message));
             if (!StringUtils.hasText(reply)) {
                 throw new IllegalStateException("Empty model response");
             }
@@ -87,7 +96,7 @@ public class ChatService {
             }
             store.save(turn, message, answer.toString());
         }).subscribeOn(Schedulers.boundedElastic());
-        return Flux.defer(() -> clientAgent.stream(turn, message))
+        return Flux.defer(() -> clientAgent.stream(new ClientAgent.Context(turn, message)))
                 .timeout(Duration.ofSeconds(60))
                 .onErrorMap(ChatException::modelFailure)
                 .doOnNext(answer::append)

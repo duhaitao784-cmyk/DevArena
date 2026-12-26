@@ -67,19 +67,21 @@ public class MySqlChatStore implements ChatStore {
 
     @Override
     @Transactional
-    public void save(ChatTurn turn, String question, String answer) {
+    public Long save(ChatTurn turn, String question, String answer) {
         var session = turn.session();
+        long answerSequence = turn.lastSequence() + 2;
         // 调用模型期间项目可能被归档。只在提交时锁定项目并重新校验。
         projects.lockWritable(session.projectId());
         try {
             insert(session, turn.lastSequence() + 1, ChatMessage.Role.USER, question);
-            insert(session, turn.lastSequence() + 2, ChatMessage.Role.ASSISTANT, answer);
+            insert(session, answerSequence, ChatMessage.Role.ASSISTANT, answer);
         } catch (DuplicateKeyException ex) {
             // 另一进程已基于同一段历史提交一轮。禁止把过期回答接到新历史后面。
             throw ChatException.busy();
         }
         conversations.touch(session.conversationId());
         projects.touch(session.projectId());
+        return answerSequence;
     }
 
     private void insert(ChatSession session, long sequence, ChatMessage.Role role, String content) {

@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.devarena.common.exception.ApiException;
 import com.devarena.requirement.entity.Requirement.Kind;
+import com.devarena.requirement.model.InterviewBatch;
 import com.devarena.requirement.model.InterviewTurn;
 import com.devarena.requirement.model.RequirementCandidate;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,22 @@ class RequirementExtractorTest {
             {"requirements":[{"sourceMessageId":42,"sourceQuote":"%s","kind":"CONSTRAINT",
              "title":"可预约日期","description":"最早可提前 7 天预约。"}]}
             """.formatted(QUOTE);
+
+    @Test
+    void analystSkipsEmptyBatchesAndOnlyReturnsVerifiedCandidates() {
+        var batch = new InterviewBatch(0, TURNS);
+        var analyst = new RequirementAnalystAgent(turns -> {
+            assertThat(turns).isEqualTo(TURNS);
+            return AiRequirementExtractor.parse(VALID);
+        });
+        assertThat(analyst.execute(new InterviewBatch(0, List.of()))).isEmpty();
+        var drafts = analyst.execute(batch);
+        assertThat(drafts).hasSize(1);
+        assertThatThrownBy(drafts::clear).isInstanceOf(UnsupportedOperationException.class);
+        var ungrounded = new RequirementAnalystAgent(turns -> AiRequirementExtractor.parse(VALID.replace("42", "41")));
+        assertThatThrownBy(() -> ungrounded.execute(batch)).isInstanceOfSatisfying(ApiException.class,
+                ex -> assertThat(ex.error().code()).isEqualTo("INVALID_EXTRACTION"));
+    }
 
     @Test
     void checksJsonAndGroundsOnlyInTheAnswer() {

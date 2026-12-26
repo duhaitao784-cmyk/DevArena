@@ -4,6 +4,10 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import com.devarena.common.exception.ApiException;
 import com.devarena.conversation.model.ChatSession;
@@ -47,6 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RequirementExtractionIT extends MySqlIntegrationTestSupport {
 
     private static final String ANSWER = "预约最多可以提前 7 天。";
+    private static final String WORKFLOW = "/api/v1/workflows/interview";
     private static MockChatProvider provider;
 
     @Autowired
@@ -89,6 +94,110 @@ class RequirementExtractionIT extends MySqlIntegrationTestSupport {
     @AfterAll
     static void close() {
         provider.close();
+    }
+
+    @Test
+    void workflowHandsOnlyCommittedInterviewDataToTheAnalyst() throws Exception {
+        var session = session();
+        var calls = new CopyOnWriteArrayList<JsonNode>();
+        provider.respondUsing(request -> {
+            var messages = request.get("messages");
+            calls.add(messages);
+            if (!messages.at("/0/content").asString().contains("需求分析员")) {
+                return ANSWER;
+            }
+            var batch = json.readTree(messages.at("/1/content").asString());
+            long source = batch.at("/0/sourceMessageId").asLong();
+            return json.writeValueAsString(Map.of("requirements", List.of(draft(source, ANSWER))));
+        });
+        String question = "最多提前几天预约？";
+        var result = postJson(WORKFLOW, Map.of("sessionId", session.sessionId(), "message", question), 200);
+        assertThat(result.get("analysisStatus").asString()).isEqualTo("COMPLETED");
+        assertThat(result.at("/chat/content").asString()).isEqualTo(ANSWER);
+        assertThat(result.at("/extraction/created/0/status").asString()).isEqualTo("DRAFT");
+        assertThat(result.at("/extraction/created/0/sourceMessageId").asLong()).isEqualTo(sourceId(session));
+        assertThat(calls).hasSize(2);
+        assertThat(calls.getFirst().at("/0/content").asString()).contains("王经理").doesNotContain("需求分析员");
+        var analyst = calls.getLast();
+        assertThat(analyst.size()).isEqualTo(2);
+        assertThat(analyst.at("/0/content").asString()).contains("需求分析员").doesNotContain("王经理", "5000");
+        var data = json.readTree(analyst.at("/1/content").asString());
+        assertThat(data).isEqualTo(json.readTree(json.writeValueAsString(List.of(Map.of(
+                "question", question, "answer", ANSWER, "sourceMessageId", sourceId(session))))));
+
+        postJson("/api/v1/chat", Map.of("sessionId", session.sessionId(), "message", "还能提前吗？"), 200);
+        assertThat(calls).hasSize(3);
+        assertThat(calls.getLast().size()).isEqualTo(4);
+        assertThat(calls.getLast().at("/1/content").asString()).isEqualTo(question);
+        assertThat(calls.getLast().at("/2/content").asString()).isEqualTo(ANSWER);
+        assertThat(calls.getLast().toString()).doesNotContain("需求分析员", "sourceMessageId");
+    }
+
+    @Test
+    void invalidAnalysisReturnsCommittedChatAndCanBeRetriedWithoutReplay() throws Exception {
+        var session = session();
+        provider.replyWith(ANSWER); // 甲方能正常回答，分析员返回的却不是 JSON。
+        var result = postJson(WORKFLOW, Map.of("sessionId", session.sessionId(), "message", "提前几天？"), 200);
+        assertThat(result.get("analysisStatus").asString()).isEqualTo("FAILED");
+        assertThat(result.at("/chat/content").asString()).isEqualTo(ANSWER);
+        assertThat(result.get("answerSequence").asInt()).isEqualTo(2);
+        assertThat(result.at("/analysisError/code").asString()).isEqualTo("INVALID_EXTRACTION");
+        assertThat(result.has("extraction")).isFalse();
+        assertThat(conversations.get(session.projectId(), session.sessionId()).getExtractedThrough()).isZero();
+        assertThat(read(api(session)).size()).isZero();
+
+        respond(draft(sourceId(session), ANSWER));
+        var retried = extract(session, 200);
+        assertThat(retried.get("createdCount").asInt()).isOne();
+        assertThat(retried.get("extractedThrough").asInt()).isEqualTo(2);
+        assertThat(conversations.messages(session.projectId(), session.sessionId(), 0, 10)).hasSize(2);
+    }
+
+    @Test
+    void clientFailureDoesNotCommitOrCallTheAnalyst() throws Exception {
+        var session = session();
+        var result = postJson(WORKFLOW, Map.of("sessionId", session.sessionId(), "message", "模拟上游故障"), 502);
+        assertThat(result.get("code").asString()).isEqualTo("MODEL_ERROR");
+        assertThat(result.toString()).doesNotContain("private-detail");
+        assertThat(provider.lastRequest().at("/messages/0/content").asString()).doesNotContain("需求分析员");
+        assertThat(conversations.messages(session.projectId(), session.sessionId(), 0, 10)).isEmpty();
+    }
+
+    @Test
+    void slowAnalysisDoesNotHoldTheChatLockOrSwallowTheNextTurn() throws Exception {
+        var session = session();
+        var started = new CompletableFuture<Void>();
+        var finish = new CompletableFuture<Void>();
+        provider.respondUsing(request -> {
+            if (!request.at("/messages/0/content").asString().contains("需求分析员")) {
+                return ANSWER;
+            }
+            started.complete(null);
+            finish.orTimeout(15, TimeUnit.SECONDS).join();
+            return "{\"requirements\":[]}";
+        });
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(() -> postJson(WORKFLOW,
+                    Map.of("sessionId", session.sessionId(), "message", "第一轮"), 200));
+            try {
+                started.get(10, TimeUnit.SECONDS);
+                var second = postJson(WORKFLOW, Map.of("sessionId", session.sessionId(), "message", "第二轮"), 200);
+                assertThat(second.get("answerSequence").asInt()).isEqualTo(4);
+                assertThat(second.get("analysisStatus").asString()).isEqualTo("FAILED");
+                assertThat(second.at("/analysisError/code").asString()).isEqualTo("EXTRACTION_BUSY");
+            } finally {
+                finish.complete(null);
+            }
+            var completed = first.get(10, TimeUnit.SECONDS);
+            assertThat(completed.get("analysisStatus").asString()).isEqualTo("COMPLETED");
+            assertThat(completed.at("/extraction/extractedThrough").asInt()).isEqualTo(2);
+            assertThat(completed.at("/extraction/hasMore").asBoolean()).isTrue();
+        }
+        var resumed = extract(session, 200);
+        assertThat(resumed.get("processedRounds").asInt()).isOne();
+        assertThat(resumed.get("extractedThrough").asInt()).isEqualTo(4);
+        var pending = json.readTree(provider.lastRequest().at("/messages/1/content").asString());
+        assertThat(pending.at("/0/question").asString()).isEqualTo("第二轮");
     }
 
     @Test

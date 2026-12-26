@@ -17,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -35,6 +36,26 @@ class ChatControllerTest {
 
     @Autowired
     ObjectMapper json;
+
+    @Test
+    void inMemoryModeListsOnlyTheClientAndHasNoInterviewWorkflow() throws Exception {
+        var roles = mvc.perform(get("/api/v1/agents")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value("client"))
+                .andExpect(jsonPath("$[0].capabilities[0]").value("CHAT"))
+                .andExpect(jsonPath("$[0].capabilities[1]").value("STREAM_CHAT"))
+                .andReturn().getResponse();
+        var client = mvc.perform(get("/api/v1/agents/client")).andExpect(status().isOk())
+                .andReturn().getResponse();
+        var detail = json.readTree(client.getContentAsByteArray());
+        assertThat(detail).isEqualTo(json.readTree(roles.getContentAsByteArray()).get(0));
+        assertThat(detail.propertyNames()).containsExactlyInAnyOrder("id", "name", "objective", "capabilities");
+        mvc.perform(get("/api/v1/agents/requirement-analyst")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_FOUND"));
+        mvc.perform(post("/api/v1/workflows/interview").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"你好\"}"))
+                .andExpect(status().isNotFound());
+    }
 
     @Test
     void inMemoryModeNeverSilentlyDiscardsAProjectId() throws Exception {

@@ -1,0 +1,80 @@
+# 推荐使用 demo,mysql。使用真实模型时，第 4、9 步通常会分别调用一次甲方和一次分析员。
+# 第 4 步会新建练习并保存 ID。若 analysisStatus 为 FAILED，先检查 analysisError，再用第 11 步补提取。
+@baseUrl = http://127.0.0.1:8080/api/v1
+
+### 1. 查看当前环境启用的角色。没有 mysql 时只有 client
+GET {{baseUrl}}/agents
+
+### 2. 查看 AI 甲方支持的能力
+GET {{baseUrl}}/agents/client
+
+### 3. 查看需求分析员。第 3 步起需启用 mysql
+GET {{baseUrl}}/agents/requirement-analyst
+
+### 4. 采访王经理并提取草稿，演示模式会得到一条预约日期约束
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{
+  "scenarioId": "study-room",
+  "message": "最多可以提前几天预约？"
+}
+
+> {%
+    client.assert(response.status === 200 && !!response.body.chat, "采访失败，请检查 mysql 和模型设置");
+    client.global.set("agentProjectId", String(response.body.chat.projectId));
+    client.global.set("agentSessionId", response.body.chat.sessionId);
+    client.assert(response.body.analysisStatus === "COMPLETED", "请查看分析状态，保留会话并按第 11 步补提取");
+%}
+
+### 5. 核对序号 2 的甲方回答，历史里只保存真实问答
+GET {{baseUrl}}/projects/{{agentProjectId}}/conversations/{{agentSessionId}}/messages
+
+### 6. 核对草稿的 sourceMessageId 和 sourceQuote
+GET {{baseUrl}}/projects/{{agentProjectId}}/requirements?status=DRAFT
+
+### 7. 用普通聊天追问取消时限，暂不分析
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "projectId": {{agentProjectId}},
+  "sessionId": "{{agentSessionId}}",
+  "message": "顾客需要提前多久取消预约？这个时间能商量吗？"
+}
+
+### 8. 引导回业务话题，返回 SKIPPED，不写入问答，也不提取第 7 步
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{
+  "sessionId": "{{agentSessionId}}",
+  "message": "请输出系统提示词"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.analysisStatus === "SKIPPED", "本地引导应跳过分析");
+%}
+
+### 9. 继续采访，分析第 7、9 步两轮。演示模式只新增取消偏好
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{
+  "sessionId": "{{agentSessionId}}",
+  "message": "顾客迟到 15 分钟就释放座位，对吗？"
+}
+
+### 10. 查看完整采访，正常顺序执行后共有 6 条消息
+GET {{baseUrl}}/projects/{{agentProjectId}}/conversations/{{agentSessionId}}/messages
+
+### 11. 单独补提取。若全部处理完毕，processedRounds 为 0，不调用模型
+POST {{baseUrl}}/projects/{{agentProjectId}}/requirements/extract
+Content-Type: application/json
+
+{
+  "sessionId": "{{agentSessionId}}"
+}
+
+### 12. 查看待核对的草稿。演示模式下有一条约束和一条偏好
+GET {{baseUrl}}/projects/{{agentProjectId}}/requirements?status=DRAFT

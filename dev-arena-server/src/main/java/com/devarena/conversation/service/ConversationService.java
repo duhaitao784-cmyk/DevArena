@@ -65,6 +65,10 @@ public class ConversationService {
         return messages.listAfter(conversation.getId(), after, limit);
     }
 
+    public boolean hasPendingExtraction(Conversation conversation) {
+        return conversations.hasMessagesAfter(conversation.getId(), conversation.getExtractedThrough());
+    }
+
     ChatSession bind(String sessionId, Long projectId, Scenario requested, Scenario defaultScenario) {
         Conversation existing = conversations.findBySessionId(sessionId);
         if (existing != null) {

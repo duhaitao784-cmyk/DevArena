@@ -2,7 +2,7 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 支持创建训练项目、管理多段会话和从采访中提取需求草稿。V0.3.5 可以在保留已确认需求的同时提出变更，记录影响和审批结果，对比历史版本，并导出当前生效的需求清单。
+当前 [Java 后端](dev-arena-server/) 支持管理训练项目和会话、审核需求、追溯变更并导出已确认的需求清单。V0.4.1 新增[双角色采访](docs/agents.md)。你可以一次提问，同时拿到 AI 甲方的回答和需求分析员整理的草稿。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -59,6 +59,17 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --w
 | 10 至 13 | 改名、归档、尝试发言、查看记录并恢复 | 归档时禁止新对话，原记录仍可查看 |
 
 同一个项目可以多次运行第 2 步，生成相互独立的会话。若要续聊旧会话，请使用原来的 ID。项目与会话接口、分页参数及示例见[训练项目与会话指南](docs/projects.md)。
+
+## 一次请求完成采访和需求分析
+
+用 `demo,mysql` 启动后，在 IDEA 中执行 [agents.http](dev-arena-server/agents.http) 的前 4 个请求。先查看两个角色，再问王经理“最多可以提前几天预约？”。第 4 个请求会新建练习，返回甲方原话和一条待核对的预约日期约束。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/v1/agents` 和 `GET /api/v1/agents/{id}` | 查看当前启用的角色及能力。未启用 `mysql` 时只有 AI 甲方 |
+| `POST /api/v1/workflows/interview` | 使用与普通聊天相同的请求体。启用 `mysql` 后，先保存问答，再从本会话最早未处理的问答中提取一批草稿 |
+
+使用真实模型时，一次联合采访通常会调用模型两次。若只想聊天，继续使用 `/api/v1/chat` 或 `/api/v1/chat/stream`。如已收到甲方回复但分析未完成，请查看 `analysisStatus`，按[采访与分析指南](docs/agents.md)单独补提取，避免重复发言。
 
 ## 从采访中提取需求草稿
 
@@ -278,6 +289,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、需求提取、并发审核、变更审批、版本对比、清单导出、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、需求提取、并发审核、变更审批、版本对比、清单导出、数据约束和事务回滚。
 
 当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史和变更申请。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。

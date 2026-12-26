@@ -11,5 +11,6 @@ public interface ChatStore {
 
     ChatTurn load(ChatSession session);
 
-    void save(ChatTurn turn, String question, String answer);
+    /** 返回成功保存的甲方消息序号。内存会话没有可供提取的持久化序号。 */
+    Long save(ChatTurn turn, String question, String answer);
 }

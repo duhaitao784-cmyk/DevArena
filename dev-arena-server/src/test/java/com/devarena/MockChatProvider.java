@@ -3,6 +3,7 @@ package com.devarena;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Function;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -18,10 +19,11 @@ final class MockChatProvider implements AutoCloseable {
     private final HttpServer server;
     private final String baseUrl;
     private volatile JsonNode lastRequest;
-    private volatile String reply = "现在靠手写登记。";
+    private volatile Function<JsonNode, String> responder = request -> "现在靠手写登记。";
 
     MockChatProvider(String prefix) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Thread::startVirtualThread);
         server.createContext(prefix + "/chat/completions", this::complete);
         server.start();
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + prefix;
@@ -36,7 +38,11 @@ final class MockChatProvider implements AutoCloseable {
     }
 
     void replyWith(String reply) {
-        this.reply = reply;
+        respondUsing(request -> reply);
+    }
+
+    void respondUsing(Function<JsonNode, String> responder) {
+        this.responder = responder;
     }
 
     @Override
@@ -48,6 +54,7 @@ final class MockChatProvider implements AutoCloseable {
         try (exchange) {
             JsonNode request = JSON.readTree(exchange.getRequestBody());
             lastRequest = request;
+            String reply = responder.apply(request);
             // 历史中可能保留上次失败的提问，只有本轮用户消息可以触发模拟故障。
             var messages = request.get("messages");
             var current = messages.get(messages.size() - 1);

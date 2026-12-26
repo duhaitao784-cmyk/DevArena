@@ -11,6 +11,10 @@ public record InterviewBatch(long previous, List<InterviewTurn> turns) {
 
     public static final int MESSAGE_LIMIT = 20;
 
+    public InterviewBatch {
+        turns = List.copyOf(turns);
+    }
+
     public static InterviewBatch from(long previous, List<ChatMessage> rows) {
         var turns = new ArrayList<InterviewTurn>();
         int count = Math.min(rows.size(), MESSAGE_LIMIT);
@@ -26,7 +30,7 @@ public record InterviewBatch(long previous, List<InterviewTurn> turns) {
             }
             turns.add(new InterviewTurn(question.getContent(), answer.getId(), answer.getContent()));
         }
-        return new InterviewBatch(previous, List.copyOf(turns));
+        return new InterviewBatch(previous, turns);
     }
 
     public long through() {

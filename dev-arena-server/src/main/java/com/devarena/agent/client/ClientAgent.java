@@ -1,9 +1,12 @@
 package com.devarena.agent.client;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import com.devarena.agent.core.Agent;
+import com.devarena.agent.core.AgentRole;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.model.ChatTurn;
 import com.devarena.scenario.model.ScenarioDefinition;
@@ -15,7 +18,14 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
 @Component
-public class ClientAgent {
+public class ClientAgent implements Agent<ClientAgent.Context, String> {
+
+    public static final AgentRole<ClientAgent> ROLE = new AgentRole<>(ClientAgent.class,
+            new AgentRole.Info("client", "AI 甲方", "按当前场景和采访上下文回答业务问题",
+                    List.of("CHAT", "STREAM_CHAT")));
+
+    public record Context(ChatTurn turn, String question) {
+    }
 
     private final ChatClient chatClient;
     private final ClientPromptBuilder prompts;
@@ -33,17 +43,23 @@ public class ClientAgent {
                                 + definition.scenario().brief().name() + "。你想先了解哪一步？")));
     }
 
+    @Override
+    public AgentRole<ClientAgent> role() {
+        return ROLE;
+    }
+
     public Optional<String> redirect(ChatSession session, String message) {
         return ClientTurnPolicy.needsRedirect(message)
                 ? Optional.of(roles.get(session.scenarioId()).redirect()) : Optional.empty();
     }
 
-    public String reply(ChatTurn turn, String message) {
-        return prompt(turn, message).call().content();
+    @Override
+    public String execute(Context context) {
+        return prompt(context.turn(), context.question()).call().content();
     }
 
-    public Flux<String> stream(ChatTurn turn, String message) {
-        return prompt(turn, message).stream().content();
+    public Flux<String> stream(Context context) {
+        return prompt(context.turn(), context.question()).stream().content();
     }
 
     private ChatClient.ChatClientRequestSpec prompt(ChatTurn turn, String message) {

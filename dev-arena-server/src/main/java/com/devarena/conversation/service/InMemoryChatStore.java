@@ -44,7 +44,8 @@ public class InMemoryChatStore implements ChatStore {
     }
 
     @Override
-    public void save(ChatTurn turn, String question, String answer) {
+    public Long save(ChatTurn turn, String question, String answer) {
         // 内存模式的历史由 SessionAdvisors 读写，不能重复追加。
+        return null;
     }
 }

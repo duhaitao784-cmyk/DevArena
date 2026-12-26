@@ -14,6 +14,8 @@
 
 会话一经绑定就不能改换项目或场景。项目、会话与消息的创建时间和更新时间统一以 UTC 返回。
 
+[双角色采访](agents.md)与普通聊天共用这些标识。首次使用 `POST /api/v1/workflows/interview` 时，从响应的 `chat.projectId` 和 `chat.sessionId` 取回 ID。两种接口可在同一段会话中交替使用，分析员生成的草稿不会进入聊天历史。
+
 ## 两种开始方式
 
 **直接聊天。** 在 `POST /api/v1/chat` 中发送以下请求。如果 `visit-01` 从未使用过，后端会自动建立一个名为“自习室预约系统”的项目和第一段会话，并返回 `projectId`。省略 `sessionId` 时生成新的 UUID。
