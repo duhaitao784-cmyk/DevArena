@@ -10,6 +10,9 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface ChatMessageMapper extends BaseMapper<ChatMessage> {
 
+    @Select("SELECT content FROM message WHERE project_id = #{projectId} AND id = #{id} AND role = 'ASSISTANT'")
+    String answer(long projectId, long id);
+
     @Select("""
             SELECT * FROM message WHERE conversation_id = #{conversationId} AND sequence_no > #{after}
             ORDER BY sequence_no LIMIT #{limit}

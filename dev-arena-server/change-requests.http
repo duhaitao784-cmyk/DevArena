@@ -1,0 +1,158 @@
+# 建议使用 demo,mysql 顺序执行。第 1、2 步在真实模型模式下可能计费，后续步骤都只访问本地数据。
+# 第 1 步创建独立练习。王经理的原话是 30 分钟可协商，60 和 20 分钟是练习中模拟的两份方案。
+@baseUrl = http://127.0.0.1:8080/api/v1
+
+### 1. 采访王经理，了解取消预约的时间偏好
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "scenarioId": "study-room",
+  "message": "顾客需要提前多久取消预约？这个时间能商量吗？"
+}
+
+> {%
+    client.assert(response.status === 200 && !!response.body.projectId, "请启用 demo,mysql");
+    client.global.set("crProject", String(response.body.projectId));
+    client.global.set("crSession", response.body.sessionId);
+%}
+
+### 2. 提取偏好，记录最初的来源消息
+POST {{baseUrl}}/projects/{{crProject}}/requirements/extract
+Content-Type: application/json
+
+{
+  "sessionId": "{{crSession}}"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.createdCount === 1, "请先用 demo,mysql 执行第 1 步");
+    const draft = response.body.created[0];
+    client.assert(draft.kind === "PREFERENCE" && draft.sourceQuote.includes("具体时长能商量。"), "请先核对实际采访内容");
+    client.global.set("crItem", String(draft.id));
+    client.global.set("crOrigin", String(draft.sourceMessageId));
+    client.global.set("crDraftVersion", String(draft.version));
+%}
+
+### 3. 确认原有偏好，得到第 2 版
+POST {{baseUrl}}/projects/{{crProject}}/requirements/{{crItem}}/confirm
+Content-Type: application/json
+
+{
+  "version": {{crDraftVersion}},
+  "reason": "保留可协商的 30 分钟偏好。"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONFIRMED", "原需求确认失败");
+    client.global.set("crBaseVersion", String(response.body.version));
+%}
+
+### 4. 查看当前生效的 Markdown 清单
+GET {{baseUrl}}/projects/{{crProject}}/requirements/document
+Accept: text/markdown
+
+### 5. 提出方案一，改成必须提前 60 分钟取消
+POST {{baseUrl}}/projects/{{crProject}}/change-requests
+Content-Type: application/json
+
+{
+  "requirementId": {{crItem}},
+  "version": {{crBaseVersion}},
+  "description": "顾客必须至少提前 60 分钟取消预约。",
+  "kind": "CONSTRAINT",
+  "reason": "为门店重新售出空位预留更多时间。",
+  "impact": "顾客临时调整行程的余地变小，需要更新提示和服务端校验。"
+}
+
+> {%
+    client.assert(response.status === 201 && response.body.status === "PENDING", "申请提交失败");
+    client.global.set("crFirst", String(response.body.id));
+%}
+
+### 6. 查待处理申请，核对 before、proposed 和 impact
+GET {{baseUrl}}/projects/{{crProject}}/change-requests?status=PENDING&limit=20
+
+### 7. 驳回第一份申请。原需求继续使用第 2 版
+POST {{baseUrl}}/projects/{{crProject}}/change-requests/{{crFirst}}/reject
+Content-Type: application/json
+
+{
+  "version": {{crBaseVersion}},
+  "reason": "60 分钟对临时调整行程的顾客限制过严。"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "REJECTED" && response.body.appliedVersion === null, "驳回不应产生新需求版本");
+%}
+
+### 8. 提出方案二，在试点门店约定 20 分钟。引文只说明时长可协商
+POST {{baseUrl}}/projects/{{crProject}}/change-requests
+Content-Type: application/json
+
+{
+  "requirementId": {{crItem}},
+  "version": {{crBaseVersion}},
+  "description": "试点门店允许顾客至少提前 20 分钟取消预约，恰好 20 分钟也可以。",
+  "kind": "CONSTRAINT",
+  "reason": "本次练习模拟双方协商后缩短试点门店的取消时限。",
+  "impact": "同步修改取消接口、页面提示，并测试恰好 20 分钟和不足 20 分钟的边界。",
+  "sourceMessageId": {{crOrigin}},
+  "sourceQuote": "具体时长能商量。"
+}
+
+> {%
+    client.assert(response.status === 201 && response.body.status === "PENDING", "第二份申请提交失败");
+    client.global.set("crSecond", String(response.body.id));
+%}
+
+### 9. 协商期间仍能查到原来的 30 分钟偏好
+GET {{baseUrl}}/projects/{{crProject}}/requirements/{{crItem}}
+
+> {%
+    client.assert(response.status === 200 && response.body.version === 2 && response.body.description.includes("30 分钟"), "待处理申请不应改动当前需求");
+%}
+
+### 10. 批准第二份申请，得到第 3 版
+POST {{baseUrl}}/projects/{{crProject}}/change-requests/{{crSecond}}/approve
+Content-Type: application/json
+
+{
+  "version": {{crBaseVersion}},
+  "reason": "同意按试点范围实施，保留边界测试。"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "APPROVED" && response.body.appliedVersion === 3, "审批失败");
+    client.global.set("crAppliedVersion", String(response.body.appliedVersion));
+%}
+
+### 11. 比较第 2、3 版，只有描述和类型发生变化
+GET {{baseUrl}}/projects/{{crProject}}/requirements/{{crItem}}/changes/compare?fromVersion={{crBaseVersion}}&toVersion={{crAppliedVersion}}
+
+> {%
+    client.assert(response.status === 200 && response.body.differences.length === 2, "应只有描述和类型两项变化");
+%}
+
+### 12. 查询生效版本，保留初次采访的 sourceQuote，通过 changeRequestId 回查变更申请
+GET {{baseUrl}}/projects/{{crProject}}/requirements/{{crItem}}/changes/{{crAppliedVersion}}
+
+> {%
+    client.assert(response.status === 200 && !!response.body.changeRequestId, "生效版本应关联变更申请");
+    client.global.set("crTrace", String(response.body.changeRequestId));
+%}
+
+### 13. 追溯申请理由、影响、协商依据和处理结果
+GET {{baseUrl}}/projects/{{crProject}}/change-requests/{{crTrace}}
+
+### 14. 查看本条需求的全部申请，两份方案都保留
+GET {{baseUrl}}/projects/{{crProject}}/change-requests?requirementId={{crItem}}&offset=0&limit=50
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 2, "应有两份申请");
+    client.assert(response.body[0].status === "APPROVED" && response.body[1].status === "REJECTED", "申请结果不符");
+%}
+
+### 15. 再次导出清单。对照第 4 步，当前内容应为第 3 版的 20 分钟约束
+GET {{baseUrl}}/projects/{{crProject}}/requirements/document
+Accept: text/markdown

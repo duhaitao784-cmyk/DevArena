@@ -2,7 +2,7 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 支持创建训练项目、管理多段会话和从采访中提取需求草稿。V0.3.4 支持对照甲方原话修改、确认或驳回草稿，并查看每次操作留下的版本记录。启用 MySQL 后，重启后端也能接着练习。
+当前 [Java 后端](dev-arena-server/) 支持创建训练项目、管理多段会话和从采访中提取需求草稿。V0.3.5 可以在保留已确认需求的同时提出变更，记录影响和审批结果，对比历史版本，并导出当前生效的需求清单。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -44,7 +44,7 @@ Set-Location .\dev-arena-server
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --wait mysql
 ```
 
-后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建五张业务表和一张迁移记录表。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
+后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建六张业务表和一张迁移记录表。已有库会自动升至 V3，保留原有需求和历史记录。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
 
 ## 体验重启后续聊
 
@@ -85,6 +85,21 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --w
 | 8、9 | 筛选已确认需求并查看历史 | 类型仍为 `PREFERENCE`，可以对照五版快照及各次原因 |
 
 已有草稿可直接按[审核指南](docs/requirements.md#审核需求草稿)操作。修改、审核和查历史都不调用模型。
+
+## 变更已确认的需求
+
+王经理希望顾客提前 30 分钟取消，具体时长可以协商。现在有两份方案，分别建议提前 60 分钟和 20 分钟。开发者应该按哪个时限写代码？
+
+启用 `demo,mysql`，在 IDEA 中按顺序运行 [change-requests.http](dev-arena-server/change-requests.http) 的 15 个请求。示例会创建独立练习，无需预先执行其他脚本。
+
+| 请求编号 | 练习内容 | 当前生效的需求 |
+| --- | --- | --- |
+| 1 至 4 | 采访、提取、确认并导出 Markdown 清单 | 第 2 版，提前 30 分钟是偏好 |
+| 5 至 7 | 提出 60 分钟方案，评估对顾客的影响后驳回 | 保留第 2 版 |
+| 8、9 | 提出 20 分钟试点方案，核对待审期间的需求 | 仍是第 2 版 |
+| 10 至 15 | 批准试点方案、比较版本、追溯申请并再次导出 | 第 3 版，试点门店提前 20 分钟是约束 |
+
+如果已经有确认过的需求，可直接使用[变更申请与历史追踪接口](docs/change-requests.md)。提交、审批、比较和导出都不调用模型。
 
 ## 查询项目场景
 
@@ -263,6 +278,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、需求提取、并发审核、版本快照、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、需求提取、并发审核、变更审批、版本对比、清单导出、数据约束和事务回滚。
 
-当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求及审核历史。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。
+当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史和变更申请。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。

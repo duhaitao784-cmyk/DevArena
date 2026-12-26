@@ -1,6 +1,6 @@
 # DevArena 本地数据库
 
-V0.3.4 复用已有的需求表和变更表。启用 `mysql` 后，后端启动时会将已有 V1 库升级到 V2。已经在使用 V2 的项目可以直接审核原有草稿，无需重建数据卷或手动执行 SQL。详见[训练项目与会话指南](projects.md)和[需求提取与审核指南](requirements.md)。
+V0.3.5 增加需求变更申请表。启用 `mysql` 后，启动新版后端即可从 V1 或 V2 自动升级到 V3，已有的项目、会话、需求和版本历史继续保留。无需重建数据卷或手动执行 SQL。详见[训练项目与会话](projects.md)、[需求提取与审核](requirements.md)和[变更申请与历史追踪](change-requests.md)。
 
 ## 首次启动
 
@@ -51,7 +51,7 @@ SELECT version, script, success FROM flyway_schema_history ORDER BY installed_ra
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 --ssl-mode=REQUIRED -u "$MYSQL_USER" -D "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT version, script, success FROM flyway_schema_history;"'
 ```
 
-可看到五张业务表和 `flyway_schema_history`。应有两条成功记录，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)和 [V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)。两条记录的 `success` 都应为 `1`。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
+可看到六张业务表和 `flyway_schema_history`。三条迁移记录的 `success` 都应为 `1`，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)、[V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)和 [V3 变更申请脚本](../dev-arena-server/src/main/resources/db/migration/V3__add_requirement_change_requests.sql)。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
 
 按顺序执行 [projects.http](../dev-arena-server/projects.http) 的第 1 至 6 个请求后，可用以下只读查询核对项目、会话和完整消息数。一次成功问答产生两条消息，流式分片不单独计数。
 
@@ -77,6 +77,7 @@ LIMIT 20;
 | `message` | `ChatMessage` | 学员或甲方的一条完整消息。读取时按会话内的 `sequence_no` 排序，同一会话内序号不能重复。 |
 | `requirement` | `Requirement` | 需求的类型、内容、状态和版本。`source_message_id` 指向来源消息，`source_quote` 是甲方的连续原话。同一项目的非空引文唯一，旧记录可为空。 |
 | `requirement_change` | `RequirementChange` | 每次变更后的 JSON 对象快照、变更类型和可选原因。同一需求的同一版本只能有一条记录。 |
+| `requirement_change_request` | `RequirementChangeRequest` | 已确认需求的变更申请，记录依据版本、完整方案、原因、影响、可选引文、决定和生效版本。 |
 
 复合外键把项目 ID 一并纳入会话和消息的关联，防止跨项目引用。已有子记录时，数据库会拒绝直接删除父记录。业务文本使用 `utf8mb4`，时间按 UTC 保存。
 
@@ -109,20 +110,42 @@ ORDER BY r.id DESC, rc.version DESC
 LIMIT 20;
 ```
 
+## 核对变更申请与生效版本
+
+执行 [change-requests.http](../dev-arena-server/change-requests.http) 后，以下查询可对照提案前的描述、拟议描述和批准后的描述。示例中两份申请都基于第 2 版，只有获批的申请关联到第 3 版。
+
+```sql
+SELECT cr.id, cr.project_id, cr.requirement_id, cr.status,
+       cr.base_version, cr.applied_version,
+       base.snapshot ->> '$.description' AS before_description,
+       cr.proposed_description,
+       applied.snapshot ->> '$.description' AS applied_description,
+       cr.reason, cr.impact, cr.decision_reason
+FROM requirement_change_request cr
+JOIN requirement_change base
+  ON base.requirement_id = cr.requirement_id AND base.version = cr.base_version
+LEFT JOIN requirement_change applied
+  ON applied.requirement_id = cr.requirement_id AND applied.version = cr.applied_version
+ORDER BY cr.id DESC
+LIMIT 20;
+```
+
+`pending_slot` 是生成列，仅当申请待审时为 1。它与需求 ID 组成唯一索引，同一条需求最多存在一份待审申请。申请结束后该列为 `NULL`，可以保留多次协商记录。外键将依据版本和生效版本关联到同一条需求的快照，另用复合外键限制引用的消息和需求必须属于本项目。
+
 ## 代码与测试
 
 每张表对应一个实体和一个继承 `BaseMapper` 的接口，例如 [Project](../dev-arena-server/src/main/java/com/devarena/project/entity/Project.java) 和 [ProjectMapper](../dev-arena-server/src/main/java/com/devarena/project/mapper/ProjectMapper.java)。MySQL 生成自增主键和时间戳。插入后可从实体获取主键，需读取数据库默认值时可按主键重新查询。
 
 项目使用 MyBatis-Plus 的 Spring Boot 4 Starter，以及 Spring Boot 的 Flyway Starter 和 `flyway-mysql` 模块。[MyBatis-Plus 安装说明](https://baomidou.com/getting-started/install/) · [Spring Boot 数据库初始化说明](https://docs.spring.io/spring-boot/how-to/data-initialization.html)
 
-已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V3__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
+已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V4__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
 
 在 `dev-arena-server` 目录运行以下命令。使用本机 Maven 时可将 `.\mvnw.cmd` 换成 `mvn`。
 
 | 命令 | 覆盖范围 |
 | --- | --- |
 | `.\mvnw.cmd clean verify` | 常规测试和打包，无需启动 Docker。 |
-| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java) 和 [RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)，要求 Docker 可用。 |
+| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)、[RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java) 和 [ChangeRequestIT](../dev-arena-server/src/test/java/com/devarena/ChangeRequestIT.java)，要求 Docker 可用。 |
 
 `mysql-it` 是 Maven 的集成测试开关，`mysql` 是应用运行时的 Spring Profile。集成测试用 Testcontainers 启动独立的 MySQL 容器，使用随机端口和临时密码，结束后清理。无需提前启动开发库或配置模型密钥。
 

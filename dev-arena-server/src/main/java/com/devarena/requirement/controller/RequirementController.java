@@ -1,5 +1,6 @@
 package com.devarena.requirement.controller;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import com.devarena.requirement.dto.ExtractRequirementsRequest;
@@ -10,12 +11,17 @@ import com.devarena.requirement.service.RequirementExtractionService;
 import com.devarena.requirement.service.RequirementService;
 import com.devarena.requirement.vo.ExtractionResponse;
 import com.devarena.requirement.vo.RequirementChangeResponse;
+import com.devarena.requirement.vo.RequirementComparisonResponse;
 import com.devarena.requirement.vo.RequirementResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,6 +56,15 @@ public class RequirementController {
                                          @RequestParam(defaultValue = "0") @Min(0) int offset,
                                          @RequestParam(defaultValue = "50") @Min(1) @Max(100) int limit) {
         return requirements.list(projectId, status, offset, limit);
+    }
+
+    @GetMapping("/document")
+    public ResponseEntity<String> document(@PathVariable @Positive long projectId) {
+        var attachment = ContentDisposition.attachment().filename("project-" + projectId + "-requirements.md").build();
+        return ResponseEntity.ok()
+                .contentType(new MediaType("text", "markdown", StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_DISPOSITION, attachment.toString())
+                .body(requirements.document(projectId));
     }
 
     @GetMapping("/{id}")
@@ -87,5 +102,19 @@ public class RequirementController {
                                                   @RequestParam(defaultValue = "0") @Min(0) int offset,
                                                   @RequestParam(defaultValue = "50") @Min(1) @Max(100) int limit) {
         return requirements.history(projectId, id, offset, limit);
+    }
+
+    @GetMapping("/{id}/changes/{version}")
+    public RequirementChangeResponse version(@PathVariable @Positive long projectId, @PathVariable @Positive long id,
+                                             @PathVariable @Positive int version) {
+        return requirements.version(projectId, id, version);
+    }
+
+    @GetMapping("/{id}/changes/compare")
+    public RequirementComparisonResponse compare(@PathVariable @Positive long projectId,
+                                                 @PathVariable @Positive long id,
+                                                 @RequestParam @Positive int fromVersion,
+                                                 @RequestParam @Positive int toVersion) {
+        return requirements.compare(projectId, id, fromVersion, toVersion);
     }
 }

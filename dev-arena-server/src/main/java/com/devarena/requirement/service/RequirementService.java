@@ -16,16 +16,21 @@ import com.devarena.requirement.entity.Requirement.Status;
 import com.devarena.requirement.entity.RequirementChange;
 import com.devarena.requirement.entity.RequirementChange.ChangeType;
 import com.devarena.requirement.mapper.RequirementChangeMapper;
+import com.devarena.requirement.mapper.RequirementChangeRequestMapper;
 import com.devarena.requirement.mapper.RequirementMapper;
 import com.devarena.requirement.model.InterviewBatch;
 import com.devarena.requirement.model.RequirementCandidate;
+import com.devarena.requirement.model.RequirementContent;
+import com.devarena.requirement.model.RequirementDocument;
 import com.devarena.requirement.vo.ExtractionResponse;
 import com.devarena.requirement.vo.RequirementChangeResponse;
+import com.devarena.requirement.vo.RequirementComparisonResponse;
 import com.devarena.requirement.vo.RequirementResponse;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -36,14 +41,17 @@ public class RequirementService {
     private final ConversationMapper conversations;
     private final RequirementMapper requirements;
     private final RequirementChangeMapper changes;
+    private final RequirementChangeRequestMapper changeRequests;
     private final ObjectMapper json;
 
     public RequirementService(ProjectService projects, ConversationMapper conversations,
-                              RequirementMapper requirements, RequirementChangeMapper changes, ObjectMapper json) {
+                              RequirementMapper requirements, RequirementChangeMapper changes,
+                              RequirementChangeRequestMapper changeRequests, ObjectMapper json) {
         this.projects = projects;
         this.conversations = conversations;
         this.requirements = requirements;
         this.changes = changes;
+        this.changeRequests = changeRequests;
         this.json = json;
     }
 
@@ -57,13 +65,43 @@ public class RequirementService {
         return require(projectId, id);
     }
 
+    @Transactional(readOnly = true)
+    public String document(long projectId) {
+        var project = projects.get(projectId);
+        return RequirementDocument.render(project, requirements.confirmedEntries(projectId));
+    }
+
     public List<RequirementChangeResponse> history(long projectId, long id, int offset, int limit) {
         detail(projectId, id);
-        return changes.list(projectId, id, offset, limit).stream()
-                .map(change -> new RequirementChangeResponse(change.getVersion(), change.getChangeType(),
-                        change.getReason(), json.readTree(change.getSnapshot()),
-                        change.getCreatedAt().toInstant(ZoneOffset.UTC)))
-                .toList();
+        return changes.list(projectId, id, offset, limit).stream().map(this::snapshot).toList();
+    }
+
+    public RequirementChangeResponse version(long projectId, long id, int version) {
+        detail(projectId, id);
+        return requireVersion(projectId, id, version);
+    }
+
+    public RequirementComparisonResponse compare(long projectId, long id, int fromVersion, int toVersion) {
+        if (fromVersion >= toVersion) {
+            throw ApiException.invalid("起始版本必须小于目标版本");
+        }
+        detail(projectId, id);
+        return RequirementComparisonResponse.between(id, requireVersion(projectId, id, fromVersion),
+                requireVersion(projectId, id, toVersion));
+    }
+
+    private RequirementChangeResponse requireVersion(long projectId, long id, int version) {
+        var change = changes.version(projectId, id, version);
+        if (change == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "REQUIREMENT_VERSION_NOT_FOUND", "该需求没有指定的版本");
+        }
+        return snapshot(change);
+    }
+
+    private RequirementChangeResponse snapshot(RequirementChange change) {
+        return new RequirementChangeResponse(change.getVersion(), change.getChangeType(),
+                change.getReason(), json.readTree(change.getSnapshot()),
+                change.getCreatedAt().toInstant(ZoneOffset.UTC), change.getChangeRequestId());
     }
 
     private RequirementResponse require(long projectId, long id) {
@@ -78,17 +116,8 @@ public class RequirementService {
     public RequirementResponse updateDraft(long projectId, long id, UpdateRequirementRequest request) {
         var current = forWrite(projectId, id, request.version());
         requireDraft(current);
-        String title = request.title() == null ? current.title() : request.title().strip();
-        String description = request.description() == null ? current.description() : request.description().strip();
-        var kind = request.kind() == null ? current.kind() : request.kind();
-        if (title.isBlank() || description.isBlank()) {
-            throw ApiException.invalid("需求标题和描述不能为空");
-        }
-        if (title.equals(current.title()) && description.equals(current.description()) && kind == current.kind()) {
-            throw ApiException.invalid("请至少修改标题、描述或需求类型中的一项");
-        }
-        int affected = requirements.updateDraft(current, title, description, kind);
-        return finishChange(current, affected, ChangeType.UPDATED, request.reason());
+        var content = RequirementContent.revise(current, request.title(), request.description(), request.kind());
+        return updateContent(current, content, request.reason());
     }
 
     @Transactional
@@ -98,6 +127,7 @@ public class RequirementService {
             if (current.status() == Status.DRAFT) {
                 throw new ApiException(HttpStatus.CONFLICT, "REQUIREMENT_STATUS_CONFLICT", "需求已经是草稿");
             }
+            checkNoPendingChange(id);
         } else {
             requireDraft(current);
         }
@@ -115,11 +145,52 @@ public class RequirementService {
 
     private RequirementResponse forWrite(long projectId, long id, int version) {
         projects.lockWritable(projectId);
+        return currentVersion(projectId, id, version);
+    }
+
+    private RequirementResponse currentVersion(long projectId, long id, int version) {
         var current = require(projectId, id);
         if (current.version() != version) {
             throw versionConflict();
         }
         return current;
+    }
+
+    /** 变更申请服务先在同一事务内锁定项目，再核对已确认版本。 */
+    RequirementResponse confirmed(long projectId, long id, int version) {
+        var current = currentVersion(projectId, id, version);
+        if (current.status() != Status.CONFIRMED) {
+            throw new ApiException(HttpStatus.CONFLICT, "REQUIREMENT_STATUS_CONFLICT", "只能申请变更已确认的需求");
+        }
+        var base = changes.version(projectId, id, version);
+        if (base == null || !current.equals(readSnapshot(base.getSnapshot()))) {
+            throw incompleteHistory();
+        }
+        return current;
+    }
+
+    RequirementResponse readSnapshot(String snapshot) {
+        try {
+            return json.readValue(snapshot, RequirementResponse.class);
+        } catch (JacksonException ex) {
+            throw incompleteHistory();
+        }
+    }
+
+    private ApiException incompleteHistory() {
+        return new ApiException(HttpStatus.CONFLICT, "REQUIREMENT_HISTORY_INCOMPLETE",
+                "需求历史快照缺失或不一致，请先核对版本记录");
+    }
+
+    void checkNoPendingChange(long id) {
+        if (changeRequests.hasPending(id)) {
+            throw new ApiException(HttpStatus.CONFLICT, "CHANGE_REQUEST_PENDING", "请先处理该需求的待审变更申请");
+        }
+    }
+
+    RequirementResponse updateContent(RequirementResponse current, RequirementContent content, String reason) {
+        int affected = requirements.updateContent(current, content);
+        return finishChange(current, affected, ChangeType.UPDATED, reason);
     }
 
     private void requireDraft(RequirementResponse current) {

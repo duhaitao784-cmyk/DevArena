@@ -4,6 +4,8 @@ import java.util.List;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.devarena.requirement.entity.Requirement;
+import com.devarena.requirement.model.RequirementContent;
+import com.devarena.requirement.model.RequirementDocument;
 import com.devarena.requirement.vo.RequirementResponse;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
@@ -29,16 +31,27 @@ public interface RequirementMapper extends BaseMapper<Requirement> {
             """)
     List<RequirementResponse> list(long projectId, Requirement.Status status, int offset, int limit);
 
+    @Select("""
+            SELECT r.id, r.version, r.kind, r.title, r.description, cr.id AS change_request_id
+            FROM requirement r
+            LEFT JOIN requirement_change_request cr
+              ON cr.requirement_id = r.id AND cr.applied_version = r.version
+            WHERE r.project_id = #{projectId} AND r.status = 'CONFIRMED'
+            ORDER BY r.id
+            """)
+    List<RequirementDocument.Entry> confirmedEntries(long projectId);
+
     @Select(PROJECTION + " AND r.id = #{id}")
     RequirementResponse detail(long projectId, long id);
 
     @Update("""
             UPDATE requirement
-            SET title = #{title}, description = #{description}, kind = #{kind}, version = version + 1
+            SET title = #{content.title}, description = #{content.description}, kind = #{content.kind},
+                version = version + 1
             WHERE project_id = #{current.projectId} AND id = #{current.id}
-              AND version = #{current.version} AND status = 'DRAFT'
+              AND version = #{current.version} AND status = #{current.status} AND status IN ('DRAFT', 'CONFIRMED')
             """)
-    int updateDraft(RequirementResponse current, String title, String description, Requirement.Kind kind);
+    int updateContent(RequirementResponse current, RequirementContent content);
 
     @Update("""
             UPDATE requirement SET status = #{status}, version = version + 1

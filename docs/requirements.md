@@ -97,13 +97,16 @@ Content-Type: application/json
 ```
 
 - 修改时至少实际改变 `title`、`description`、`kind` 中的一项。未提供或为 `null` 的字段保持原值。标题和描述不能为空，分别最多 200 和 1000 个字符。原因最多 500 个字符。
-- 确认、驳回、重新打开只接受 `version` 和 `reason`。例如驳回第 1 版时提交 `{"version":1,"reason":"同一条规则在另一轮采访中已记录。"}`。需要改动已审核的内容时，先写明原因重新打开，再编辑草稿。
+- 确认、驳回、重新打开只接受 `version` 和 `reason`。例如驳回第 1 版时提交 `{"version":1,"reason":"同一条规则在另一轮采访中已记录。"}`。纠正误审时可以写明原因重新打开，再编辑草稿。
+- 已确认的需求需要调整业务规则时，可[提交变更申请](change-requests.md)。原版本在协商期间继续生效，批准后才更新。待审期间无法重新打开需求。使用 `GET /api/v1/projects/{projectId}/requirements/document` 可导出已确认清单。
 - 审核只表示学员对当前表述的判断。确认一条 `PREFERENCE` 仍然保留可协商的性质。人工修改后请再次核对数字和语义，后端不会自动替你判断改写是否符合甲方原意。
 - 甲方原话、来源消息和会话位置始终保留。驳回不会删除记录，重新打开会保留最近的内容。后续提取遇到逐字相同的引文会跳过，已审核的状态不会被覆盖。
 
 ### 查看每一版的内容
 
 `GET /api/v1/projects/7/requirements/12/changes` 返回变更数组。每条记录包含 `version`、`changeType`、`reason`、`createdAt` 和对象形式的 `snapshot`。快照保存该次操作完成后的需求详情，可对照相邻两版的描述和类型。项目归档后仍可查看历史。
+
+在同一路径后追加 `/2` 可查第 2 版，追加 `/compare?fromVersion=1&toVersion=3` 可对比第 1 版和第 3 版。通过变更申请生效的版本还会返回 `changeRequestId`，用于查询[变更原因和影响](change-requests.md)。
 
 运行 [review.http](../dev-arena-server/review.http) 后，从最新版本往前看，依次是第 5 版 `CONFIRMED`、第 4 版 `UPDATED`、第 3 版 `REOPENED`、第 2 版 `REJECTED`、第 1 版 `CREATED`。第 6 个请求故意用第 3 版去确认已被修改的草稿，会收到 HTTP 409。它不会留下额外版本。
 

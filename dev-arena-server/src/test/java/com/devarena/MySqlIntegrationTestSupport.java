@@ -2,6 +2,7 @@ package com.devarena;
 
 import java.util.UUID;
 
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -10,6 +11,7 @@ import org.testcontainers.mysql.MySQLContainer;
 
 /** 每个集成测试类都由 Testcontainers 单独启动 MySQL，禁止复用开发库。 */
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 abstract class MySqlIntegrationTestSupport {
 
     @Container
