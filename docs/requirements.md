@@ -1,0 +1,87 @@
+# 需求提取与原文核对
+
+在自习室采访中，王经理说最多提前 7 天预约，希望顾客提前 30 分钟取消。学员又问“迟到 15 分钟就释放座位，对吗？”王经理表示还没定。核对草稿时，第一条属于约束，第二条要保留协商余地，第三个数字只有学员提到过，不能当作甲方要求。
+
+## 快速体验
+
+1. 按[数据库指南](database.md)启动 MySQL 和后端。建议先用 `spring.profiles.active=demo,mysql`，可离线完成以下练习。
+2. 在 IDEA 中执行 [requirements.http](../dev-arena-server/requirements.http) 第 1 至 4 个请求，得到一段独立的采访和六条消息。
+3. 执行第 5 至 7 个请求，提取草稿、查看列表和详情。根据 `sourceMessageId` 找到第 4 步的原始回答，核对 `sourceQuote`、类型和描述是否符合原意。
+4. 重复提取一次，再追加预算问题，执行第 8 至 10 个请求。没有新问答时不会调用模型，下一轮只处理新增内容。
+
+也可以使用已有的[训练项目与会话](projects.md)。调用提取接口时填入同一项目下的会话 ID，不能直接提交一段文本让后端当作已完成的采访。
+
+## 接口与响应
+
+| 方法和路径 | 作用 |
+| --- | --- |
+| `POST /api/v1/projects/{projectId}/requirements/extract` | 指定一段会话，分析其中最早尚未处理的最多 10 轮完整问答 |
+| `GET /api/v1/projects/{projectId}/requirements` | 按需求 ID 倒序列出项目需求，支持 `status=DRAFT`、`offset=0`、`limit=50`，每页 1 至 100 条 |
+| `GET /api/v1/projects/{projectId}/requirements/{id}` | 查看指定需求及原文出处 |
+
+提取请求使用 `Content-Type: application/json`。使用聊天接口返回的 `projectId` 填写路径，`sessionId` 放入请求体。
+
+```json
+{
+  "sessionId": "visit-01"
+}
+```
+
+下面的示例会话只问过一次提前预约的范围。消息表主键 `sourceMessageId` 与会话内的顺序 `sourceSequenceNo` 含义不同。
+
+```json
+{
+  "sessionId": "visit-01",
+  "processedRounds": 1,
+  "extractedThrough": 2,
+  "hasMore": false,
+  "duplicateCount": 0,
+  "createdCount": 1,
+  "created": [
+    {
+      "id": 12,
+      "projectId": 7,
+      "title": "提前预约范围",
+      "description": "顾客可在当天预约，最多提前7天。",
+      "kind": "CONSTRAINT",
+      "status": "DRAFT",
+      "version": 1,
+      "sourceMessageId": 83,
+      "sourceQuote": "我们规定顾客最多提前7天预约，当天也可以订。",
+      "sourceSessionId": "visit-01",
+      "sourceSequenceNo": 2,
+      "createdAt": "2026-12-26T03:00:00Z",
+      "updatedAt": "2026-12-26T03:00:00Z"
+    }
+  ]
+}
+```
+
+- `processedRounds` 表示本次处理的轮数，`extractedThrough` 是已处理到的会话内消息序号。若 `hasMore` 为 `true`，再次请求同一接口即可处理下一批。
+- `created` 只包含本次新增的草稿。没有新消息、甲方未提出明确要求或全部重复时都可能返回空数组。提取成功但没有草稿时，仍会记录本批进度。
+- `duplicateCount` 是同一项目中被跳过的重复引文数。逐字相同的引文只保留首次记录。相同意思的不同说法仍可能产生多条草稿。
+- `kind` 区分 `FEATURE` 功能诉求、`CONSTRAINT` 硬性约束、`PREFERENCE` 可协商偏好和 `FACT` 相关经营事实。所有类型初始都是 `DRAFT`，仍需学员复核。
+
+## 数据来源与费用
+
+聊天和需求提取是两次独立的操作。使用 `deepseek,mysql` 或 `openai,mysql` 时，点击提取会把这批学员提问、甲方回答和回答的消息 ID 发送给已配置的模型服务，可能产生费用。只有已保存的问答会参与分析。不要在演练中写入密钥、真实客户资料或其他敏感信息。
+
+[AI 提取器](../dev-arena-server/src/main/java/com/devarena/agent/requirement/AiRequirementExtractor.java) 使用[独立提示词](../dev-arena-server/src/main/resources/prompts/requirement-extractor.txt)，不会读取甲方隐藏规则或追加聊天消息。[演示提取器](../dev-arena-server/src/main/java/com/devarena/agent/requirement/DemoRequirementExtractor.java) 只识别内置演示的部分常见句式。两种模式共用同一份提取进度。若要比较两种模式的结果，请分别创建新的练习。
+
+[原文校验](../dev-arena-server/src/main/java/com/devarena/agent/requirement/RequirementEvidence.java)要求引文逐字出现在这批问答对应的甲方消息中，草稿中的阿拉伯数字也须有原文依据。程序仍可能遗漏需求或误解否定、例外和协商条件。请结合前后文核对草稿，特别是金额、时间、范围和是否已达成共识。
+
+## 失败时怎样处理
+
+[提取服务](../dev-arena-server/src/main/java/com/devarena/requirement/service/RequirementExtractionService.java) 在调用模型前检查项目和会话。[需求服务](../dev-arena-server/src/main/java/com/devarena/requirement/service/RequirementService.java) 在模型返回后重新检查项目状态及提取进度，在同一个事务里写入草稿、第一版变更快照和进度。任何一项写入失败都会回滚。项目归档后仍可查看已有草稿。
+
+| 错误码 | 处理方式 |
+| --- | --- |
+| `INVALID_REQUEST` | 检查会话 ID、项目 ID、筛选条件和分页参数 |
+| `PROJECT_NOT_FOUND`、`CONVERSATION_NOT_FOUND`、`REQUIREMENT_NOT_FOUND` | 核对项目及其会话或需求 ID |
+| `PROJECT_ARCHIVED`、`PROJECT_SCENARIO_UNAVAILABLE` | 恢复项目或原场景版本后再提取 |
+| `INCOMPLETE_HISTORY` | 核对会话内的消息序号和发言角色，避免用残缺记录提取 |
+| `EXTRACTION_BUSY`、`EXTRACTION_CONFLICT` | 当前会话正在提取或另一进程已保存本批。先查需求列表，再决定是否继续 |
+| `INVALID_EXTRACTION` | 模型返回格式有误、引文不符或数字缺乏依据。本批未提交，可以重试 |
+| `MODEL_ERROR`、`MODEL_TIMEOUT`、`DATABASE_UNAVAILABLE` | 检查模型或 MySQL 的可用性。重试模型请求可能再次产生费用 |
+
+单个后端会阻止同一会话同时提取。多个后端同时处理同一批问答时，数据库只接受先提交的一份结果，模型服务仍可能收到多次请求。

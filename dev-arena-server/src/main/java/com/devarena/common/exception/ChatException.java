@@ -43,4 +43,8 @@ public class ChatException extends ApiException {
         return new ChatException(HttpStatus.CONFLICT, "SESSION_PROJECT_MISMATCH",
                 "该会话属于其他项目，请使用原项目或新建会话", null);
     }
+
+    public static ChatException incompleteHistory() {
+        return new ChatException(HttpStatus.CONFLICT, "INCOMPLETE_HISTORY", "会话历史不完整，请检查数据", null);
+    }
 }

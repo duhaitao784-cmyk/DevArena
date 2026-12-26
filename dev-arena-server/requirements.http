@@ -1,0 +1,86 @@
+# 需要 mysql Profile。推荐 demo,mysql 离线体验，真实模型会产生调用费用。
+# 第 1 步新建独立练习并保存 ID。要复用这次练习，直接从第 2 步继续。
+@baseUrl = http://127.0.0.1:8080/api/v1
+
+### 1. 采访王经理，了解提前预约的范围
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "scenarioId": "study-room",
+  "message": "最多可以提前几天预约？"
+}
+
+> {%
+    client.assert(response.status === 200, "对话失败");
+    client.assert(!!response.body.projectId, "请先启用 mysql Profile");
+    client.global.set("interviewProjectId", String(response.body.projectId));
+    client.global.set("interviewSessionId", response.body.sessionId);
+%}
+
+### 2. 流式追问顾客取消预约的规则
+POST {{baseUrl}}/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "sessionId": "{{interviewSessionId}}",
+  "message": "顾客需要提前多久取消预约？这个时间能商量吗？"
+}
+
+### 3. 学员提出一个未确认的数字
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{interviewSessionId}}",
+  "message": "顾客迟到 15 分钟就释放座位，对吗？"
+}
+
+### 4. 先看原始采访，记录甲方回答的消息 ID 和序号
+GET {{baseUrl}}/projects/{{interviewProjectId}}/conversations/{{interviewSessionId}}/messages
+
+### 5. 从本会话的未处理问答提取需求。演示模式下新增两条草稿
+POST {{baseUrl}}/projects/{{interviewProjectId}}/requirements/extract
+Content-Type: application/json
+
+{
+  "sessionId": "{{interviewSessionId}}"
+}
+
+### 6. 筛选草稿，保存最新一条的 ID
+GET {{baseUrl}}/projects/{{interviewProjectId}}/requirements?status=DRAFT&limit=20&offset=0
+
+> {%
+    client.assert(response.status === 200, "查询失败");
+    client.assert(response.body.length > 0, "还没有草稿，请先完成有效采访和提取");
+    client.global.set("interviewRequirementId", String(response.body[0].id));
+%}
+
+### 7. 查看详情，把 sourceMessageId、sourceSequenceNo 和 sourceQuote 与第 4 步比对
+GET {{baseUrl}}/projects/{{interviewProjectId}}/requirements/{{interviewRequirementId}}
+
+### 8. 没有新问答时重复提取，预期 processedRounds 和 createdCount 都是 0
+POST {{baseUrl}}/projects/{{interviewProjectId}}/requirements/extract
+Content-Type: application/json
+
+{
+  "sessionId": "{{interviewSessionId}}"
+}
+
+### 9. 追加一轮预算访谈
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{interviewSessionId}}",
+  "message": "首版预算准备了多少？"
+}
+
+### 10. 再次提取，只处理新增的一轮。可以回到第 6 步查看全部草稿
+POST {{baseUrl}}/projects/{{interviewProjectId}}/requirements/extract
+Content-Type: application/json
+
+{
+  "sessionId": "{{interviewSessionId}}"
+}

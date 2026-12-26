@@ -2,7 +2,6 @@ package com.devarena.conversation.service;
 
 import java.util.ArrayList;
 
-import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
 import com.devarena.conversation.entity.ChatMessage;
 import com.devarena.conversation.mapper.ChatMessageMapper;
@@ -16,7 +15,6 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,7 +49,7 @@ public class MySqlChatStore implements ChatStore {
         long last = rows.getLast().getSequenceNo();
         // 只向模型传递连续、完整的 USER/ASSISTANT 问答。历史查询仍允许查看异常数据。
         if (last % 2 != 0 || rows.size() != Math.min(last, ChatTurn.HISTORY_LIMIT)) {
-            throw incompleteHistory();
+            throw ChatException.incompleteHistory();
         }
         long expectedSequence = last - rows.size() + 1;
         var history = new ArrayList<Message>(rows.size());
@@ -59,16 +57,12 @@ public class MySqlChatStore implements ChatStore {
             boolean user = expectedSequence % 2 == 1;
             var expectedRole = user ? ChatMessage.Role.USER : ChatMessage.Role.ASSISTANT;
             if (row.getSequenceNo() != expectedSequence || row.getRole() != expectedRole) {
-                throw incompleteHistory();
+                throw ChatException.incompleteHistory();
             }
             history.add(user ? new UserMessage(row.getContent()) : new AssistantMessage(row.getContent()));
             expectedSequence++;
         }
         return new ChatTurn(session, last, history);
-    }
-
-    private ApiException incompleteHistory() {
-        return new ApiException(HttpStatus.CONFLICT, "INCOMPLETE_HISTORY", "会话历史不完整，请检查数据");
     }
 
     @Override

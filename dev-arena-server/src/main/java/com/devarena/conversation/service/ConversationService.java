@@ -52,11 +52,16 @@ public class ConversationService {
         return conversations.listRecent(projectId, offset, limit);
     }
 
-    public List<ChatMessage> messages(long projectId, String sessionId, long after, int limit) {
+    public Conversation get(long projectId, String sessionId) {
         var conversation = conversations.findBySessionId(sessionId);
         if (conversation == null || conversation.getProjectId() != projectId) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CONVERSATION_NOT_FOUND", "项目中没有该会话");
         }
+        return conversation;
+    }
+
+    public List<ChatMessage> messages(long projectId, String sessionId, long after, int limit) {
+        var conversation = get(projectId, sessionId);
         return messages.listAfter(conversation.getId(), after, limit);
     }
 

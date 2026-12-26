@@ -18,6 +18,7 @@ final class MockChatProvider implements AutoCloseable {
     private final HttpServer server;
     private final String baseUrl;
     private volatile JsonNode lastRequest;
+    private volatile String reply = "现在靠手写登记。";
 
     MockChatProvider(String prefix) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -34,6 +35,10 @@ final class MockChatProvider implements AutoCloseable {
         return lastRequest;
     }
 
+    void replyWith(String reply) {
+        this.reply = reply;
+    }
+
     @Override
     public void close() {
         server.stop(0);
@@ -48,7 +53,7 @@ final class MockChatProvider implements AutoCloseable {
             var current = messages.get(messages.size() - 1);
             if (!("Bearer " + API_KEY).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
                 exchange.sendResponseHeaders(401, -1);
-            } else if ("模拟上游故障".equals(current.get("content").asString())) {
+            } else if (reply == null || "模拟上游故障".equals(current.get("content").asString())) {
                 respond(exchange, 500, "application/json", "{\"error\":{\"message\":\"private-detail\"}}");
             } else if (request.path("stream").asBoolean(false)) {
                 respond(exchange, 200, "text/event-stream", """
@@ -62,8 +67,8 @@ final class MockChatProvider implements AutoCloseable {
             } else {
                 respond(exchange, 200, "application/json", """
                         {"id":"c2","object":"chat.completion","created":1,"model":"local-test-model",
-                         "choices":[{"index":0,"message":{"role":"assistant","content":"现在靠手写登记。"},"finish_reason":"stop"}]}
-                        """);
+                         "choices":[{"index":0,"message":{"role":"assistant","content":%s},"finish_reason":"stop"}]}
+                        """.formatted(JSON.writeValueAsString(reply)));
             }
         }
     }

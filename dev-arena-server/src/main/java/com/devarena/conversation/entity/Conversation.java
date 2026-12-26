@@ -13,4 +13,5 @@ public class Conversation extends UpdatableEntity {
     private Long projectId;
     private String sessionId;
     private String title;
+    private Long extractedThrough;
 }

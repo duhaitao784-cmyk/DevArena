@@ -22,4 +22,14 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
 
     @Update("UPDATE conversation SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = #{id}")
     void touch(long id);
+
+    // 比较原进度，防止两个后端重复提交同一批结果。提取操作不改变会话列表排序。
+    @Update("""
+            UPDATE conversation SET extracted_through = #{through}, updated_at = updated_at
+            WHERE id = #{id} AND extracted_through = #{previous}
+            """)
+    int advanceExtraction(long id, long previous, long through);
+
+    @Select("SELECT EXISTS(SELECT 1 FROM message WHERE conversation_id = #{id} AND sequence_no > #{through})")
+    boolean hasMessagesAfter(long id, long through);
 }
