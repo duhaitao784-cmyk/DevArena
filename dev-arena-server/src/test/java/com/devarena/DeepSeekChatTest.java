@@ -30,6 +30,11 @@ class DeepSeekChatTest extends ChatProviderTest {
 
     private static MockChatProvider provider;
 
+    @Override
+    MockChatProvider provider() {
+        return provider;
+    }
+
     @Autowired
     ChatModel model;
 

@@ -13,8 +13,10 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.util.CollectionUtils;
 import reactor.core.publisher.Flux;
 
 /** 离线联调使用固定文案，仍然走真实的 ChatClient 和会话链路。 */
@@ -30,6 +32,10 @@ class DemoChatModel implements ChatModel {
 
     @Override
     public ChatResponse call(Prompt prompt) {
+        if (prompt.getOptions() instanceof ToolCallingChatOptions options
+                && !CollectionUtils.isEmpty(options.getToolCallbacks())) {
+            return DemoRequirementQuestions.call(prompt);
+        }
         return response(String.join("", parts(prompt)));
     }
 

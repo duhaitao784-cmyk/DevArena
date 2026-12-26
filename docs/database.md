@@ -136,6 +136,8 @@ LIMIT 20;
 
 每张表对应一个实体和一个继承 `BaseMapper` 的接口，例如 [Project](../dev-arena-server/src/main/java/com/devarena/project/entity/Project.java) 和 [ProjectMapper](../dev-arena-server/src/main/java/com/devarena/project/mapper/ProjectMapper.java)。MySQL 生成自增主键和时间戳。插入后可从实体获取主键，需读取数据库默认值时可按主键重新查询。
 
+[需求问答工具](tools.md)使用单独的 [RequirementLookupMapper](../dev-arena-server/src/main/java/com/devarena/requirement/mapper/RequirementLookupMapper.java)。两个查询都带项目 ID 条件。查历史时通过 `requirement` 关联 `requirement_change`，只读取标题、描述、状态等业务字段。问答不修改会话、提取进度或需求版本，不新增数据库表。
+
 项目使用 MyBatis-Plus 的 Spring Boot 4 Starter，以及 Spring Boot 的 Flyway Starter 和 `flyway-mysql` 模块。[MyBatis-Plus 安装说明](https://baomidou.com/getting-started/install/) · [Spring Boot 数据库初始化说明](https://docs.spring.io/spring-boot/how-to/data-initialization.html)
 
 已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V4__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
@@ -145,7 +147,7 @@ LIMIT 20;
 | 命令 | 覆盖范围 |
 | --- | --- |
 | `.\mvnw.cmd clean verify` | 常规测试和打包，无需启动 Docker。 |
-| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)、[RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)、[ChangeRequestIT](../dev-arena-server/src/test/java/com/devarena/ChangeRequestIT.java) 和 [InterviewWorkflowIT](../dev-arena-server/src/test/java/com/devarena/InterviewWorkflowIT.java)，要求 Docker 可用。 |
+| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)、[RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)、[ChangeRequestIT](../dev-arena-server/src/test/java/com/devarena/ChangeRequestIT.java)、[InterviewWorkflowIT](../dev-arena-server/src/test/java/com/devarena/InterviewWorkflowIT.java) 和 [RequirementToolsIT](../dev-arena-server/src/test/java/com/devarena/RequirementToolsIT.java)，要求 Docker 可用。 |
 
 `mysql-it` 是 Maven 的集成测试开关，`mysql` 是应用运行时的 Spring Profile。集成测试用 Testcontainers 启动独立的 MySQL 容器，使用随机端口和临时密码，结束后清理。无需提前启动开发库或配置模型密钥。
 

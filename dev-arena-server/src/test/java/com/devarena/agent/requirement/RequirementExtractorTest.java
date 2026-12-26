@@ -14,6 +14,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class RequirementExtractorTest {
 
@@ -27,17 +29,20 @@ class RequirementExtractorTest {
     @Test
     void analystSkipsEmptyBatchesAndOnlyReturnsVerifiedCandidates() {
         var batch = new InterviewBatch(0, TURNS);
+        var questions = mock(RequirementQuestionAnswerer.class);
         var analyst = new RequirementAnalystAgent(turns -> {
             assertThat(turns).isEqualTo(TURNS);
             return AiRequirementExtractor.parse(VALID);
-        });
+        }, questions);
         assertThat(analyst.execute(new InterviewBatch(0, List.of()))).isEmpty();
         var drafts = analyst.execute(batch);
         assertThat(drafts).hasSize(1);
         assertThatThrownBy(drafts::clear).isInstanceOf(UnsupportedOperationException.class);
-        var ungrounded = new RequirementAnalystAgent(turns -> AiRequirementExtractor.parse(VALID.replace("42", "41")));
+        var ungrounded = new RequirementAnalystAgent(
+                turns -> AiRequirementExtractor.parse(VALID.replace("42", "41")), questions);
         assertThatThrownBy(() -> ungrounded.execute(batch)).isInstanceOfSatisfying(ApiException.class,
                 ex -> assertThat(ex.error().code()).isEqualTo("INVALID_EXTRACTION"));
+        verifyNoInteractions(questions);
     }
 
     @Test

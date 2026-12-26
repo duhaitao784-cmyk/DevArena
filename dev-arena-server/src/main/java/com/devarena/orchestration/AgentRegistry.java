@@ -37,11 +37,15 @@ public class AgentRegistry {
     }
 
     public AgentRole.Info describe(String id) {
+        return role(id).info();
+    }
+
+    public AgentRole<?> role(String id) {
         var agent = agents.get(id);
         if (agent == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "AGENT_NOT_FOUND", "当前环境没有启用该智能体");
         }
-        return agent.role().info();
+        return agent.role();
     }
 
     /** 业务服务按预先声明的角色取得实现，调用方不能通过 HTTP 指定任意执行目标。 */

@@ -52,6 +52,13 @@ class ChatControllerTest {
         assertThat(detail.propertyNames()).containsExactlyInAnyOrder("id", "name", "objective", "capabilities");
         mvc.perform(get("/api/v1/agents/requirement-analyst")).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("AGENT_NOT_FOUND"));
+        mvc.perform(get("/api/v1/agents/client/tools")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/v1/agents/requirement-analyst/tools")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_FOUND"));
+        mvc.perform(post("/api/v1/projects/1/requirements/ask").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"需求有哪些？\"}"))
+                .andExpect(status().isNotFound());
         mvc.perform(post("/api/v1/workflows/interview").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"message\":\"你好\"}"))
                 .andExpect(status().isNotFound());

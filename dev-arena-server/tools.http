@@ -1,0 +1,100 @@
+# 请先用 demo,mysql 体验。使用真实模型时，采访和每次问答都可能产生多次模型调用。
+# 第 3 步建立新练习，第 6 步由你明确确认草稿，第 7 步追加采访。所有 /ask 请求都是只读的。
+@baseUrl = http://127.0.0.1:8080/api/v1
+
+### 1. AI 甲方没有查询工具，返回空数组
+GET {{baseUrl}}/agents/client/tools
+
+### 2. 需求分析员可使用三个只读工具。此步骤起需启用 mysql
+GET {{baseUrl}}/agents/requirement-analyst/tools
+
+### 3. 准备练习数据，采访并提取取消预约的偏好。核对第一条草稿和甲方原话
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{
+  "scenarioId": "study-room",
+  "message": "顾客需要提前多久取消预约？这个时间能商量吗？"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.analysisStatus === "COMPLETED", "请先确认采访和提取均已完成");
+    client.assert(response.body.extraction.createdCount > 0, "需要一条草稿，建议用 demo,mysql 运行示例");
+    const draft = response.body.extraction.created[0];
+    client.global.set("toolsProjectId", String(response.body.chat.projectId));
+    client.global.set("toolsSessionId", response.body.chat.sessionId);
+    client.global.set("toolsRequirementId", String(draft.id));
+    client.global.set("toolsVersion", String(draft.version));
+%}
+
+### 4. 查看草稿。演示模式会调用 searchRequirements
+POST {{baseUrl}}/projects/{{toolsProjectId}}/requirements/ask
+Content-Type: application/json
+
+{
+  "question": "请查找与“取消”相关的需求，现在是什么状态？"
+}
+
+### 5. 未确认时查询生效规则，演示模式会查不到匹配项
+POST {{baseUrl}}/projects/{{toolsProjectId}}/requirements/ask
+Content-Type: application/json
+
+{
+  "question": "当前有哪些已确认的需求？"
+}
+
+### 6. 核对第 3 步草稿后，由学员调用审核接口确认，分析员无此权限
+POST {{baseUrl}}/projects/{{toolsProjectId}}/requirements/{{toolsRequirementId}}/confirm
+Content-Type: application/json
+
+{
+  "version": {{toolsVersion}},
+  "reason": "已核对原话，保留可协商的性质"
+}
+
+### 7. 再采访提前预约的范围，保留为待审草稿
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{
+  "sessionId": "{{toolsSessionId}}",
+  "message": "最多可以提前几天预约？"
+}
+
+### 8. 再查生效规则，演示模式下只返回已确认的取消偏好
+POST {{baseUrl}}/projects/{{toolsProjectId}}/requirements/ask
+Content-Type: application/json
+
+{
+  "question": "当前有哪些已确认的需求？"
+}
+
+### 9. 按编号查版本，核对 sources 中的 version、status 和 currentVersion
+POST {{baseUrl}}/projects/{{toolsProjectId}}/requirements/ask
+Content-Type: application/json
+
+{
+  "question": "需求 {{toolsRequirementId}} 的版本历史是什么？"
+}
+
+### 10. 按关键词追溯历史。演示模式下先搜索，再查唯一匹配的需求
+POST {{baseUrl}}/projects/{{toolsProjectId}}/requirements/ask
+Content-Type: application/json
+
+{
+  "question": "帮我查一下“取消”的版本历史。"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.toolCalls.length > 0, "应能看到实际调用过的工具");
+    client.assert(response.body.sources.length > 0, "请核对本次查询的需求依据");
+%}
+
+### 11. 对照原始版本记录，确认问答没有改动需求
+GET {{baseUrl}}/projects/{{toolsProjectId}}/requirements/{{toolsRequirementId}}/changes
+
+### 12. 聊天历史仍只有两轮采访，问答没有插入会话
+GET {{baseUrl}}/projects/{{toolsProjectId}}/conversations/{{toolsSessionId}}/messages
+
+### 13. 核对项目需求，演示模式应有一条草稿和一条已确认的需求
+GET {{baseUrl}}/projects/{{toolsProjectId}}/requirements

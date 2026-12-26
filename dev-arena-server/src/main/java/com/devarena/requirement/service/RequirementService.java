@@ -5,7 +5,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
+import com.devarena.agent.requirement.RequirementAnalystAgent;
 import com.devarena.common.exception.ApiException;
+import com.devarena.orchestration.AgentRegistry;
 import com.devarena.conversation.entity.Conversation;
 import com.devarena.conversation.mapper.ConversationMapper;
 import com.devarena.project.service.ProjectService;
@@ -23,6 +25,7 @@ import com.devarena.requirement.model.RequirementCandidate;
 import com.devarena.requirement.model.RequirementContent;
 import com.devarena.requirement.model.RequirementDocument;
 import com.devarena.requirement.vo.ExtractionResponse;
+import com.devarena.requirement.vo.RequirementAnswer;
 import com.devarena.requirement.vo.RequirementChangeResponse;
 import com.devarena.requirement.vo.RequirementComparisonResponse;
 import com.devarena.requirement.vo.RequirementResponse;
@@ -43,16 +46,24 @@ public class RequirementService {
     private final RequirementChangeMapper changes;
     private final RequirementChangeRequestMapper changeRequests;
     private final ObjectMapper json;
+    private final RequirementAnalystAgent analyst;
 
     public RequirementService(ProjectService projects, ConversationMapper conversations,
                               RequirementMapper requirements, RequirementChangeMapper changes,
-                              RequirementChangeRequestMapper changeRequests, ObjectMapper json) {
+                              RequirementChangeRequestMapper changeRequests, ObjectMapper json, AgentRegistry agents) {
         this.projects = projects;
         this.conversations = conversations;
         this.requirements = requirements;
         this.changes = changes;
         this.changeRequests = changeRequests;
         this.json = json;
+        this.analyst = agents.require(RequirementAnalystAgent.ROLE);
+    }
+
+    /** 查询归档项目也允许，模型调用期间不占用数据库事务。 */
+    public RequirementAnswer ask(long projectId, String question) {
+        projects.get(projectId);
+        return analyst.ask(projectId, question);
     }
 
     public List<RequirementResponse> list(long projectId, Status status, int offset, int limit) {

@@ -1,25 +1,42 @@
 package com.devarena;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+import com.devarena.agent.requirement.RequirementQuestionAnswerer;
+import com.devarena.requirement.entity.Requirement;
+import com.devarena.requirement.mapper.RequirementLookupMapper;
+import com.devarena.requirement.model.RequirementSource;
+import com.devarena.tool.core.ToolRegistry;
+import com.devarena.tool.requirement.RequirementTools;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.deepseek.DeepSeekChatModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 各模型适配器都必须保证上游错误正文不会进入客户端响应或应用日志。 */
+/** 两个适配器都要覆盖工具的实际 HTTP 协议和上游错误脱敏。 */
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
@@ -27,6 +44,61 @@ abstract class ChatProviderTest {
 
     @Autowired
     MockMvc mvc;
+
+    abstract MockChatProvider provider();
+
+    @Test
+    void sendsOnlyAllowedDefinitionsThenReturnsTheToolResultToTheModel(@Autowired ChatModel model) throws Exception {
+        var lookup = mock(RequirementLookupMapper.class);
+        var source = new RequirementSource(37, 2, Requirement.Status.CONFIRMED, Requirement.Kind.CONSTRAINT,
+                "预约范围", "提前 7 天预约", true);
+        when(lookup.search(835709L, "预约", true, 6, 0)).thenReturn(List.of(source));
+        var registry = new ToolRegistry(List.of(new RequirementTools(lookup)));
+        var answerer = new RequirementQuestionAnswerer(model, registry,
+                new ClassPathResource("prompts/requirement-question.txt"));
+        var calls = new CopyOnWriteArrayList<JsonNode>();
+        provider().respondUsing(request -> {
+            calls.add(request);
+            if (calls.size() == 1) {
+                return List.of(Map.of("id", "call-1", "type", "function", "function",
+                        Map.of("name", "listConfirmedRequirements", "arguments", "{\"keyword\":\"预约\"}")));
+            }
+            return "{\"answer\":\"可以提前 7 天预约。\",\"sources\":[{\"id\":37,\"version\":2}]}";
+        });
+        try {
+            var result = answerer.answer(835709L, "已经确认的预约规则有哪些？");
+            assertThat(result.answer()).isEqualTo("可以提前 7 天预约。");
+            assertThat(result.sources()).containsExactly(source);
+            assertThat(result.toolCalls()).hasSize(1);
+            verify(lookup).search(835709L, "预约", true, 6, 0);
+            assertThat(calls).hasSize(2);
+            var first = calls.getFirst();
+            assertThat(first.get("model").asString()).isEqualTo("local-test-model");
+            if (model instanceof DeepSeekChatModel) {
+                assertThat(first.at("/thinking/type").asString()).isEqualTo("disabled");
+            }
+            var names = new ArrayList<String>();
+            for (var tool : first.get("tools")) {
+                names.add(tool.at("/function/name").asString());
+                assertThat(tool.at("/type").asString()).isEqualTo("function");
+                assertThat(tool.at("/function/parameters/type").asString()).isEqualTo("object");
+            }
+            assertThat(names).containsExactlyInAnyOrder("searchRequirements", "listConfirmedRequirements",
+                    "getRequirementHistory");
+            assertThat(first.get("messages").size()).isEqualTo(2);
+            assertThat(first.at("/messages/1/content").asString()).isEqualTo("已经确认的预约规则有哪些？");
+            assertThat(calls.toString()).doesNotContain("projectId", "835709", "王经理", "【经营背景】",
+                    "sourceMessageId", "sourceQuote", "toolContext", MockChatProvider.API_KEY);
+            var messages = calls.getLast().get("messages");
+            assertThat(messages.size()).isEqualTo(4);
+            assertThat(messages.at("/2/tool_calls/0/id").asString()).isEqualTo("call-1");
+            assertThat(messages.at("/3/role").asString()).isEqualTo("tool");
+            assertThat(messages.at("/3/tool_call_id").asString()).isEqualTo("call-1");
+            assertThat(messages.at("/3/content").asString()).contains("提前 7 天预约", "currentVersion");
+        } finally {
+            provider().replyWith("现在靠手写登记。");
+        }
+    }
 
     @Test
     void hidesProviderErrorsInBothProtocols(CapturedOutput logs) throws Exception {

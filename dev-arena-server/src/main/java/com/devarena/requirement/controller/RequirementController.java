@@ -3,6 +3,7 @@ package com.devarena.requirement.controller;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import com.devarena.requirement.dto.AskRequirementsRequest;
 import com.devarena.requirement.dto.ExtractRequirementsRequest;
 import com.devarena.requirement.dto.ReviewRequirementRequest;
 import com.devarena.requirement.dto.UpdateRequirementRequest;
@@ -10,6 +11,7 @@ import com.devarena.requirement.entity.Requirement;
 import com.devarena.requirement.service.RequirementExtractionService;
 import com.devarena.requirement.service.RequirementService;
 import com.devarena.requirement.vo.ExtractionResponse;
+import com.devarena.requirement.vo.RequirementAnswer;
 import com.devarena.requirement.vo.RequirementChangeResponse;
 import com.devarena.requirement.vo.RequirementComparisonResponse;
 import com.devarena.requirement.vo.RequirementResponse;
@@ -42,6 +44,12 @@ public class RequirementController {
     public RequirementController(RequirementExtractionService extraction, RequirementService requirements) {
         this.extraction = extraction;
         this.requirements = requirements;
+    }
+
+    @PostMapping("/ask")
+    public RequirementAnswer ask(@PathVariable @Positive long projectId,
+                                 @Valid @RequestBody AskRequirementsRequest request) {
+        return requirements.ask(projectId, request.question());
     }
 
     @PostMapping("/extract")

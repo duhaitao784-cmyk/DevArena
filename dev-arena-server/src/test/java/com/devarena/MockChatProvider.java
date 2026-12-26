@@ -3,6 +3,7 @@ package com.devarena;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.function.Function;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -19,7 +20,7 @@ final class MockChatProvider implements AutoCloseable {
     private final HttpServer server;
     private final String baseUrl;
     private volatile JsonNode lastRequest;
-    private volatile Function<JsonNode, String> responder = request -> "现在靠手写登记。";
+    private volatile Function<JsonNode, ?> responder = request -> "现在靠手写登记。";
 
     MockChatProvider(String prefix) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -41,7 +42,8 @@ final class MockChatProvider implements AutoCloseable {
         respondUsing(request -> reply);
     }
 
-    void respondUsing(Function<JsonNode, String> responder) {
+    /** 可返回普通文本、工具调用列表，或使用 null 模拟上游失败。 */
+    void respondUsing(Function<JsonNode, ?> responder) {
         this.responder = responder;
     }
 
@@ -54,7 +56,7 @@ final class MockChatProvider implements AutoCloseable {
         try (exchange) {
             JsonNode request = JSON.readTree(exchange.getRequestBody());
             lastRequest = request;
-            String reply = responder.apply(request);
+            Object reply = responder.apply(request);
             // 历史中可能保留上次失败的提问，只有本轮用户消息可以触发模拟故障。
             var messages = request.get("messages");
             var current = messages.get(messages.size() - 1);
@@ -62,6 +64,12 @@ final class MockChatProvider implements AutoCloseable {
                 exchange.sendResponseHeaders(401, -1);
             } else if (reply == null || "模拟上游故障".equals(current.get("content").asString())) {
                 respond(exchange, 500, "application/json", "{\"error\":{\"message\":\"private-detail\"}}");
+            } else if (reply instanceof List<?> calls) {
+                respond(exchange, 200, "application/json", """
+                        {"id":"c3","object":"chat.completion","created":1,"model":"local-test-model",
+                         "choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":%s},
+                         "finish_reason":"tool_calls"}]}
+                        """.formatted(JSON.writeValueAsString(calls)));
             } else if (request.path("stream").asBoolean(false)) {
                 respond(exchange, 200, "text/event-stream", """
                         data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[{"index":0,"delta":{"role":"assistant","content":"共有"}}]}

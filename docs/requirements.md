@@ -18,6 +18,7 @@
 
 | 方法和路径 | 作用 |
 | --- | --- |
+| `POST /api/v1/projects/{projectId}/requirements/ask` | [向分析员提问](tools.md)，查询本项目的需求、当前生效的约定和历史版本。不会写入记录 |
 | `POST /api/v1/projects/{projectId}/requirements/extract` | 指定一段会话，分析其中最早尚未处理的最多 10 轮完整问答 |
 | `GET /api/v1/projects/{projectId}/requirements` | 按需求 ID 倒序列出项目需求，可用 `status` 筛选 `DRAFT`、`CONFIRMED` 或 `REJECTED`。默认 `offset=0`、`limit=50`，每页 1 至 100 条 |
 | `GET /api/v1/projects/{projectId}/requirements/{id}` | 查看指定需求及原文出处 |
@@ -116,7 +117,7 @@ Content-Type: application/json
 
 ## 数据来源与费用
 
-聊天和需求提取是两次独立的操作。使用 `deepseek,mysql` 或 `openai,mysql` 时，点击提取会把这批学员提问、甲方回答和回答的消息 ID 发送给已配置的模型服务，可能产生费用。只有已保存的问答会参与分析。修改、确认、驳回、重新打开和查询历史都只使用本地数据。不要在演练中写入密钥、真实客户资料或其他敏感信息。
+聊天和需求提取是两次独立的操作。使用 `deepseek,mysql` 或 `openai,mysql` 时，点击提取会把这批学员提问、甲方回答和回答的消息 ID 发送给已配置的模型服务，可能产生费用。只有已保存的问答会参与分析。修改、确认、驳回、重新打开和直接用 GET 查询历史都只使用本地数据。通过 `/ask` 提问时，模型会收到问题和工具查到的需求内容。不要在演练中写入密钥、真实客户资料或其他敏感信息。
 
 [AI 提取器](../dev-arena-server/src/main/java/com/devarena/agent/requirement/AiRequirementExtractor.java) 使用[独立提示词](../dev-arena-server/src/main/resources/prompts/requirement-extractor.txt)，不会读取甲方隐藏规则或追加聊天消息。[演示提取器](../dev-arena-server/src/main/java/com/devarena/agent/requirement/DemoRequirementExtractor.java) 只识别内置演示的部分常见句式。两种模式共用同一份提取进度。若要比较两种模式的结果，请分别创建新的练习。
 

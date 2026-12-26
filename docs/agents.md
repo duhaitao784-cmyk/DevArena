@@ -23,7 +23,9 @@
 | 角色 ID | 名称 | 能力 | 可用条件 |
 | --- | --- | --- | --- |
 | `client` | AI 甲方 | `CHAT`、`STREAM_CHAT` | 所有模型模式 |
-| `requirement-analyst` | 需求分析员 | `EXTRACT_REQUIREMENTS` | 同时启用 `mysql` |
+| `requirement-analyst` | 需求分析员 | `EXTRACT_REQUIREMENTS`、`ASK_REQUIREMENTS` | 同时启用 `mysql` |
+
+用 `GET /api/v1/agents/{id}/tools` 查看该角色可以使用的工具。AI 甲方的列表为空，需求分析员仅在[需求问答](tools.md)中可以查询需求及版本历史。
 
 ## 发送一轮联合采访
 
@@ -111,4 +113,4 @@ sequenceDiagram
 4. [RequirementExtractionService](../dev-arena-server/src/main/java/com/devarena/requirement/service/RequirementExtractionService.java) 按会话读取待处理的问答，限制在刚刚保存的序号以内。[RequirementAnalystAgent](../dev-arena-server/src/main/java/com/devarena/agent/requirement/RequirementAnalystAgent.java) 只向提取器提供提问、甲方回答和回答消息 ID，再校验引用与数字。甲方的私有提示词、未披露的规则和其他会话不会传给分析员。
 5. [RequirementService](../dev-arena-server/src/main/java/com/devarena/requirement/service/RequirementService.java) 在独立事务中核对项目状态和处理进度，按原话去重，同时保存草稿、版本快照和新进度。调用模型时不持有数据库事务。
 
-V0.4.1 使用固定的两步流程。角色列表只用于查询，调用者不能指定任意角色执行任务。工具调用尚未接入，确认需求和批准变更仍由学员明确操作。
+联合采访保持固定的两步流程。角色列表只用于查询，调用者不能指定任意角色执行任务。单独的[需求问答](tools.md)支持只读工具调用，确认需求和批准变更仍由学员明确操作。

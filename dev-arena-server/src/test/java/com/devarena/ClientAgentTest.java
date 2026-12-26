@@ -24,6 +24,11 @@ class ClientAgentTest extends ChatProviderTest {
 
     private static MockChatProvider provider;
 
+    @Override
+    MockChatProvider provider() {
+        return provider;
+    }
+
     @Autowired
     ClientAgent agent;
 

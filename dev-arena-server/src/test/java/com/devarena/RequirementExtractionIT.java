@@ -97,6 +97,66 @@ class RequirementExtractionIT extends MySqlIntegrationTestSupport {
     }
 
     @Test
+    void onlyTheSeparateQuestionUsesToolsAndReturnsTheVerifiedDatabaseVersion() throws Exception {
+        var session = session();
+        provider.replyWith(ANSWER);
+        postJson("/api/v1/chat", Map.of("sessionId", session.sessionId(), "message", "能提前几天？"), 200);
+        assertThat(provider.lastRequest().path("tools").isEmpty()).isTrue();
+        respond(draft(sourceId(session), ANSWER));
+        var created = extract(session, 200).at("/created/0");
+        assertThat(provider.lastRequest().path("tools").isEmpty()).isTrue();
+        long id = created.get("id").asLong();
+        var requests = new CopyOnWriteArrayList<JsonNode>();
+        provider.respondUsing(request -> {
+            requests.add(request);
+            return switch (requests.size()) {
+                case 1 -> List.of(tool("find", "searchRequirements", "{\"keyword\":\"预约\"}"));
+                case 2 -> List.of(tool("versions", "getRequirementHistory", "{\"requirementId\":" + id + "}"));
+                default -> json.writeValueAsString(Map.of("answer", "该约束当前仍为草稿。",
+                        "sources", List.of(Map.of("id", id, "version", 1))));
+            };
+        });
+        String api = api(session) + "/ask";
+        var result = postJson(api, Map.of("question", "预约规则的版本历史如何？"), 200);
+        assertThat(result.at("/sources/0/id").asLong()).isEqualTo(id);
+        assertThat(result.at("/sources/0/status").asString()).isEqualTo("DRAFT");
+        assertThat(result.at("/sources/0/description").asString()).isEqualTo(ANSWER);
+        assertThat(result.at("/toolCalls/1/name").asString()).isEqualTo("getRequirementHistory");
+        assertThat(requests).hasSize(3);
+        assertThat(requests.getLast().at("/messages/3/tool_call_id").asString()).isEqualTo("find");
+        assertThat(requests.getLast().at("/messages/5/tool_call_id").asString()).isEqualTo("versions");
+        assertThat(requests.toString()).doesNotContain("能提前几天？", session.sessionId(), "王经理",
+                "sourceSessionId", "sourceQuote", "projectId", "sourceMessageId");
+        provider.replyWith(ANSWER);
+        postJson("/api/v1/chat", Map.of("sessionId", session.sessionId(), "message", "继续聊聊。"), 200);
+        assertThat(provider.lastRequest().toString()).doesNotContain("getRequirementHistory", "该约束当前仍为草稿",
+                "预约规则的版本历史如何");
+        assertThat(provider.lastRequest().path("tools").isEmpty()).isTrue();
+    }
+
+    @Test
+    void rejectsForbiddenToolAndMasksProviderFailureAfterTheLookup() throws Exception {
+        var session = session();
+        String path = api(session) + "/ask";
+        var question = Map.of("question", "查项目需求");
+        provider.respondUsing(request -> List.of(tool("x", "private-forbidden-tool", "{}")));
+        var denied = postJson(path, question, 502);
+        assertThat(denied.get("code").asString()).isEqualTo("TOOL_NOT_ALLOWED");
+        assertThat(denied.toString()).doesNotContain("private-forbidden-tool");
+        provider.respondUsing(request -> request.get("messages").size() == 2
+                ? List.of(tool("x", "searchRequirements", "{}")) : null);
+        var failed = postJson(path, question, 502);
+        assertThat(failed.get("code").asString()).isEqualTo("MODEL_ERROR");
+        assertThat(failed.toString()).doesNotContain("private-detail", MockChatProvider.API_KEY);
+        assertThat(conversations.messages(session.projectId(), session.sessionId(), 0, 10)).isEmpty();
+        assertThat(conversations.get(session.projectId(), session.sessionId()).getExtractedThrough()).isZero();
+    }
+
+    private Map<String, Object> tool(String id, String name, String arguments) {
+        return Map.of("id", id, "type", "function", "function", Map.of("name", name, "arguments", arguments));
+    }
+
+    @Test
     void workflowHandsOnlyCommittedInterviewDataToTheAnalyst() throws Exception {
         var session = session();
         var calls = new CopyOnWriteArrayList<JsonNode>();
