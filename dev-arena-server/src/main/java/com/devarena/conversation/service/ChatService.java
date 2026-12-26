@@ -53,6 +53,7 @@ public class ChatService {
             }
             var turn = store.load(session);
             String reply = modelReply(turn, message, activity);
+            activity.checkTime();
             Long answerSequence = store.save(turn, message, reply);
             return new InterviewReply(reply, answerSequence);
         } finally {
@@ -102,6 +103,7 @@ public class ChatService {
             if (!StringUtils.hasText(answer)) {
                 throw ChatException.modelFailure(new IllegalStateException("Empty model response"));
             }
+            activity.checkTime();
             store.save(turn, message, answer.toString());
         }).subscribeOn(Schedulers.boundedElastic());
         return Flux.defer(() -> clientAgent.stream(new ClientAgent.Context(turn, message), activity))

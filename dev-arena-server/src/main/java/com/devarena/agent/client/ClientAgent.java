@@ -13,7 +13,6 @@ import com.devarena.execution.model.AgentActivity;
 import com.devarena.scenario.model.ScenarioDefinition;
 import com.devarena.scenario.service.ScenarioService;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
@@ -56,12 +55,12 @@ public class ClientAgent implements Agent<ClientAgent.Context, String> {
 
     @Override
     public String execute(Context context, AgentActivity activity) {
-        var request = prompt(context.turn(), context.question());
+        var request = prompt(context.turn(), context.question()).options(activity.outputOptions());
         return activity.content(() -> request.call().chatResponse());
     }
 
     public Flux<String> stream(Context context, AgentActivity activity) {
-        var request = prompt(context.turn(), context.question());
+        var request = prompt(context.turn(), context.question()).options(activity.outputOptions());
         return activity.stream(() -> request.stream().chatResponse());
     }
 
@@ -70,15 +69,10 @@ public class ClientAgent implements Agent<ClientAgent.Context, String> {
         var role = roles.get(session.scenarioId());
         var topics = ClientTurnPolicy.topics(role.definition(), message);
         String systemPrompt = prompts.forTurn(role.basePrompt(), topics);
-        var request = chatClient.prompt()
+        return chatClient.prompt()
                 .system(system -> system.text(systemPrompt)
-                        .metadata(ChatSession.SCENARIO_ID, session.scenarioId()));
-        if (session.projectId() == null) {
-            request.advisors(SessionAdvisors.session(session.sessionId()));
-        } else {
-            request.messages(turn.history());
-        }
-        return request.user(message);
+                        .metadata(ChatSession.SCENARIO_ID, session.scenarioId()))
+                .messages(turn.history()).user(message);
     }
 
     private record Role(ScenarioDefinition definition, String basePrompt, String redirect) {

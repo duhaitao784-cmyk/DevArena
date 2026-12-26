@@ -7,6 +7,7 @@ import com.devarena.conversation.model.ChatSession;
 import com.devarena.execution.model.ExecutionDetail;
 import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.execution.model.ExecutionDetail.Status;
+import com.devarena.execution.model.ExecutionLimits;
 import com.devarena.execution.model.ExecutionTrace;
 import com.devarena.execution.store.ExecutionStore;
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,9 +30,12 @@ public class ExecutionMonitor {
 
     private final ExecutionStore records;
     private final String provider;
+    private final ExecutionLimits limits;
 
-    public ExecutionMonitor(ExecutionStore records, @Value("${spring.ai.model.chat:none}") String provider) {
+    public ExecutionMonitor(ExecutionStore records, @Value("${spring.ai.model.chat:none}") String provider,
+                            ExecutionLimits limits) {
         this.records = records;
+        this.limits = limits;
         this.provider = switch (provider) {
             case "openai", "deepseek" -> provider;
             case "none" -> "demo";
@@ -40,7 +44,7 @@ public class ExecutionMonitor {
     }
 
     public <T> T run(Operation action, HttpServletResponse response, Function<ExecutionTrace, T> task) {
-        var trace = new ExecutionTrace(action, provider);
+        var trace = new ExecutionTrace(action, provider, limits);
         String errorCode = null;
         try {
             return task.apply(trace);
@@ -58,7 +62,7 @@ public class ExecutionMonitor {
 
     public Flux<String> stream(ChatSession session, HttpServletResponse response,
                                Function<ExecutionTrace, Flux<String>> task) {
-        var trace = new ExecutionTrace(Operation.STREAM_CHAT, provider);
+        var trace = new ExecutionTrace(Operation.STREAM_CHAT, provider, limits);
         trace.bind(session);
         response.setHeader(HEADER, trace.id());
         // 在业务流转换成 SSE error/done 事件之前捕获终态。取消订阅时同样只收尾一次。

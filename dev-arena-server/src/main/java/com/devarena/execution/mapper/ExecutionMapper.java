@@ -33,12 +33,13 @@ public interface ExecutionMapper {
     @Insert("""
             INSERT INTO agent_execution (execution_id, project_id, conversation_id, operation, status, error_code,
                     started_at, duration_ms, model_calls, tool_calls, reported_calls,
-                    input_tokens, output_tokens, total_tokens, steps)
+                    input_tokens, output_tokens, total_tokens, steps, budget)
             VALUES (#{info.executionId}, #{info.projectId}, #{conversationId}, #{info.operation}, #{info.status},
                     #{info.errorCode}, #{info.startedAt}, #{info.durationMs}, #{info.modelCalls}, #{info.toolCalls},
-                    #{info.reportedCalls}, #{info.inputTokens}, #{info.outputTokens}, #{info.totalTokens}, #{steps})
+                    #{info.reportedCalls}, #{info.inputTokens}, #{info.outputTokens}, #{info.totalTokens}, #{steps},
+                    #{budget})
             """)
-    void insert(Info info, Long conversationId, String steps);
+    void insert(Info info, Long conversationId, String steps, String budget);
 
     @Select("<script>" + COLUMNS + SCOPE + FILTERS + "ORDER BY e.id DESC LIMIT #{limit} OFFSET #{offset}</script>")
     List<Info> list(long projectId, ExecutionFilter filter, int offset, int limit);
@@ -46,8 +47,11 @@ public interface ExecutionMapper {
     @Select(COLUMNS + SCOPE + "AND e.execution_id = #{executionId}")
     Info find(long projectId, String executionId);
 
-    @Select("SELECT steps FROM agent_execution WHERE project_id = #{projectId} AND execution_id = #{executionId}")
-    String steps(long projectId, String executionId);
+    record Payload(String steps, String budget) {
+    }
+
+    @Select("SELECT steps, budget FROM agent_execution WHERE project_id = #{projectId} AND execution_id = #{executionId}")
+    Payload payload(long projectId, String executionId);
 
     @Select("""
             <script>

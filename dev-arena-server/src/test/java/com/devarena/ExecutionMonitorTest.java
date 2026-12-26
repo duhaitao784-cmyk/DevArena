@@ -44,7 +44,7 @@ class ExecutionMonitorTest {
     private static final ExecutionFilter ALL = new ExecutionFilter(null, null, null);
     private final ChatSession session = new ChatSession("room", "study-room");
     private final InMemoryExecutionStore records = new InMemoryExecutionStore();
-    private final ExecutionMonitor monitor = new ExecutionMonitor(records, "deepseek");
+    private final ExecutionMonitor monitor = new ExecutionMonitor(records, "deepseek", TestExecutions.LIMITS);
 
     @Test
     void takesOnlyTheLastValidCumulativeUsageAndSeparatesConcurrentStreams() {
@@ -75,7 +75,7 @@ class ExecutionMonitorTest {
     void cancellationFinalizesTheUnfinishedCallWithItsLastReportedUsage() {
         var store = mock(ExecutionStore.class);
         var response = new MockHttpServletResponse();
-        var stream = new ExecutionMonitor(store, "openai").stream(session, response,
+        var stream = new ExecutionMonitor(store, "openai", TestExecutions.LIMITS).stream(session, response,
                 trace -> trace.begin(ClientAgent.ROLE, Operation.STREAM_CHAT)
                         .stream(() -> Flux.just(chunk(5, 1)).concatWith(Flux.never())));
         StepVerifier.create(stream).expectNext("x").thenCancel().verify();
@@ -109,7 +109,7 @@ class ExecutionMonitorTest {
     void telemetryOutageCannotReplaceABusinessResultOrExposeSql(CapturedOutput output) {
         var unavailable = mock(ExecutionStore.class);
         doThrow(new DataAccessResourceFailureException("private-sql")).when(unavailable).save(any(), isNull());
-        var recorder = new ExecutionMonitor(unavailable, "none");
+        var recorder = new ExecutionMonitor(unavailable, "none", TestExecutions.LIMITS);
         var response = new MockHttpServletResponse();
         String result = recorder.run(Operation.CHAT, response, trace -> {
             trace.bind(session);

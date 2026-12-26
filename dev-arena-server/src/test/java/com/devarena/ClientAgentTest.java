@@ -2,9 +2,10 @@ package com.devarena;
 
 import java.io.IOException;
 
-import com.devarena.agent.client.ClientAgent;
-import com.devarena.conversation.model.ChatTurn;
+import com.devarena.conversation.service.ChatService;
 import com.devarena.conversation.service.ChatSessionService;
+import com.devarena.execution.model.ExecutionDetail.Operation;
+import com.devarena.execution.model.ExecutionTrace;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +19,7 @@ import tools.jackson.databind.JsonNode;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 在回环地址上模拟模型提供商，覆盖 Spring AI 和 SDK 的实际 HTTP 请求。 */
-@SpringBootTest(properties = {"spring.ai.openai.max-retries=0", "spring.ai.openai.timeout=5s"})
+@SpringBootTest(properties = "spring.ai.openai.timeout=5s")
 @ActiveProfiles("openai")
 class ClientAgentTest extends ChatProviderTest {
 
@@ -30,7 +31,7 @@ class ClientAgentTest extends ChatProviderTest {
     }
 
     @Autowired
-    ClientAgent agent;
+    ChatService chat;
 
     @Autowired
     ChatSessionService sessions;
@@ -51,8 +52,8 @@ class ClientAgentTest extends ChatProviderTest {
     @Test
     void sendsRoleAndHistoryAcrossStreamingAndBlockingCalls() {
         String question = "有多少座位？请保留 {seatCount} 这个占位符";
-        var session = ChatTurn.empty(sessions.resolve("one", null));
-        StepVerifier.create(agent.stream(new ClientAgent.Context(session, question), TestExecutions.client()))
+        var session = sessions.resolve("one", null);
+        StepVerifier.create(chat.stream(session, question, trace(Operation.STREAM_CHAT)))
                 .expectNext("共有", "120 个座位。")
                 .verifyComplete();
         assertThat(provider.lastRequest().get("model").asString()).isEqualTo("local-test-model");
@@ -64,7 +65,7 @@ class ClientAgentTest extends ChatProviderTest {
                 .doesNotContain(question, "{seatCount}");
         assertThat(messages.get(1).get("content").asString()).isEqualTo(question);
 
-        assertThat(agent.execute(new ClientAgent.Context(session, "如何预约？"), TestExecutions.client())).isEqualTo("现在靠手写登记。");
+        assertThat(chat.chat(session, "如何预约？", trace(Operation.CHAT))).isEqualTo("现在靠手写登记。");
         messages = provider.lastRequest().get("messages");
         assertThat(messages.size()).isEqualTo(4);
         assertThat(messages.get(0).get("content").asString()).isEqualTo(system);
@@ -73,8 +74,7 @@ class ClientAgentTest extends ChatProviderTest {
         assertThat(messages.get(2).get("content").asString()).isEqualTo("共有120 个座位。");
         assertThat(messages.get(3).get("content").asString()).isEqualTo("如何预约？");
 
-        agent.execute(new ClientAgent.Context(ChatTurn.empty(sessions.resolve("two", "tea-shop")), "新会话"),
-                TestExecutions.client());
+        chat.chat(sessions.resolve("two", "tea-shop"), "新会话", trace(Operation.CHAT));
         assertThat(provider.lastRequest().get("messages").size()).isEqualTo(2);
         assertThat(provider.lastRequest().at("/messages/0/content").asString())
                 .contains("林店长", "茶饮店自提点单系统").doesNotContain("王经理", "自习室", "5000 元");
@@ -82,9 +82,9 @@ class ClientAgentTest extends ChatProviderTest {
 
     @Test
     void limitsHistoryToTenCompleteExchanges() {
-        var session = ChatTurn.empty(sessions.resolve("long-session", "study-room"));
+        var session = sessions.resolve("long-session", "study-room");
         for (int i = 1; i <= 12; i++) {
-            agent.execute(new ClientAgent.Context(session, "第 " + i + " 轮"), TestExecutions.client());
+            chat.chat(session, "第 " + i + " 轮", trace(Operation.CHAT));
         }
         JsonNode messages = provider.lastRequest().get("messages");
         // 系统提示词、前十轮问答、本轮问题。
@@ -92,5 +92,9 @@ class ClientAgentTest extends ChatProviderTest {
         assertThat(messages.get(0).get("role").asString()).isEqualTo("system");
         assertThat(messages.get(1).get("content").asString()).isEqualTo("第 2 轮");
         assertThat(messages.get(21).get("content").asString()).isEqualTo("第 12 轮");
+    }
+
+    private ExecutionTrace trace(Operation operation) {
+        return new ExecutionTrace(operation, "openai", TestExecutions.LIMITS);
     }
 }

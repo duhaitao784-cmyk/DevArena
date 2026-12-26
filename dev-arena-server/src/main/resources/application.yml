@@ -3,6 +3,13 @@ server:
   port: 8080
 
 devarena:
+  execution:
+    # 一次请求内所有角色和工具轮次共享，timeout-ms 小于 MVC 异步请求超时。
+    max-model-calls: ${DEVARENA_MAX_MODEL_CALLS:5}
+    max-tool-calls: ${DEVARENA_MAX_TOOL_CALLS:4}
+    max-total-tokens: ${DEVARENA_MAX_TOTAL_TOKENS:32768}
+    max-output-tokens: ${DEVARENA_MAX_OUTPUT_TOKENS:4096}
+    timeout-ms: ${DEVARENA_EXECUTION_TIMEOUT_MS:90000}
   scenarios:
     # 指向包含各场景子目录的根目录。留空时自动寻找 dev-arena-scenarios。
     path: ${DEVARENA_SCENARIOS_PATH:}

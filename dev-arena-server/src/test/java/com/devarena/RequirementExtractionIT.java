@@ -44,8 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room",
-        "spring.ai.retry.max-attempts=1"})
+@SpringBootTest(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
 @ActiveProfiles({"deepseek", "mysql"})
 @AutoConfigureMockMvc
 class RequirementExtractionIT extends MySqlIntegrationTestSupport {

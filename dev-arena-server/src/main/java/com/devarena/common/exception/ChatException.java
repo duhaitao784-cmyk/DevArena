@@ -29,7 +29,11 @@ public class ChatException extends ApiException {
                 "该会话已绑定其他场景，请使用新的会话 ID 切换场景", null);
     }
 
-    public static ChatException modelFailure(Throwable cause) {
+    public static ApiException modelFailure(Throwable cause) {
+        // 应用层预算错误由服务端产生，保留其状态和错误码。
+        if (cause instanceof ApiException api) {
+            return api;
+        }
         Throwable root = NestedExceptionUtils.getMostSpecificCause(cause);
         // 上游异常正文可能包含请求内容或凭据，日志和响应只使用可控信息。
         log.warn("Model call failed ({})", root.getClass().getName());

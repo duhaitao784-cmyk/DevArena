@@ -10,7 +10,8 @@ spring:
         thinking:
           type: disabled
     retry:
-      max-attempts: 2
+      # Spring AI 2.1.1 将此值传给 maxRetries。设为 0，防止自动重试绕过执行预算。
+      max-attempts: 0
 
 # 重试监听器会输出上游错误正文。由 ChatException 统一记录异常类型。
 logging:

@@ -1,0 +1,73 @@
+# 先用 demo,mysql 运行。保留默认值，或临时加 --devarena.execution.max-model-calls=2 对照效果。
+# 从第 2 步开始会创建练习。真实模型的工具选择可能不同，也会产生费用。
+@baseUrl = http://127.0.0.1:8080/api/v1
+
+### 1. 查询当前服务端限制。这个请求不需要 MySQL，也不会调用模型
+GET {{baseUrl}}/executions/limits
+
+> {%
+    client.assert(response.status === 200, "请确认已启动 V0.4.4 后端");
+    client.global.set("budgetCalls", String(response.body.maxModelCalls));
+%}
+
+### 2. 采访王经理，生成一条带编号的草稿
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{
+  "scenarioId": "study-room",
+  "message": "最多可以提前几天预约？"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.analysisStatus === "COMPLETED", "建议用 demo,mysql 体验");
+    client.assert(response.body.extraction.createdCount === 1, "需要一条预约规则草稿");
+    client.global.set("budgetProject", String(response.body.chat.projectId));
+    client.global.set("budgetSession", response.body.chat.sessionId);
+    client.global.set("budgetRequirement", String(response.body.extraction.created[0].id));
+%}
+
+### 3. 按关键词查历史，演示模型需要 3 次调用。上限为 2 时预期返回 429
+POST {{baseUrl}}/projects/{{budgetProject}}/requirements/ask
+Content-Type: application/json
+
+{
+  "question": "请查“预约”的版本历史"
+}
+
+> {%
+    const limited = client.global.get("budgetCalls") === "2";
+    client.assert(limited ? response.status === 429 && response.body.code === "MODEL_CALL_LIMIT" : response.status === 200,
+        "请使用演示模式和示例中的两组预算");
+    client.global.set("budgetSearch", response.headers.valueOf("X-Execution-Id"));
+%}
+
+### 4. 对比 limits 与 execution，查看实际运行过的模型和工具
+GET {{baseUrl}}/projects/{{budgetProject}}/executions/{{budgetSearch}}
+
+### 5. 直接给出编号，跳过搜索，只需 2 次模型调用和 1 次工具调用
+POST {{baseUrl}}/projects/{{budgetProject}}/requirements/ask
+Content-Type: application/json
+
+{
+  "question": "请查需求 {{budgetRequirement}} 的版本历史"
+}
+
+> {%
+    client.assert(response.status === 200, "请确认模型调用次数至少为 2 且允许查询工具");
+    client.global.set("budgetDirect", response.headers.valueOf("X-Execution-Id"));
+%}
+
+### 6. 新请求独立计数。即使第 3 步超限，这次也能成功
+GET {{baseUrl}}/projects/{{budgetProject}}/executions/{{budgetDirect}}
+
+> {%
+    const run = response.body.execution;
+    client.assert(run.status === "SUCCEEDED" && run.modelCalls === 2 && run.toolCalls === 1, "请核对演示模型的调用步骤");
+%}
+
+### 7. 汇总两次问答，查看成功、失败和实际调用次数
+GET {{baseUrl}}/projects/{{budgetProject}}/executions/summary?operation=ASK_REQUIREMENTS
+
+### 8. 确认问答没有向采访历史追加消息
+GET {{baseUrl}}/projects/{{budgetProject}}/conversations/{{budgetSession}}/messages

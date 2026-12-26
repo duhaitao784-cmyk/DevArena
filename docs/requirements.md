@@ -137,6 +137,7 @@ Content-Type: application/json
 | `INCOMPLETE_HISTORY` | 核对会话内的消息序号和发言角色，避免用残缺记录提取 |
 | `EXTRACTION_BUSY`、`EXTRACTION_CONFLICT` | 当前会话正在提取或另一进程已保存本批。先查需求列表，再决定是否继续 |
 | `INVALID_EXTRACTION` | 模型返回格式有误、引文不符或数字缺乏依据。本批未提交，可以重试 |
+| `MODEL_CALL_LIMIT`、`TOKEN_BUDGET_EXCEEDED`、`OUTPUT_TOKEN_LIMIT`、`EXECUTION_TIMEOUT` | 本批未提交。先核对[执行预算](budgets.md)和调用详情，再单独提取 |
 | `MODEL_ERROR`、`MODEL_TIMEOUT`、`DATABASE_UNAVAILABLE` | 检查模型或 MySQL 的可用性。重试模型请求可能再次产生费用 |
 
 单个后端会阻止同一会话同时提取。多个后端同时处理同一批问答时，数据库只接受先提交的一份结果，模型服务仍可能收到多次请求。

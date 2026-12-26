@@ -12,8 +12,11 @@ import com.devarena.execution.model.ExecutionDetail.Status;
 import com.devarena.execution.model.ExecutionDetail.Step;
 import com.devarena.execution.model.ExecutionDetail.Tokens;
 import org.springframework.ai.chat.metadata.EmptyUsage;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.metadata.ToolMetadata;
@@ -26,15 +29,33 @@ public final class AgentActivity {
     private final String agentId;
     private final Operation operation;
     private final String provider;
+    private final ExecutionBudget budget;
     private final long started = System.nanoTime();
     private final List<Call> calls = new ArrayList<>();
     private Pending pending;
     private boolean skipped;
 
-    AgentActivity(String agentId, Operation operation, String provider) {
+    AgentActivity(String agentId, Operation operation, String provider, ExecutionBudget budget) {
         this.agentId = agentId;
         this.operation = operation;
         this.provider = provider;
+        this.budget = budget;
+    }
+
+    public void checkTime() {
+        budget.checkTime();
+    }
+
+    public void requireCapacity(int models, int tools) {
+        budget.requireCapacity(models, tools);
+    }
+
+    /** 只对本轮设置剩余额度，保留模型、思考模式和工具权限等原选项。 */
+    public ChatOptions.Builder<?> outputOptions() {
+        int limit = budget.outputLimit();
+        return "openai".equals(provider)
+                ? OpenAiChatOptions.builder().maxCompletionTokens(limit)
+                : ChatOptions.builder().maxTokens(limit);
     }
 
     public void skip() {
@@ -42,8 +63,9 @@ public final class AgentActivity {
     }
 
     public ChatResponse model(Supplier<ChatResponse> request) {
+        budget.startModel();
         begin(Kind.MODEL, provider);
-        var response = request.get();
+        var response = budget.blocking(request);
         observe(response);
         complete();
         return response;
@@ -55,8 +77,9 @@ public final class AgentActivity {
 
     public Flux<String> stream(Supplier<Flux<ChatResponse>> request) {
         return Flux.defer(() -> {
+            budget.startModel();
             begin(Kind.MODEL, provider);
-            return request.get().doOnNext(this::observe)
+            return budget.streaming(request.get()).doOnNext(this::observe)
                     .mapNotNull(AgentActivity::text).filter(StringUtils::hasLength)
                     .doOnComplete(this::complete);
         });
@@ -91,8 +114,9 @@ public final class AgentActivity {
             }
 
             private String invoke(Supplier<String> action) {
+                budget.startTool();
                 begin(Kind.TOOL, getToolDefinition().name());
-                String result = action.get();
+                String result = budget.blocking(action);
                 complete();
                 return result;
             }
@@ -104,10 +128,15 @@ public final class AgentActivity {
     }
 
     private synchronized void observe(ChatResponse response) {
-        if (pending == null || response == null || response.getMetadata() == null) {
+        if (pending == null || response == null) {
             return;
         }
-        var usage = response.getMetadata().getUsage();
+        // 截断信号可能比分片末尾的用量先到，收尾时再拒绝不完整的结果。
+        if (response.getResult() != null && response.getResult().getMetadata().getFinishReasonCategory()
+                == FinishReasonCategory.TRUNCATED) {
+            pending.truncated = true;
+        }
+        var usage = response.getMetadata() == null ? null : response.getMetadata().getUsage();
         if (usage == null || usage instanceof EmptyUsage) {
             return;
         }
@@ -117,10 +146,16 @@ public final class AgentActivity {
         if (input != null && output != null && total != null && input >= 0 && output >= 0 && total >= 0) {
             // 流中的用量是累计值，保留最后一次有效上报，不能对所有分片求和。
             pending.usage = new Tokens(input, output, total);
+            budget.checkUsage(pending.usage);
         }
     }
 
     private synchronized void complete() {
+        if (pending != null && pending.type == Kind.MODEL) {
+            budget.completeModel(pending.usage, pending.truncated);
+        } else {
+            budget.checkTime();
+        }
         finishCall(Status.SUCCEEDED, null);
     }
 
@@ -147,6 +182,7 @@ public final class AgentActivity {
         private final String name;
         private final long started = System.nanoTime();
         private Tokens usage;
+        private boolean truncated;
 
         private Pending(Kind type, String name) {
             this.type = type;

@@ -22,6 +22,7 @@ public final class ExecutionTrace {
     private final long started = System.nanoTime();
     private final Operation operation;
     private final String provider;
+    private final ExecutionBudget budget;
     private final List<Step> steps = new ArrayList<>();
     private Long projectId;
     private Long conversationId;
@@ -29,9 +30,10 @@ public final class ExecutionTrace {
     private AgentActivity current;
     private String analysisError;
 
-    public ExecutionTrace(Operation operation, String provider) {
+    public ExecutionTrace(Operation operation, String provider, ExecutionLimits limits) {
         this.operation = operation;
         this.provider = provider;
+        this.budget = new ExecutionBudget(limits, started);
     }
 
     public String id() {
@@ -60,7 +62,7 @@ public final class ExecutionTrace {
         if (current != null) {
             steps.add(current.finish(Status.SUCCEEDED, null));
         }
-        current = new AgentActivity(role.info().id(), action, provider);
+        current = new AgentActivity(role.info().id(), action, provider, budget);
         return current;
     }
 
@@ -101,6 +103,6 @@ public final class ExecutionTrace {
         var info = new Info(id, projectId, sessionId, operation, status, errorCode, startedAt,
                 AgentActivity.elapsed(started), models, tools, reported,
                 reported == 0 ? null : input, reported == 0 ? null : output, reported == 0 ? null : total);
-        return new ExecutionDetail(info, List.copyOf(steps));
+        return new ExecutionDetail(info, List.copyOf(steps), budget.limits());
     }
 }

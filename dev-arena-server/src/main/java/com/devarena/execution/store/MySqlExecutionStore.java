@@ -8,6 +8,7 @@ import com.devarena.execution.model.ExecutionDetail;
 import com.devarena.execution.model.ExecutionDetail.Info;
 import com.devarena.execution.model.ExecutionDetail.Step;
 import com.devarena.execution.model.ExecutionFilter;
+import com.devarena.execution.model.ExecutionLimits;
 import com.devarena.execution.model.ExecutionSummary;
 import com.devarena.project.service.ProjectService;
 import org.springframework.context.annotation.Profile;
@@ -30,7 +31,8 @@ public class MySqlExecutionStore implements ExecutionStore {
 
     @Override
     public void save(ExecutionDetail detail, Long conversationId) {
-        records.insert(detail.execution(), conversationId, json.writeValueAsString(detail.steps()));
+        records.insert(detail.execution(), conversationId, json.writeValueAsString(detail.steps()),
+                json.writeValueAsString(detail.limits()));
     }
 
     @Override
@@ -44,8 +46,11 @@ public class MySqlExecutionStore implements ExecutionStore {
         if (info == null) {
             throw ExecutionStore.notFound();
         }
-        var steps = json.readValue(records.steps(projectId, executionId), Step[].class);
-        return new ExecutionDetail(info, List.of(steps));
+        var payload = records.payload(projectId, executionId);
+        var steps = json.readValue(payload.steps(), Step[].class);
+        // 旧记录没有预算快照，不用当前配置回填历史。
+        var limits = payload.budget() == null ? null : json.readValue(payload.budget(), ExecutionLimits.class);
+        return new ExecutionDetail(info, List.of(steps), limits);
     }
 
     @Override

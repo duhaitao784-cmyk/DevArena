@@ -2,7 +2,7 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 支持[双角色采访](docs/agents.md)、[需求问答](docs/tools.md)、审核需求、追溯变更和导出已确认的需求清单。V0.4.3 新增 [Agent 执行记录](docs/executions.md)，可以查看每次采访或问答调用了几次模型、哪些工具花了多久，以及失败发生在哪一步。
+当前 [Java 后端](dev-arena-server/) 支持[双角色采访](docs/agents.md)、[需求问答](docs/tools.md)、审核需求、追溯变更和导出已确认的需求清单。V0.4.4 支持为 Agent 设置[执行预算](docs/budgets.md)，可以限制模型和工具调用次数、Token 用量和执行时间，再通过[执行记录](docs/executions.md)核对实际消耗。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -44,7 +44,7 @@ Set-Location .\dev-arena-server
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --wait mysql
 ```
 
-后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建七张业务表和一张迁移记录表。已有库会自动升至 V4，保留原有需求和历史记录。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
+后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建七张业务表和一张迁移记录表。已有库会自动升至 V5，保留原有需求和历史记录。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
 
 ## 体验重启后续聊
 
@@ -92,6 +92,12 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --w
 用 `demo,mysql` 启动后，在 IDEA 中运行 [executions.http](dev-arena-server/executions.http) 的前 4 步。先采访王经理，再查“预约”的版本历史。展开第 4 步的 `steps[0].calls`，可以看到模型在搜索需求、查询版本两次工具调用之间如何继续处理问题。
 
 聊天、联合采访、提取和问答会在响应头返回 `X-Execution-Id`。用它查询 `GET /api/v1/projects/{projectId}/executions/{executionId}`，用 `GET /api/v1/projects/{projectId}/executions/summary` 查看累计指标。未启用 MySQL 时使用 `/api/v1/executions`，只保留最近 100 次执行。模型未上报用量时 Token 显示为 `null`。筛选、统计口径和重试方式见[执行记录指南](docs/executions.md)。
+
+## 限制一次执行的用量
+
+用 `GET /api/v1/executions/limits` 查看当前预算。默认每次执行最多调用 5 次模型、4 次工具，累计 Token 上限为 32,768，单次输出上限为 4,096，执行时限为 90 秒。联合采访的两个角色共享同一份预算。总量按模型已上报的用量检查，实际费用以服务商账单为准。
+
+在 IDEA 的程序参数中临时填写 `--spring.profiles.active=demo,mysql --devarena.execution.max-model-calls=2`，启动后按顺序执行 [budgets.http](dev-arena-server/budgets.http)。第 3 步按关键词查历史会达到调用上限，第 5 步直接给出需求编号就能成功。长期配置可写入本地 `.env`，详见[执行预算指南](docs/budgets.md)。
 
 ## 从采访中提取需求草稿
 
@@ -302,8 +308,10 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 | 请求的场景不存在 | 404 `SCENARIO_NOT_FOUND` | 建立流之前返回相同的 JSON 错误 |
 | 已有会话指定了另一个有效场景 | 409 `SESSION_SCENARIO_MISMATCH` | 建立流之前返回相同的 JSON 错误 |
 | 同一会话仍在回复 | 409 `SESSION_BUSY` | `error` 事件 |
+| 累计用量超限或输出被截断 | 429 `TOKEN_BUDGET_EXCEEDED` 或 `OUTPUT_TOKEN_LIMIT` | `error` 事件，不发送 `done` |
 | 模型调用失败 | 502 `MODEL_ERROR` | `error` 事件 |
 | 模型响应超时 | 504 `MODEL_TIMEOUT` | `error` 事件 |
+| 本次执行到达截止时间 | 504 `EXECUTION_TIMEOUT` | `error` 事件 |
 
 ## 工程与测试
 

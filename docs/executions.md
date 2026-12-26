@@ -4,7 +4,7 @@
 
 ## 在 IDEA 中核对一次问答
 
-1. 按[数据库指南](database.md)启动 MySQL。运行 `DevArenaApplication` 时可以临时添加程序参数 `--spring.profiles.active=demo,mysql`。已有数据库会自动升级到 V4，无需修改 `.env`。
+1. 按[数据库指南](database.md)启动 MySQL。运行 `DevArenaApplication` 时可以临时添加程序参数 `--spring.profiles.active=demo,mysql`。已有数据库会自动升级到 V5，无需修改 `.env`。本示例使用默认预算。
 2. 打开 [executions.http](../dev-arena-server/executions.http)，顺序运行第 1 至 4 步。第 1 步新建练习，后续请求会自动读取项目、会话和执行 ID。第 2 步的 `steps` 先是甲方 `client`，再是分析员 `requirement-analyst`。
 3. 第 3 步问“请查‘预约’的版本历史”。展开第 4 步响应中的 `steps[0].calls`，按表核对本地演示的结果。
 
@@ -20,12 +20,14 @@
 
 ## 查询执行记录
 
+在两种存储模式下都可以用 `GET /api/v1/executions/limits` 查询当前[执行预算](budgets.md)。单次详情中的 `limits` 是那次执行开始时的快照，修改配置后也会保留原值。V0.4.3 的历史记录没有快照，返回 `null`。
+
 启用 `mysql` 时，以下路径的前缀为 `/api/v1/projects/{projectId}/executions`。关闭 `mysql` 时用 `/api/v1/executions`，可配合普通聊天和流式聊天使用。把后缀拼在前缀后发送 GET 请求。
 
 | 后缀 | 返回内容 |
 | --- | --- |
 | 无 | 按记录写入顺序从新到旧返回摘要数组，包含 `executionId`、`startedAt`、状态、耗时和调用统计 |
-| `/{executionId}` | `execution` 是本次摘要，`steps` 是各角色的步骤，每个步骤的 `calls` 按实际顺序列出模型和工具调用 |
+| `/{executionId}` | `execution` 是本次摘要，`limits` 是预算快照，`steps` 是各角色的步骤，每个步骤的 `calls` 按实际顺序列出模型和工具调用 |
 | `/summary` | `executionCount`、各状态的数量、累计耗时、模型和工具调用次数、已报告的 Token 用量 |
 
 列表和汇总可以组合使用 `sessionId`、`operation`、`status`，条件之间取交集。列表还支持 `offset` 和 `limit`，默认从 0 开始取 50 条，每次可取 1 至 100 条。汇总计算符合筛选条件的全部记录。下面两条请求分别用于查最近的部分失败和统计一个项目的需求问答。
@@ -62,7 +64,7 @@ GET /api/v1/projects/1/executions/summary?operation=ASK_REQUIREMENTS
 ## 正确理解指标
 
 - `durationMs` 用单调时钟按毫秒计时，短调用可能为 0。执行时间包含步骤、业务校验和读写等开销，步骤时间包含内部调用。请勿把三层耗时相加。汇总是各次执行耗时之和，并发时可能超过实际经过的时间。
-- `modelCalls` 统计应用发起的 Spring AI 调用，包括本地演示、失败和取消时已经发起的调用。一次流式生成计一次，SDK 内部重试不会单独计数。演示模式的草稿提取使用本地规则，该步骤为零次模型调用。
+- `modelCalls` 统计应用发起的 Spring AI 调用，包括本地演示、失败和取消时已经发起的调用。一次流式生成计一次。两个适配器默认关闭自动重试，如自行启用，SDK 内部重试不会单独计数。演示模式的草稿提取使用本地规则，该步骤为零次模型调用。
 - `toolCalls` 统计进入工具回调的次数，包含实际执行后失败的工具。权限、参数或调用次数校验未通过时，工具没有执行，次数不会增加。
 - `reportedCalls` 是带有效用量的模型调用数。`inputTokens`、`outputTokens` 和 `totalTokens` 分别累计已上报的输入、输出和总量。流式响应取最后一次有效累计值。没有任何用量时，这三个字段为 `null`，演示模式就是这种情况。若 `reportedCalls < modelCalls`，只能看到部分用量。实际费用请以服务商账单为准。
 

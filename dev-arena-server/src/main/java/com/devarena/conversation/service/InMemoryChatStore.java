@@ -1,11 +1,17 @@
 package com.devarena.conversation.service;
 
+import java.util.List;
+
 import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.model.ChatTurn;
 import com.devarena.scenario.model.Scenario;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.session.CreateSessionRequest;
+import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.session.SessionService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -40,12 +46,23 @@ public class InMemoryChatStore implements ChatStore {
 
     @Override
     public ChatTurn load(ChatSession session) {
-        return ChatTurn.empty(session);
+        String id = session.sessionId();
+        long version = sessions.getEventVersion(id);
+        var history = sessions.getEvents(id, EventFilter.lastN(ChatTurn.HISTORY_LIMIT))
+                .stream().map(SessionEvent::getMessage).toList();
+        return new ChatTurn(session, version, history);
     }
 
     @Override
     public Long save(ChatTurn turn, String question, String answer) {
-        // 内存模式的历史由 SessionAdvisors 读写，不能重复追加。
+        // 模型和预算检查都通过后才成对追加，避免超时或截断的问答进入下一轮。
+        String id = turn.session().sessionId();
+        var messages = List.of(
+                SessionEvent.builder().sessionId(id).message(new UserMessage(question)).build(),
+                SessionEvent.builder().sessionId(id).message(new AssistantMessage(answer)).build());
+        if (!sessions.appendEvents(id, messages, turn.lastSequence())) {
+            throw ChatException.busy();
+        }
         return null;
     }
 }

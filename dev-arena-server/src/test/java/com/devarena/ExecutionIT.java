@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import com.devarena.conversation.service.ChatSessionService;
 import com.devarena.execution.ExecutionMonitor;
+import com.devarena.execution.model.ExecutionLimits;
 import com.devarena.project.dto.UpdateProjectRequest;
 import com.devarena.project.entity.Project;
 import com.devarena.project.service.ProjectService;
@@ -59,6 +60,8 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
         var session = sessions.resolve(UUID.randomUUID().toString(), "study-room");
         String project = "/api/v1/projects/" + session.projectId();
         String base = project + "/executions";
+        var currentLimits = read("/api/v1/executions/limits");
+        assertThat(json.treeToValue(currentLimits, ExecutionLimits.class)).isEqualTo(TestExecutions.LIMITS);
         var initial = read(base + "/summary");
         assertThat(initial.get("executionCount").asInt()).isZero();
         assertThat(initial.get("totalTokens").isNull()).isTrue();
@@ -67,6 +70,7 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
         String interview = run("/api/v1/workflows/interview", Map.of("sessionId", session.sessionId(),
                 "message", QUESTION));
         var detail = read(base + "/" + interview);
+        assertThat(detail.get("limits")).isEqualTo(currentLimits);
         var info = detail.get("execution");
         assertThat(info.get("executionId").asString()).isEqualTo(interview);
         assertThat(info.get("operation").asString()).isEqualTo("INTERVIEW");
@@ -122,6 +126,11 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
         assertThat(read(base + "/summary?status=SKIPPED").get("executionCount").asInt()).isOne();
         projects.update(session.projectId(), new UpdateProjectRequest(null, Project.Status.ARCHIVED));
         assertThat(read(base + "/" + interview)).isEqualTo(detail);
+        // V4 记录没有预算快照。即使当前有配置，详情也要如实返回未知。
+        jdbc.update("UPDATE agent_execution SET budget = NULL WHERE execution_id = ?", interview);
+        var legacy = read(base + "/" + interview);
+        assertThat(legacy.get("limits").isNull()).isTrue();
+        assertThat(legacy.get("steps")).isEqualTo(detail.get("steps"));
     }
 
     @Test

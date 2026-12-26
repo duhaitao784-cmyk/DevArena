@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 /** 只允许写入运行指标、受控名称与错误码，不持有模型消息、工具参数或异常对象。 */
-public record ExecutionDetail(Info execution, List<Step> steps) {
+public record ExecutionDetail(Info execution, List<Step> steps, ExecutionLimits limits) {
 
     public enum Operation { CHAT, STREAM_CHAT, INTERVIEW, EXTRACT_REQUIREMENTS, ASK_REQUIREMENTS }
 

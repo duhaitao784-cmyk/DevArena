@@ -37,7 +37,8 @@ public class AiRequirementExtractor implements RequirementExtractor {
         String data = JSON.writeValueAsString(turns);
         String response;
         try {
-            var request = client.prompt().messages(new SystemMessage(instructions), new UserMessage(data));
+            var request = client.prompt().messages(new SystemMessage(instructions), new UserMessage(data))
+                    .options(activity.outputOptions());
             response = activity.content(() -> request.call().chatResponse());
         } catch (RuntimeException ex) {
             throw ChatException.modelFailure(ex);

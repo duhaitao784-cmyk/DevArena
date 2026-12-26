@@ -71,6 +71,7 @@ public class RequirementExtractionService {
             }
             // 模型调用期间不持有数据库事务，聊天可以继续追加消息。
             var candidates = analyst.execute(batch, activity);
+            activity.checkTime();
             return requirements.saveDrafts(conversation, batch, candidates);
         } finally {
             active.remove(sessionId);

@@ -5,12 +5,14 @@ import java.util.UUID;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 /** 每个集成测试类都由 Testcontainers 单独启动 MySQL，禁止复用开发库。 */
 @Testcontainers
+@TestPropertySource("classpath:execution-defaults.properties")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 abstract class MySqlIntegrationTestSupport {
 

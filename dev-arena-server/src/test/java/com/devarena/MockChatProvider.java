@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -17,7 +18,16 @@ final class MockChatProvider implements AutoCloseable {
     static final String API_KEY = "local-test-key";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    record Completion(String text, int input, int output, String finishReason) {
+        String usage() {
+            return """
+                    {"prompt_tokens":%d,"completion_tokens":%d,"total_tokens":%d}
+                    """.formatted(input, output, input + output).strip();
+        }
+    }
+
     private final HttpServer server;
+    private final AtomicInteger requests = new AtomicInteger();
     private final String baseUrl;
     private volatile JsonNode lastRequest;
     private volatile Function<JsonNode, ?> responder = request -> "现在靠手写登记。";
@@ -38,6 +48,10 @@ final class MockChatProvider implements AutoCloseable {
         return lastRequest;
     }
 
+    int requestCount() {
+        return requests.get();
+    }
+
     void replyWith(String reply) {
         respondUsing(request -> reply);
     }
@@ -55,6 +69,7 @@ final class MockChatProvider implements AutoCloseable {
     private void complete(HttpExchange exchange) throws IOException {
         try (exchange) {
             JsonNode request = JSON.readTree(exchange.getRequestBody());
+            requests.incrementAndGet();
             lastRequest = request;
             Object reply = responder.apply(request);
             // 历史中可能保留上次失败的提问，只有本轮用户消息可以触发模拟故障。
@@ -72,22 +87,24 @@ final class MockChatProvider implements AutoCloseable {
                          "finish_reason":"tool_calls"}]}
                         """.formatted(JSON.writeValueAsString(calls)));
             } else if (request.path("stream").asBoolean(false)) {
+                var result = reply instanceof Completion value ? value : new Completion("120 个座位。", 13, 6, "stop");
                 respond(exchange, 200, "text/event-stream", """
                         data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[{"index":0,"delta":{"role":"assistant","content":"共有"}}]}
 
-                        data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[{"index":0,"delta":{"content":"120 个座位。"},"finish_reason":"stop"}]}
+                        data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[{"index":0,"delta":{"content":%s},"finish_reason":"%s"}]}
 
-                        data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[],"usage":{"prompt_tokens":13,"completion_tokens":6,"total_tokens":19}}
+                        data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[],"usage":%s}
 
                         data: [DONE]
 
-                        """);
+                        """.formatted(JSON.writeValueAsString(result.text()), result.finishReason(), result.usage()));
             } else {
+                var result = reply instanceof Completion value ? value : new Completion((String) reply, 11, 4, "stop");
                 respond(exchange, 200, "application/json", """
                         {"id":"c2","object":"chat.completion","created":1,"model":"local-test-model",
-                         "usage":{"prompt_tokens":11,"completion_tokens":4,"total_tokens":15},
-                         "choices":[{"index":0,"message":{"role":"assistant","content":%s},"finish_reason":"stop"}]}
-                        """.formatted(JSON.writeValueAsString(reply)));
+                         "usage":%s,
+                         "choices":[{"index":0,"message":{"role":"assistant","content":%s},"finish_reason":"%s"}]}
+                        """.formatted(result.usage(), JSON.writeValueAsString(result.text()), result.finishReason()));
             }
         }
     }

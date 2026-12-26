@@ -6,6 +6,7 @@ import java.util.UUID;
 import com.devarena.execution.model.ExecutionDetail;
 import com.devarena.execution.model.ExecutionDetail.Info;
 import com.devarena.execution.model.ExecutionFilter;
+import com.devarena.execution.model.ExecutionLimits;
 import com.devarena.execution.model.ExecutionSummary;
 import com.devarena.execution.store.ExecutionStore;
 import jakarta.validation.Valid;
@@ -20,16 +21,25 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping({"/api/v1/projects/{projectId}/executions", "/api/v1/executions"})
+@RequestMapping("/api/v1")
 public class ExecutionController {
 
+    private static final String PROJECT = "/projects/{projectId}/executions";
+    private static final String LOCAL = "/executions";
     private final ExecutionStore records;
+    private final ExecutionLimits limits;
 
-    public ExecutionController(ExecutionStore records) {
+    public ExecutionController(ExecutionStore records, ExecutionLimits limits) {
         this.records = records;
+        this.limits = limits;
     }
 
-    @GetMapping
+    @GetMapping("/executions/limits")
+    public ExecutionLimits limits() {
+        return limits;
+    }
+
+    @GetMapping({PROJECT, LOCAL})
     public List<Info> list(@PathVariable(required = false) @Positive Long projectId,
                           @Valid @ModelAttribute ExecutionFilter filter,
                           @RequestParam(defaultValue = "0") @Min(0) int offset,
@@ -37,13 +47,13 @@ public class ExecutionController {
         return records.list(projectId, filter, offset, limit);
     }
 
-    @GetMapping("/{executionId}")
+    @GetMapping({PROJECT + "/{executionId}", LOCAL + "/{executionId}"})
     public ExecutionDetail detail(@PathVariable(required = false) @Positive Long projectId,
                                   @PathVariable UUID executionId) {
         return records.detail(projectId, executionId.toString());
     }
 
-    @GetMapping("/summary")
+    @GetMapping({PROJECT + "/summary", LOCAL + "/summary"})
     public ExecutionSummary summary(@PathVariable(required = false) @Positive Long projectId,
                                     @Valid @ModelAttribute ExecutionFilter filter) {
         return records.summary(projectId, filter);

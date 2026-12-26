@@ -7,7 +7,10 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.devarena.agent.requirement.RequirementQuestionAnswerer;
+import com.devarena.agent.requirement.RequirementAnalystAgent;
 import com.devarena.execution.ExecutionMonitor;
+import com.devarena.execution.model.ExecutionDetail.Operation;
+import com.devarena.execution.model.ExecutionTrace;
 import com.devarena.requirement.entity.Requirement;
 import com.devarena.requirement.mapper.RequirementLookupMapper;
 import com.devarena.requirement.model.RequirementSource;
@@ -15,6 +18,8 @@ import com.devarena.tool.core.ToolRegistry;
 import com.devarena.tool.requirement.RequirementTools;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.deepseek.DeepSeekChatModel;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,13 +46,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 两个适配器都要覆盖工具的实际 HTTP 协议和上游错误脱敏。 */
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
-@TestPropertySource(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
+@TestPropertySource(locations = "classpath:execution-defaults.properties",
+        properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
 abstract class ChatProviderTest {
 
     @Autowired
     MockMvc mvc;
 
     abstract MockChatProvider provider();
+
+    private static void assertOutputCap(JsonNode request, ChatModel model, int expected) {
+        boolean deepseek = model instanceof DeepSeekChatModel;
+        assertThat(request.get(deepseek ? "max_tokens" : "max_completion_tokens").asInt()).isEqualTo(expected);
+        assertThat(request.has(deepseek ? "max_completion_tokens" : "max_tokens")).isFalse();
+    }
 
     @Test
     void tracksUsageIncludingTheLastEmptyStreamChunk(@Autowired ChatModel model) throws Exception {
@@ -57,9 +69,11 @@ abstract class ChatProviderTest {
                 """;
         var reply = mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk()).andReturn().getResponse();
+        assertOutputCap(provider().lastRequest(), model, 4096);
         var stream = mvc.perform(post("/api/v1/chat/stream").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(request().asyncStarted()).andReturn();
         var events = mvc.perform(asyncDispatch(stream)).andExpect(status().isOk()).andReturn().getResponse();
+        assertOutputCap(provider().lastRequest(), model, 4096);
         assertThat(events.getContentAsString(StandardCharsets.UTF_8)).containsOnlyOnce("event:done");
         String chatId = reply.getHeader(ExecutionMonitor.HEADER);
         String streamId = events.getHeader(ExecutionMonitor.HEADER);
@@ -108,12 +122,16 @@ abstract class ChatProviderTest {
             return "{\"answer\":\"可以提前 7 天预约。\",\"sources\":[{\"id\":37,\"version\":2}]}";
         });
         try {
-            var result = answerer.answer(835709L, "已经确认的预约规则有哪些？", TestExecutions.question());
+            var trace = new ExecutionTrace(Operation.ASK_REQUIREMENTS,
+                    model instanceof DeepSeekChatModel ? "deepseek" : "openai", TestExecutions.LIMITS);
+            var result = answerer.answer(835709L, "已经确认的预约规则有哪些？",
+                    trace.begin(RequirementAnalystAgent.ROLE, Operation.ASK_REQUIREMENTS));
             assertThat(result.answer()).isEqualTo("可以提前 7 天预约。");
             assertThat(result.sources()).containsExactly(source);
             assertThat(result.toolCalls()).hasSize(1);
             verify(lookup).search(835709L, "预约", true, 6, 0);
             assertThat(calls).hasSize(2);
+            calls.forEach(request -> assertOutputCap(request, model, 4096));
             var first = calls.getFirst();
             assertThat(first.get("model").asString()).isEqualTo("local-test-model");
             if (model instanceof DeepSeekChatModel) {
@@ -142,8 +160,42 @@ abstract class ChatProviderTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"length,11,OUTPUT_TOKEN_LIMIT", "stop,32768,TOKEN_BUDGET_EXCEEDED"})
+    void rejectsTruncatedOrOverBudgetTurnsBeforeTheyEnterMemory(String finish, int input, String code) throws Exception {
+        String body = """
+                {"sessionId":"budget-%s","message":"最多可以提前几天预约？"}
+                """.formatted(finish);
+        provider().respondUsing(request -> new MockChatProvider.Completion("未完成", input, 4, finish));
+        try {
+            var reply = mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value(code)).andReturn().getResponse();
+            var stream = mvc.perform(post("/api/v1/chat/stream").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(request().asyncStarted()).andReturn();
+            var events = mvc.perform(asyncDispatch(stream)).andExpect(status().isOk()).andReturn().getResponse();
+            assertThat(events.getContentAsString(StandardCharsets.UTF_8)).containsOnlyOnce("event:error")
+                    .contains(code).doesNotContain("event:done");
+            for (var failed : List.of(reply, events)) {
+                mvc.perform(get("/api/v1/executions/{id}", failed.getHeader(ExecutionMonitor.HEADER)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.execution.status").value("FAILED"))
+                        .andExpect(jsonPath("$.execution.errorCode").value(code))
+                        .andExpect(jsonPath("$.execution.totalTokens").value(input + 4))
+                        .andExpect(jsonPath("$.steps[0].calls[0].errorCode").value(code))
+                        .andExpect(jsonPath("$.limits.maxTotalTokens").value(32768));
+            }
+        } finally {
+            provider().replyWith("现在靠手写登记。");
+        }
+        mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        assertThat(provider().lastRequest().get("messages").size()).isEqualTo(2);
+    }
+
     @Test
     void hidesProviderErrorsInBothProtocols(CapturedOutput logs) throws Exception {
+        int before = provider().requestCount();
         String body = "{\"message\":\"模拟上游故障\"}";
         var response = mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadGateway())
@@ -173,6 +225,7 @@ abstract class ChatProviderTest {
             assertThat(detail.getContentAsString(StandardCharsets.UTF_8))
                     .doesNotContain("模拟上游故障", "private-detail", MockChatProvider.API_KEY);
         }
+        assertThat(provider().requestCount() - before).isEqualTo(2);
         assertThat(logs.getAll()).doesNotContain("private-detail", MockChatProvider.API_KEY, "王经理", "【经营背景】");
     }
 }

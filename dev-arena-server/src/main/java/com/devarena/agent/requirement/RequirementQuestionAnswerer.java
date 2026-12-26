@@ -10,10 +10,12 @@ import java.util.stream.Collectors;
 import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
 import com.devarena.execution.model.AgentActivity;
+import com.devarena.execution.model.ExecutionLimits;
 import com.devarena.requirement.vo.RequirementAnswer;
 import com.devarena.tool.core.ToolRegistry;
 import com.devarena.tool.requirement.RequirementTools;
 import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -41,7 +43,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Profile("mysql")
 public class RequirementQuestionAnswerer {
 
-    private static final int MAX_CALLS = 4;
     static final JsonMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -49,7 +50,7 @@ public class RequirementQuestionAnswerer {
 
     private final ToolCallingManager manager = ToolCallingManager.builder()
             .resolutionFallbackEnabled(false)
-            .maxTotalToolCalls(MAX_CALLS)
+            .maxTotalToolCalls(ExecutionLimits.TOOL_CEILING)
             .toolExecutionExceptionProcessor(error -> { throw error; })
             .build();
     private final ChatModel model;
@@ -70,29 +71,39 @@ public class RequirementQuestionAnswerer {
     }
 
     public RequirementAnswer answer(long projectId, String question, AgentActivity activity) {
-        // 保留各适配器的具体选项类型、模型和思考模式，逐次复制后再绑定本项目。
-        var builder = model.getOptions() instanceof ToolCallingChatOptions defaults
-                ? defaults.mutate() : ToolCallingChatOptions.builder();
-        var options = builder.toolCallbacks(callbacks.stream().map(activity::timed).toList())
-                .toolContext(RequirementTools.PROJECT_ID, projectId).build();
-        var prompt = new Prompt(List.of(new SystemMessage(instructions), new UserMessage(question)), options);
+        // 受引用校验约束，至少需要模型选择工具、执行查询、模型生成答案。
+        activity.requireCapacity(2, 1);
+        var tools = callbacks.stream().map(activity::timed).toList();
+        List<Message> history = List.of(new SystemMessage(instructions), new UserMessage(question));
         var evidence = new RequirementAnswerBuilder(projectId);
         var callIds = new HashSet<String>();
         while (true) {
+            // 每一轮都根据剩余预算建选项，保留适配器类型、思考模式和工具的项目范围。
+            var builder = model.getOptions() instanceof ToolCallingChatOptions defaults
+                    ? defaults.mutate() : ToolCallingChatOptions.builder();
+            var options = builder.combineWith(activity.outputOptions()).toolCallbacks(tools)
+                    .toolContext(RequirementTools.PROJECT_ID, projectId).build();
+            var prompt = new Prompt(history, options);
             var response = call(prompt, activity);
             if (response == null || response.getResults().size() != 1) {
                 throw invalidAnswer();
             }
             var message = response.getResults().getFirst().getOutput();
             if (!message.hasToolCalls()) {
-                return evidence.finish(message.getText());
+                var answer = evidence.finish(message.getText());
+                activity.checkTime();
+                return answer;
             }
+            // 先核对整组工具和接收查询结果所需的下一次模型调用。
+            activity.requireCapacity(1, message.getToolCalls().size());
             validate(message.getToolCalls(), callIds);
             try {
-                var history = manager.executeToolCalls(prompt, response).conversationHistory();
+                history = manager.executeToolCalls(prompt, response).conversationHistory();
                 evidence.record((ToolResponseMessage) history.getLast());
-                prompt = new Prompt(history, options);
             } catch (ToolExecutionException ex) {
+                if (ex.getCause() instanceof ApiException api) {
+                    throw api;
+                }
                 if (ex.getCause() instanceof DataAccessException error) {
                     throw ApiException.databaseUnavailable(error);
                 }
@@ -111,10 +122,6 @@ public class RequirementQuestionAnswerer {
     }
 
     private void validate(List<ToolCall> calls, Set<String> callIds) {
-        if (callIds.size() + calls.size() > MAX_CALLS) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "TOOL_CALL_LIMIT",
-                    "本次问答的工具调用次数已达上限，请缩小问题范围");
-        }
         for (var call : calls) {
             if (!"function".equals(call.type()) || call.name() == null || !allowed.contains(call.name())) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "TOOL_NOT_ALLOWED", "模型请求了未授权的工具");

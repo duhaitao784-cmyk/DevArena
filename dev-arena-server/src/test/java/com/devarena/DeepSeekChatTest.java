@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.ai.retry.backoff.initial-interval=10ms")
+@SpringBootTest
 @ActiveProfiles("deepseek")
 class DeepSeekChatTest extends ChatProviderTest {
 

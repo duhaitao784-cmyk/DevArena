@@ -2,6 +2,8 @@ package com.devarena.agent.requirement;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.devarena.TestExecutions;
@@ -10,6 +12,8 @@ import com.devarena.common.exception.ApiException;
 import com.devarena.execution.model.ExecutionDetail;
 import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.execution.model.ExecutionDetail.Status;
+import com.devarena.execution.model.ExecutionLimits;
+import com.devarena.execution.model.ExecutionTrace;
 import com.devarena.requirement.entity.Requirement;
 import com.devarena.requirement.mapper.RequirementLookupMapper;
 import com.devarena.requirement.model.RequirementSource;
@@ -18,6 +22,7 @@ import com.devarena.tool.requirement.RequirementTools;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
@@ -65,6 +70,18 @@ class RequirementQuestionAnswererTest {
                 .isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> new ToolRegistry(List.of(tools, new RequirementTools(lookup))))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,4,MODEL_CALL_LIMIT", "2,0,TOOL_CALL_LIMIT"})
+    void rejectsInsufficientBudgetsWithoutSendingTheQuestion(int models, int toolsAllowed, String code) {
+        var trace = new ExecutionTrace(Operation.ASK_REQUIREMENTS, "test",
+                new ExecutionLimits(models, toolsAllowed, 100, 20, 5000));
+        var activity = trace.begin(RequirementAnalystAgent.ROLE, Operation.ASK_REQUIREMENTS);
+        assertThatThrownBy(() -> answerer.answer(5, "查需求", activity))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.error().code()).isEqualTo(code));
+        assertThat(trace.finish(Status.FAILED, code).execution().modelCalls()).isZero();
+        verifyNoInteractions(model, lookup);
     }
 
     @Test
@@ -163,6 +180,33 @@ class RequirementQuestionAnswererTest {
         assertThat(detail.execution().toolCalls()).isEqualTo(4);
         assertThat(sequence.get()).isEqualTo(5);
         verify(lookup, times(4)).search(5, "", false, 6, 0);
+    }
+
+    @Test
+    void timeoutDuringLookupStopsTheToolLoopAndRecordsOnlyTheStartedCalls() throws Exception {
+        var interrupted = new CountDownLatch(1);
+        when(model.call(any(Prompt.class))).thenReturn(request(call("a", RequirementTools.SEARCH, "{}")));
+        when(lookup.search(5, "", false, 6, 0)).thenAnswer(invocation -> {
+            try {
+                new CountDownLatch(1).await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                interrupted.countDown();
+                Thread.currentThread().interrupt();
+            }
+            return List.of();
+        });
+        var trace = new ExecutionTrace(Operation.ASK_REQUIREMENTS, "test",
+                new ExecutionLimits(2, 1, 100, 20, 750));
+        var activity = trace.begin(RequirementAnalystAgent.ROLE, Operation.ASK_REQUIREMENTS);
+        assertThatThrownBy(() -> answerer.answer(5, "查需求", activity))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.error().code()).isEqualTo("EXECUTION_TIMEOUT"));
+        assertThat(interrupted.await(2, TimeUnit.SECONDS)).isTrue();
+        verify(model).call(any(Prompt.class));
+        var detail = trace.finish(Status.FAILED, "EXECUTION_TIMEOUT");
+        assertThat(detail.execution().toolCalls()).isOne();
+        var tool = detail.steps().getFirst().calls().getLast();
+        assertThat(tool.status()).isEqualTo(Status.FAILED);
+        assertThat(tool.errorCode()).isEqualTo("EXECUTION_TIMEOUT");
     }
 
     @Test
