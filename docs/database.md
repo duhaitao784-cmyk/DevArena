@@ -1,6 +1,6 @@
 # DevArena 本地数据库
 
-V0.3.3 在原有五张业务表中增加了提取进度、需求类型和甲方原话。启用 `mysql` 后，后端启动时会将已有 V1 库升级到 V2，无需重建数据卷或手动执行 SQL。项目、会话、问答和草稿可以跨重启恢复。详见[训练项目与会话指南](projects.md)和[需求提取指南](requirements.md)。
+V0.3.4 复用已有的需求表和变更表。启用 `mysql` 后，后端启动时会将已有 V1 库升级到 V2。已经在使用 V2 的项目可以直接审核原有草稿，无需重建数据卷或手动执行 SQL。详见[训练项目与会话指南](projects.md)和[需求提取与审核指南](requirements.md)。
 
 ## 首次启动
 
@@ -96,6 +96,19 @@ ORDER BY r.id DESC
 LIMIT 20;
 ```
 
+执行 [review.http](../dev-arena-server/review.http) 后，可用以下只读查询核对版本、审核原因和每一版的需求状态。每次成功操作会同时更新 `requirement` 并追加一条 `requirement_change` 记录。示例中最新一版为 5，状态为 `CONFIRMED`。
+
+```sql
+SELECT r.project_id, r.id AS requirement_id, r.version AS current_version,
+       rc.version, rc.change_type, rc.reason,
+       rc.snapshot ->> '$.status' AS status_at_version,
+       rc.snapshot ->> '$.description' AS description_at_version
+FROM requirement r
+JOIN requirement_change rc ON rc.requirement_id = r.id
+ORDER BY r.id DESC, rc.version DESC
+LIMIT 20;
+```
+
 ## 代码与测试
 
 每张表对应一个实体和一个继承 `BaseMapper` 的接口，例如 [Project](../dev-arena-server/src/main/java/com/devarena/project/entity/Project.java) 和 [ProjectMapper](../dev-arena-server/src/main/java/com/devarena/project/mapper/ProjectMapper.java)。MySQL 生成自增主键和时间戳。插入后可从实体获取主键，需读取数据库默认值时可按主键重新查询。
@@ -109,7 +122,7 @@ LIMIT 20;
 | 命令 | 覆盖范围 |
 | --- | --- |
 | `.\mvnw.cmd clean verify` | 常规测试和打包，无需启动 Docker。 |
-| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java) 和 [RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)，要求 Docker 可用。 |
+| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java) 和 [RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)，要求 Docker 可用。 |
 
 `mysql-it` 是 Maven 的集成测试开关，`mysql` 是应用运行时的 Spring Profile。集成测试用 Testcontainers 启动独立的 MySQL 容器，使用随机端口和临时密码，结束后清理。无需提前启动开发库或配置模型密钥。
 

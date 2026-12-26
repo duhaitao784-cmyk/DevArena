@@ -2,9 +2,9 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 支持创建训练项目、管理多段会话和查询完整问答。V0.3.3 可以从已保存的采访中提取需求草稿，逐条核对甲方原话。启用 MySQL 后，重启后端也能继续采访和提取。
+当前 [Java 后端](dev-arena-server/) 支持创建训练项目、管理多段会话和从采访中提取需求草稿。V0.3.4 支持对照甲方原话修改、确认或驳回草稿，并查看每次操作留下的版本记录。启用 MySQL 后，重启后端也能接着练习。
 
-项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。
+项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
 ## 启动本地演示
 
@@ -72,6 +72,19 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --w
 | 9、10 | 追问预算，再次提取 | 仅处理新增的一轮 |
 
 使用 `deepseek,mysql` 或 `openai,mysql` 时，提取器会通过 Spring AI 把所选会话中尚未处理的问答发送给模型服务，每批最多 10 轮。普通聊天不会自动触发额外的提取请求。结果统一标记为 `DRAFT`，仍需人工核对。详见[需求提取与原文核对](docs/requirements.md)。
+
+## 审核需求并查看历史版本
+
+在 `demo,mysql` 下按顺序执行 [review.http](dev-arena-server/review.http) 的 9 个请求。它会创建独立练习，自动保存 ID 和版本号。已有 V0.3.3 数据库可以直接使用。
+
+| 请求编号 | 操作 | 预期结果 |
+| --- | --- | --- |
+| 1、2 | 询问取消时限并提取草稿 | 王经理希望提前 30 分钟取消，具体时长可协商 |
+| 3 至 5 | 驳回、重新打开、修改表述 | 依次生成第 2、3、4 版，甲方原话不变 |
+| 6、7 | 先从旧页面尝试确认，再确认当前版本 | 第一次返回 HTTP 409，第二次生成第 5 版 |
+| 8、9 | 筛选已确认需求并查看历史 | 类型仍为 `PREFERENCE`，可以对照五版快照及各次原因 |
+
+已有草稿可直接按[审核指南](docs/requirements.md#审核需求草稿)操作。修改、审核和查历史都不调用模型。
 
 ## 查询项目场景
 
@@ -250,6 +263,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、需求提取、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、需求提取、并发审核、版本快照、数据约束和事务回滚。
 
-当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录和需求草稿，关闭 MySQL 模式时会话只保存在进程内。需求确认、驳回和变更流程尚未接入。
+当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求及审核历史。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。

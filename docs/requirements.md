@@ -1,4 +1,4 @@
-# 需求提取与原文核对
+# 需求提取、原文核对与审核
 
 在自习室采访中，王经理说最多提前 7 天预约，希望顾客提前 30 分钟取消。学员又问“迟到 15 分钟就释放座位，对吗？”王经理表示还没定。核对草稿时，第一条属于约束，第二条要保留协商余地，第三个数字只有学员提到过，不能当作甲方要求。
 
@@ -8,6 +8,7 @@
 2. 在 IDEA 中执行 [requirements.http](../dev-arena-server/requirements.http) 第 1 至 4 个请求，得到一段独立的采访和六条消息。
 3. 执行第 5 至 7 个请求，提取草稿、查看列表和详情。根据 `sourceMessageId` 找到第 4 步的原始回答，核对 `sourceQuote`、类型和描述是否符合原意。
 4. 重复提取一次，再追加预算问题，执行第 8 至 10 个请求。没有新问答时不会调用模型，下一轮只处理新增内容。
+5. 选一条草稿进行[审核](#审核需求草稿)，或独立执行 [review.http](../dev-arena-server/review.http) 的 9 个请求，体验驳回、重新打开、修改、确认和回看历史。
 
 也可以使用已有的[训练项目与会话](projects.md)。调用提取接口时填入同一项目下的会话 ID，不能直接提交一段文本让后端当作已完成的采访。
 
@@ -16,7 +17,7 @@
 | 方法和路径 | 作用 |
 | --- | --- |
 | `POST /api/v1/projects/{projectId}/requirements/extract` | 指定一段会话，分析其中最早尚未处理的最多 10 轮完整问答 |
-| `GET /api/v1/projects/{projectId}/requirements` | 按需求 ID 倒序列出项目需求，支持 `status=DRAFT`、`offset=0`、`limit=50`，每页 1 至 100 条 |
+| `GET /api/v1/projects/{projectId}/requirements` | 按需求 ID 倒序列出项目需求，可用 `status` 筛选 `DRAFT`、`CONFIRMED` 或 `REJECTED`。默认 `offset=0`、`limit=50`，每页 1 至 100 条 |
 | `GET /api/v1/projects/{projectId}/requirements/{id}` | 查看指定需求及原文出处 |
 
 提取请求使用 `Content-Type: application/json`。使用聊天接口返回的 `projectId` 填写路径，`sessionId` 放入请求体。
@@ -62,9 +63,55 @@
 - `duplicateCount` 是同一项目中被跳过的重复引文数。逐字相同的引文只保留首次记录。相同意思的不同说法仍可能产生多条草稿。
 - `kind` 区分 `FEATURE` 功能诉求、`CONSTRAINT` 硬性约束、`PREFERENCE` 可协商偏好和 `FACT` 相关经营事实。所有类型初始都是 `DRAFT`，仍需学员复核。
 
+## 审核需求草稿
+
+先查详情，核对 `sourceQuote`、采访上下文和当前 `version`。假设上例的需求 ID 为 12，所属项目 ID 为 7，以下路径都以 `/api/v1/projects/7/requirements/12` 为起点。
+
+| 操作 | 方法及相对路径 | 状态变化 | 原因 `reason` |
+| --- | --- | --- | --- |
+| 修改草稿 | `PATCH` 需求本身 | 保持 `DRAFT` | 选填 |
+| 确认 | `POST /confirm` | `DRAFT` → `CONFIRMED` | 选填 |
+| 驳回 | `POST /reject` | `DRAFT` → `REJECTED` | 必填 |
+| 重新打开 | `POST /reopen` | `CONFIRMED` 或 `REJECTED` → `DRAFT` | 必填 |
+| 查询变更 | `GET /changes?offset=0&limit=50` | 只读，按版本倒序，每页 1 至 100 条 | 无需请求体 |
+
+四种写操作都要提交**刚刚核对过的版本号**，使用 JSON 正整数。每个字段只能出现一次，需求类型使用 `PREFERENCE` 等名称。成功后返回更新后的完整需求，`version` 自动加一。示例中的两个请求依次将第 1 版草稿改成第 2 版，再确认第 2 版，得到第 3 版。
+
+```http
+PATCH /api/v1/projects/7/requirements/12
+Content-Type: application/json
+
+{
+  "version": 1,
+  "description": "顾客可预约当天至第 7 天的座位，含首尾两天。",
+  "reason": "明确起止日期是否包含在内。"
+}
+
+###
+POST /api/v1/projects/7/requirements/12/confirm
+Content-Type: application/json
+
+{
+  "version": 2
+}
+```
+
+- 修改时至少实际改变 `title`、`description`、`kind` 中的一项。未提供或为 `null` 的字段保持原值。标题和描述不能为空，分别最多 200 和 1000 个字符。原因最多 500 个字符。
+- 确认、驳回、重新打开只接受 `version` 和 `reason`。例如驳回第 1 版时提交 `{"version":1,"reason":"同一条规则在另一轮采访中已记录。"}`。需要改动已审核的内容时，先写明原因重新打开，再编辑草稿。
+- 审核只表示学员对当前表述的判断。确认一条 `PREFERENCE` 仍然保留可协商的性质。人工修改后请再次核对数字和语义，后端不会自动替你判断改写是否符合甲方原意。
+- 甲方原话、来源消息和会话位置始终保留。驳回不会删除记录，重新打开会保留最近的内容。后续提取遇到逐字相同的引文会跳过，已审核的状态不会被覆盖。
+
+### 查看每一版的内容
+
+`GET /api/v1/projects/7/requirements/12/changes` 返回变更数组。每条记录包含 `version`、`changeType`、`reason`、`createdAt` 和对象形式的 `snapshot`。快照保存该次操作完成后的需求详情，可对照相邻两版的描述和类型。项目归档后仍可查看历史。
+
+运行 [review.http](../dev-arena-server/review.http) 后，从最新版本往前看，依次是第 5 版 `CONFIRMED`、第 4 版 `UPDATED`、第 3 版 `REOPENED`、第 2 版 `REJECTED`、第 1 版 `CREATED`。第 6 个请求故意用第 3 版去确认已被修改的草稿，会收到 HTTP 409。它不会留下额外版本。
+
+[需求服务](../dev-arena-server/src/main/java/com/devarena/requirement/service/RequirementService.java) 先锁定项目并检查写入条件，再按项目、需求 ID、当前状态和版本号更新。需求、变更快照和项目更新时间在同一个事务中提交。任一写入失败都会回滚。两个页面同时操作同一版本时，只有先成功提交的一次生效。
+
 ## 数据来源与费用
 
-聊天和需求提取是两次独立的操作。使用 `deepseek,mysql` 或 `openai,mysql` 时，点击提取会把这批学员提问、甲方回答和回答的消息 ID 发送给已配置的模型服务，可能产生费用。只有已保存的问答会参与分析。不要在演练中写入密钥、真实客户资料或其他敏感信息。
+聊天和需求提取是两次独立的操作。使用 `deepseek,mysql` 或 `openai,mysql` 时，点击提取会把这批学员提问、甲方回答和回答的消息 ID 发送给已配置的模型服务，可能产生费用。只有已保存的问答会参与分析。修改、确认、驳回、重新打开和查询历史都只使用本地数据。不要在演练中写入密钥、真实客户资料或其他敏感信息。
 
 [AI 提取器](../dev-arena-server/src/main/java/com/devarena/agent/requirement/AiRequirementExtractor.java) 使用[独立提示词](../dev-arena-server/src/main/resources/prompts/requirement-extractor.txt)，不会读取甲方隐藏规则或追加聊天消息。[演示提取器](../dev-arena-server/src/main/java/com/devarena/agent/requirement/DemoRequirementExtractor.java) 只识别内置演示的部分常见句式。两种模式共用同一份提取进度。若要比较两种模式的结果，请分别创建新的练习。
 
@@ -76,9 +123,11 @@
 
 | 错误码 | 处理方式 |
 | --- | --- |
-| `INVALID_REQUEST` | 检查会话 ID、项目 ID、筛选条件和分页参数 |
+| `INVALID_REQUEST` | 检查 ID、筛选与分页参数、版本号、可编辑字段和必填原因 |
 | `PROJECT_NOT_FOUND`、`CONVERSATION_NOT_FOUND`、`REQUIREMENT_NOT_FOUND` | 核对项目及其会话或需求 ID |
-| `PROJECT_ARCHIVED`、`PROJECT_SCENARIO_UNAVAILABLE` | 恢复项目或原场景版本后再提取 |
+| `PROJECT_ARCHIVED`、`PROJECT_SCENARIO_UNAVAILABLE` | 恢复项目或原场景版本后再提取或审核 |
+| `REQUIREMENT_VERSION_CONFLICT` | HTTP 409。重新读取最新详情和历史，人工核对变化后再提交，避免自动替换版本号重试 |
+| `REQUIREMENT_STATUS_CONFLICT` | HTTP 409。检查当前状态，已确认或驳回的需求须先重新打开 |
 | `INCOMPLETE_HISTORY` | 核对会话内的消息序号和发言角色，避免用残缺记录提取 |
 | `EXTRACTION_BUSY`、`EXTRACTION_CONFLICT` | 当前会话正在提取或另一进程已保存本批。先查需求列表，再决定是否继续 |
 | `INVALID_EXTRACTION` | 模型返回格式有误、引文不符或数字缺乏依据。本批未提交，可以重试 |

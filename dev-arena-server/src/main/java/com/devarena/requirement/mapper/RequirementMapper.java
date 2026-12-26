@@ -7,6 +7,7 @@ import com.devarena.requirement.entity.Requirement;
 import com.devarena.requirement.vo.RequirementResponse;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface RequirementMapper extends BaseMapper<Requirement> {
@@ -30,6 +31,21 @@ public interface RequirementMapper extends BaseMapper<Requirement> {
 
     @Select(PROJECTION + " AND r.id = #{id}")
     RequirementResponse detail(long projectId, long id);
+
+    @Update("""
+            UPDATE requirement
+            SET title = #{title}, description = #{description}, kind = #{kind}, version = version + 1
+            WHERE project_id = #{current.projectId} AND id = #{current.id}
+              AND version = #{current.version} AND status = 'DRAFT'
+            """)
+    int updateDraft(RequirementResponse current, String title, String description, Requirement.Kind kind);
+
+    @Update("""
+            UPDATE requirement SET status = #{status}, version = version + 1
+            WHERE project_id = #{current.projectId} AND id = #{current.id}
+              AND version = #{current.version} AND status = #{current.status}
+            """)
+    int changeStatus(RequirementResponse current, Requirement.Status status);
 
     @Select("<script>" + PROJECTION + """
             AND r.id IN

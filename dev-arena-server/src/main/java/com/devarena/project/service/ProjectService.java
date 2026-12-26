@@ -89,7 +89,7 @@ public class ProjectService {
 
     public Project writable(Project project) {
         if (project.getStatus() == Project.Status.ARCHIVED) {
-            throw new ApiException(HttpStatus.CONFLICT, "PROJECT_ARCHIVED", "项目已归档，恢复项目后才能继续对话");
+            throw new ApiException(HttpStatus.CONFLICT, "PROJECT_ARCHIVED", "项目已归档，恢复项目后才能继续写入");
         }
         var current = scenarios.findById(project.getScenarioId());
         if (current.isEmpty() || current.get().scenario().revision() != project.getScenarioRevision()) {

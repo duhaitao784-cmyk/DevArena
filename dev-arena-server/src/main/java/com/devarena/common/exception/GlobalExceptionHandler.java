@@ -26,7 +26,19 @@ public class GlobalExceptionHandler {
         return badRequest("请提供格式正确的 JSON 请求体");
     }
 
-    @ExceptionHandler({HandlerMethodValidationException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    ResponseEntity<ApiError> invalidMethodArguments(HandlerMethodValidationException ex) {
+        // 同时校验路径和请求体时，Spring MVC 会把请求体字段错误也放进方法校验结果。
+        for (var result : ex.getBeanResults()) {
+            var error = result.getFieldError();
+            if (error != null) {
+                return badRequest(error.getDefaultMessage());
+            }
+        }
+        return invalidParameter();
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<ApiError> invalidParameter() {
         return badRequest("路径或查询参数不合法");
     }

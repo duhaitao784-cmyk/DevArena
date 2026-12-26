@@ -3,10 +3,13 @@ package com.devarena.requirement.controller;
 import java.util.List;
 
 import com.devarena.requirement.dto.ExtractRequirementsRequest;
+import com.devarena.requirement.dto.ReviewRequirementRequest;
+import com.devarena.requirement.dto.UpdateRequirementRequest;
 import com.devarena.requirement.entity.Requirement;
 import com.devarena.requirement.service.RequirementExtractionService;
 import com.devarena.requirement.service.RequirementService;
 import com.devarena.requirement.vo.ExtractionResponse;
+import com.devarena.requirement.vo.RequirementChangeResponse;
 import com.devarena.requirement.vo.RequirementResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -14,6 +17,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -51,5 +55,37 @@ public class RequirementController {
     @GetMapping("/{id}")
     public RequirementResponse detail(@PathVariable @Positive long projectId, @PathVariable @Positive long id) {
         return requirements.detail(projectId, id);
+    }
+
+    @PatchMapping("/{id}")
+    public RequirementResponse update(@PathVariable @Positive long projectId, @PathVariable @Positive long id,
+                                      @Valid @RequestBody UpdateRequirementRequest request) {
+        return requirements.updateDraft(projectId, id, request);
+    }
+
+    @PostMapping("/{id}/confirm")
+    public RequirementResponse confirm(@PathVariable @Positive long projectId, @PathVariable @Positive long id,
+                                       @Valid @RequestBody ReviewRequirementRequest request) {
+        return requirements.review(projectId, id, Requirement.Status.CONFIRMED, request);
+    }
+
+    @PostMapping("/{id}/reject")
+    public RequirementResponse reject(@PathVariable @Positive long projectId, @PathVariable @Positive long id,
+                                      @Valid @RequestBody ReviewRequirementRequest request) {
+        return requirements.review(projectId, id, Requirement.Status.REJECTED, request);
+    }
+
+    @PostMapping("/{id}/reopen")
+    public RequirementResponse reopen(@PathVariable @Positive long projectId, @PathVariable @Positive long id,
+                                      @Valid @RequestBody ReviewRequirementRequest request) {
+        return requirements.review(projectId, id, Requirement.Status.DRAFT, request);
+    }
+
+    @GetMapping("/{id}/changes")
+    public List<RequirementChangeResponse> history(@PathVariable @Positive long projectId,
+                                                  @PathVariable @Positive long id,
+                                                  @RequestParam(defaultValue = "0") @Min(0) int offset,
+                                                  @RequestParam(defaultValue = "50") @Min(1) @Max(100) int limit) {
+        return requirements.history(projectId, id, offset, limit);
     }
 }
