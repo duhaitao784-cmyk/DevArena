@@ -2,6 +2,14 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V0.5.4 · 保存验收报告并对比历次修复与退化（2026-12-26）
+
+- 每轮检查和清理结束后，将通过、失败或阻塞的报告写入当前项目。保存当时的版本、用例预期、实际结果、耗时和清理回执。若写入结果无法确认，返回 HTTP 503 和本轮完整报告，不自动重跑。
+- 在 `/api/v1/projects/{projectId}/acceptance` 下新增 `GET /runs`、`GET /runs/{runId}` 和 `GET /runs/compare`。历史按保存顺序倒序分页，可按整轮状态、清理状态、应用版本筛选。解绑或归档后仍可查询，无需启动学员应用。
+- 按用例编号对齐两次报告，标出修复、退化、阻塞、跳过、恢复执行和结果码变化，另行比较清理情况。忽略预约号等动态差异。验收标准未变，`suiteVersion` 沿用 `0.5.3`。
+- 扩展 [IDEA 请求示例](dev-arena-server/acceptance.http)至 12 步，提供[历史与对比指南](docs/acceptance-history.md)。新增报告回读、跨项目隔离、版本兼容、写入异常和状态切换测试。
+- 从 V0.5.3 升级时重新构建并使用 `mysql` Profile 启动后端，Flyway 自动执行 [V7](dev-arena-server/src/main/resources/db/migration/V7__store_acceptance_runs.sql) 并新增 `acceptance_run` 表。无需重建数据卷或修改 `.env`。历史从升级后开始记录，此前未保存的报告无法自动补录。
+
 ## V0.5.3 · 自动验收自习室预约流程并核对测试数据清理结果（2026-12-26）
 
 - 新增 `GET /api/v1/scenarios/study-room/acceptance-cases` 和 `POST /api/v1/projects/{projectId}/acceptance/run`。一次请求按场景时区、营业时间和预约窗口运行 15 项检查，覆盖两位顾客预约、请求重放、部分重叠冲突、相邻时段、取消和重新预订。

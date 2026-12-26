@@ -32,6 +32,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -43,6 +44,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -94,12 +96,14 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
     private long project;
     private String integration;
     private String run;
+    private String history;
 
     @BeforeEach
     void setup() {
         project = projects.create(new CreateProjectRequest("自习室验收", "study-room")).getId();
         integration = "/api/v1/projects/" + project + "/integration";
         run = "/api/v1/projects/" + project + "/acceptance/run";
+        history = "/api/v1/projects/" + project + "/acceptance/runs";
         app.handle(exchange -> forward(exchange).send(exchange));
     }
 
@@ -134,6 +138,10 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
         var second = execute();
         assertThat(second.get("status").asString()).isEqualTo("PASSED");
         assertThat(second.get("runId")).isNotEqualTo(report.get("runId"));
+        var comparison = compare(report, second, 200);
+        assertThat(comparison.get("differences").size()).isZero();
+        assertThat(comparison.get("unchanged").asInt()).isEqualTo(15);
+        assertThat(comparison.get("cleanupChanged").asBoolean()).isFalse();
         assertThat(seats()).isEqualTo(before);
         assertThat(send(get(reservations + "/" + manual.get("reservationId").asString())
                 .param("version", "2").param("customerId", "real"), 200)).isEqualTo(manual);
@@ -162,6 +170,7 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
         projects.update(project, new UpdateProjectRequest(null, Project.Status.ARCHIVED));
         error(request(), "PROJECT_ARCHIVED");
         assertThat(app.calls()).isEqualTo(before + 1);
+        assertThat(send(get(history), 200).size()).isZero();
     }
 
     @Test
@@ -335,6 +344,10 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
         assertThat(report.get("status").asString()).isEqualTo("BLOCKED");
         assertThat(report.at("/cleanup/verifiedCancelled").asInt()).isEqualTo(2);
         assertThat(report.at("/cleanup/seatCheck").asString()).isEqualTo("NOT_AVAILABLE");
+        var pending = send(get(history).param("cleanupStatus", "REVIEW_REQUIRED").param("status", "BLOCKED"), 200);
+        assertThat(pending.size()).isOne();
+        assertThat(pending.at("/0/runId")).isEqualTo(report.get("runId"));
+        assertThat(send(get(history).param("cleanupStatus", "VERIFIED"), 200).size()).isZero();
         assertThat(cancellations).hasValue(3);
     }
 
@@ -422,6 +435,148 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
         error(request(), "INTEGRATION_VERSION_CONFLICT");
     }
 
+    @Test
+    void historyTracksRegressionsAndFixesAcrossApplicationUpgradesAndSurvivesArchive() throws Exception {
+        connect(app.url());
+        var first = execute();
+        // 第二版应用把座位冲突误报成请求编号冲突。两者都是 409，只有前者满足验收要求。
+        var broken = new AtomicBoolean(true);
+        app.handle(exchange -> {
+            var response = forward(exchange);
+            String body = response.body().replace("0.2.0", "1.1.0");
+            if (broken.get()) {
+                body = body.replace("SEAT_CONFLICT", "REQUEST_ID_CONFLICT");
+            }
+            new Reply(response.status(), body).send(exchange);
+        });
+        var updated = send(post(integration + "/check").content("{\"version\":2}"), 200);
+        assertThat(updated.get("version").asInt()).isEqualTo(3);
+        var second = send(post(run).content("{\"version\":3}"), 200);
+        assertThat(second.get("status").asString()).isEqualTo("FAILED");
+        broken.set(false);
+        var third = send(post(run).content("{\"version\":3}"), 200);
+        assertThat(third.get("status").asString()).isEqualTo("PASSED");
+        send(delete(integration).param("version", "3"), 200);
+        projects.update(project, new UpdateProjectRequest(null, Project.Status.ARCHIVED));
+        int calls = app.calls();
+
+        var page = send(get(history).param("limit", "2"), 200);
+        assertThat(page.size()).isEqualTo(2);
+        assertThat(page.at("/0/runId")).isEqualTo(third.get("runId"));
+        assertThat(page.at("/1/runId")).isEqualTo(second.get("runId"));
+        assertThat(page.get(0).propertyNames()).doesNotContain("checks", "cleanup", "evidence", "seatId", "slot", "id");
+        assertThat(page.at("/1/cleanupStatus").asString()).isEqualTo("VERIFIED");
+        assertThat(page.at("/1/startedAt")).isEqualTo(second.get("startedAt"));
+        var tail = send(get(history).param("offset", "2").param("limit", "1"), 200);
+        assertThat(tail.at("/0/runId")).isEqualTo(first.get("runId"));
+        assertThat(send(get(history).param("offset", "3"), 200).size()).isZero();
+        var filtered = send(get(history).param("applicationVersion", "1.1.0").param("status", "FAILED")
+                .param("cleanupStatus", "VERIFIED"), 200);
+        assertThat(filtered.size()).isOne();
+        assertThat(filtered.at("/0/runId")).isEqualTo(second.get("runId"));
+        assertThat(send(get(history).param("applicationVersion", "1.1.0"), 200).size()).isEqualTo(2);
+        for (var report : List.of(first, second, third)) {
+            assertThat(send(get(history + "/" + report.get("runId").asString()), 200)).isEqualTo(report);
+        }
+
+        var regression = compare(first, second, 200);
+        assertThat(regression.at("/from/applicationVersion")).isEqualTo(first.get("applicationVersion"));
+        assertThat(regression.at("/to/applicationVersion").asString()).isEqualTo("1.1.0");
+        assertThat(regression.at("/to/integrationVersion").asInt()).isEqualTo(3);
+        assertThat(regression.get("regressed").asInt()).isOne();
+        assertThat(regression.get("fixed").asInt()).isZero();
+        assertThat(regression.at("/differences/0/id").asString()).isEqualTo("REJECT_OVERLAP");
+        assertThat(regression.at("/differences/0/change").asString()).isEqualTo("REGRESSED");
+        assertThat(regression.at("/differences/0/after/code").asString()).isEqualTo("REQUEST_ID_CONFLICT");
+        assertThat(regression.at("/differences/1/change").asString()).isEqualTo("NOW_SKIPPED");
+        var fix = compare(second, third, 200);
+        assertThat(fix.get("fixed").asInt()).isOne();
+        assertThat(fix.get("regressed").asInt()).isZero();
+        assertThat(fix.get("passedDelta").asInt()).isEqualTo(7);
+        assertThat(fix.get("unchanged").asInt()).isEqualTo(8);
+        assertThat(fix.at("/differences/0/change").asString()).isEqualTo("FIXED");
+        assertThat(fix.at("/differences/0/after/code").asString()).isEqualTo("SEAT_CONFLICT");
+        assertThat(fix.at("/differences/1/change").asString()).isEqualTo("RESUMED");
+        assertThat(compare(first, third, 200).get("differences").size()).isZero();
+        assertThat(app.calls()).isEqualTo(calls);
+    }
+
+    @Test
+    void hidesOtherProjectsReportsAndRejectsAmbiguousComparisonParameters() throws Exception {
+        connect(app.url());
+        var first = execute();
+        var second = execute();
+        var id = first.get("runId").asString();
+        var targetId = second.get("runId").asString();
+        int calls = app.calls();
+        var other = projects.create(new CreateProjectRequest("独立项目", "study-room")).getId();
+        String foreign = "/api/v1/projects/" + other + "/acceptance/runs";
+        assertThat(send(get(foreign), 200).size()).isZero();
+        assertThat(send(get(foreign + "/" + id), 404).get("code").asString()).isEqualTo("ACCEPTANCE_RUN_NOT_FOUND");
+        assertThat(send(get(foreign + "/compare").param("fromRunId", id).param("toRunId", targetId), 404)
+                .get("code").asString()).isEqualTo("ACCEPTANCE_RUN_NOT_FOUND");
+        assertThat(send(get(history + "/compare").param("fromRunId", id)
+                .param("toRunId", "41963f97-474d-4db6-997c-293d01ba127d"), 404).get("code").asString())
+                .isEqualTo("ACCEPTANCE_RUN_NOT_FOUND");
+        assertThat(send(get("/api/v1/projects/" + Long.MAX_VALUE + "/acceptance/runs"), 404)
+                .get("code").asString()).isEqualTo("PROJECT_NOT_FOUND");
+        compare(second, first, 400);
+        compare(first, first, 400);
+        send(get(history + "/compare").param("fromRunId", id), 400);
+        send(get(history + "/invalid"), 400);
+        send(get(history).param("status", "SKIPPED"), 400);
+        send(get(history).param("cleanupStatus", "INVALID"), 400);
+        send(get(history).param("applicationVersion", "bad/version"), 400);
+        send(get(history).param("limit", "101"), 400);
+        send(get(history).param("limit", "0"), 400);
+        send(get(history).param("offset", "-1"), 400);
+        jdbc.update("UPDATE acceptance_run SET suite_version = 'future' WHERE run_id = ?", targetId);
+        assertThat(compare(first, second, 409).get("code").asString()).isEqualTo("ACCEPTANCE_RUNS_INCOMPATIBLE");
+        assertThat(app.calls()).isEqualTo(calls);
+    }
+
+    @Test
+    void theDatabaseRejectsInconsistentSummaryAndEvidence() throws Exception {
+        connect(app.url());
+        var report = execute();
+        var id = report.get("runId").asString();
+        for (String update : List.of("passed = passed - 1", "status = 'SKIPPED'", "cleanup_status = 'REVIEW_REQUIRED'",
+                "evidence = JSON_OBJECT()", "evidence = JSON_REMOVE(evidence, '$.checks[0]')",
+                "project_id = 9223372036854775807", "duration_ms = -1")) {
+            assertThatThrownBy(() -> jdbc.update("UPDATE acceptance_run SET " + update + " WHERE run_id = ?", id))
+                    .as(update).isInstanceOf(DataAccessException.class);
+        }
+        assertThat(send(get(history + "/" + id), 200)).isEqualTo(report);
+    }
+
+    @Test
+    void aStorageFailureReturnsTheCompletedReportWithoutRetryingTheLearner() throws Exception {
+        connect(app.url());
+        var posts = new AtomicInteger();
+        app.handle(exchange -> {
+            if ("POST".equals(exchange.getRequestMethod())) {
+                posts.incrementAndGet();
+            }
+            forward(exchange).send(exchange);
+        });
+        // 此类使用独立的临时数据库。仅让本项目的一次报告 INSERT 被数据库拒绝。
+        jdbc.execute("ALTER TABLE acceptance_run ADD CONSTRAINT test_refuse_run CHECK (project_id <> " + project + ")");
+        try {
+            var failure = send(request(), 503);
+            assertThat(failure.get("code").asString()).isEqualTo("ACCEPTANCE_SAVE_FAILED");
+            assertThat(failure.at("/report/runId").asString()).isNotBlank();
+            assertThat(failure.at("/report/status").asString()).isEqualTo("PASSED");
+            assertThat(failure.at("/report/cleanup/status").asString()).isEqualTo("VERIFIED");
+            assertThat(failure.toString()).doesNotContain("test_refuse_run", "INSERT INTO");
+            assertThat(send(get(history), 200).size()).isZero();
+            assertThat(posts).hasValue(7);
+        } finally {
+            jdbc.execute("ALTER TABLE acceptance_run DROP CONSTRAINT test_refuse_run");
+        }
+        assertThat(execute().get("status").asString()).isEqualTo("PASSED");
+        assertThat(send(get(history), 200).size()).isOne();
+    }
+
     private JsonNode step(JsonNode report, String id) {
         return report.get("checks").valueStream().filter(item -> item.get("id").asString().equals(id))
                 .findFirst().orElseThrow();
@@ -445,6 +600,8 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
 
     private JsonNode execute() throws Exception {
         var report = send(request(), 200);
+        var restored = send(get(history + "/" + report.get("runId").asString()), 200);
+        assertThat(restored).isEqualTo(report);
         assertThat(report.get("total").asInt()).isEqualTo(15);
         int total = 0;
         for (var field : List.of("passed", "failed", "blocked", "skipped")) {
@@ -459,6 +616,11 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
 
     private void error(MockHttpServletRequestBuilder request, String code) throws Exception {
         assertThat(send(request, 409).get("code").asString()).isEqualTo(code);
+    }
+
+    private JsonNode compare(JsonNode from, JsonNode to, int status) throws Exception {
+        return send(get(history + "/compare").param("fromRunId", from.get("runId").asString())
+                .param("toRunId", to.get("runId").asString()), status);
     }
 
     private JsonNode send(MockHttpServletRequestBuilder request, int expected) throws Exception {

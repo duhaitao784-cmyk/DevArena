@@ -1,6 +1,7 @@
 package com.devarena.acceptance;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -45,7 +46,7 @@ final class StudyRoomRun {
     }
 
     AcceptanceReport execute() {
-        var startedAt = Instant.now();
+        var startedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         long start = System.nanoTime();
         var checks = new ArrayList<Check>();
         Cleanup cleanup;

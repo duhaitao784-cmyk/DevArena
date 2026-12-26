@@ -9,6 +9,7 @@ import com.devarena.integration.model.StudyRoomAction;
 public record StudyRoomSuite(String suiteVersion, String scenarioId, List<String> requiredCapabilities,
                              List<Case> cases) {
 
+    // 用例版本只随验收标准变化。新增历史查询不改变这 15 项检查的含义。
     static final String VERSION = "0.5.3";
 
     public record Case(String id, String title, String expected) {

@@ -1,8 +1,8 @@
 # DevArena 本地数据库
 
-V0.5.1 新增[学员应用接入](integration.md)。启用 `mysql` 后，启动新版后端即可将此前版本自动升级到 V6，保留原有的[项目与会话](projects.md)、[需求与审核记录](requirements.md)、[变更历史](change-requests.md)和 [Agent 执行记录](executions.md)。无需重建数据卷或手动执行 SQL。
+V0.5.4 新增[验收历史与对比](acceptance-history.md)。启用 `mysql` 后，启动新版后端即可将此前版本自动升级到 V7，保留原有的[项目与会话](projects.md)、[需求与审核记录](requirements.md)、[变更历史](change-requests.md)、[Agent 执行记录](executions.md)和[学员应用接入](integration.md)信息。无需重建数据卷或手动执行 SQL。
 
-V0.5.2 沿用 V6。[自习室预约](study-room.md)的座位、预约和请求编号由学员应用管理。DevArena 只保存接入信息，重启示例应用会丢失其中的内存预约，重启平台不会清空学员应用的数据。
+[自习室预约](study-room.md)的座位、预约和请求编号由学员应用管理。DevArena 保存接入信息和验收回执。重启示例应用会清空其中的内存预约，已保存的验收报告仍能查询。升级前未留存的报告无法自动补录。
 
 ## 首次启动
 
@@ -53,7 +53,7 @@ SELECT version, script, success FROM flyway_schema_history ORDER BY installed_ra
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 --ssl-mode=REQUIRED -u "$MYSQL_USER" -D "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT version, script, success FROM flyway_schema_history;"'
 ```
 
-可看到八张业务表和 `flyway_schema_history`。六条迁移记录的 `success` 都应为 `1`，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)、[V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)、[V3 变更申请脚本](../dev-arena-server/src/main/resources/db/migration/V3__add_requirement_change_requests.sql)、[V4 执行记录脚本](../dev-arena-server/src/main/resources/db/migration/V4__record_agent_executions.sql)、[V5 预算快照脚本](../dev-arena-server/src/main/resources/db/migration/V5__snapshot_execution_budget.sql)和 [V6 学员应用接入脚本](../dev-arena-server/src/main/resources/db/migration/V6__bind_learner_applications.sql)。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
+可看到九张业务表和 `flyway_schema_history`。七条迁移记录的 `success` 都应为 `1`，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)、[V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)、[V3 变更申请脚本](../dev-arena-server/src/main/resources/db/migration/V3__add_requirement_change_requests.sql)、[V4 执行记录脚本](../dev-arena-server/src/main/resources/db/migration/V4__record_agent_executions.sql)、[V5 预算快照脚本](../dev-arena-server/src/main/resources/db/migration/V5__snapshot_execution_budget.sql)、[V6 学员应用接入脚本](../dev-arena-server/src/main/resources/db/migration/V6__bind_learner_applications.sql)和 [V7 验收报告脚本](../dev-arena-server/src/main/resources/db/migration/V7__store_acceptance_runs.sql)。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
 
 按顺序执行 [projects.http](../dev-arena-server/projects.http) 的第 1 至 6 个请求后，可用以下只读查询核对项目、会话和完整消息数。一次成功问答产生两条消息，流式分片不单独计数。
 
@@ -82,10 +82,11 @@ LIMIT 20;
 | `requirement_change_request` | `RequirementChangeRequest` | 已确认需求的变更申请，记录依据版本、完整方案、原因、影响、可选引文、决定和生效版本。 |
 | `agent_execution` | `ExecutionDetail` | 一次执行一行。项目必填，会话可空。摘要列用于筛选和统计，`steps` 保存按顺序排列的角色、模型与工具调用指标，`budget` 保存当时的执行预算。 |
 | `project_integration` | `IntegrationRecord` | 每个项目至多一条接入记录。保存端口、接入版本和最近检查结果。检查失败清空旧清单，解除绑定只保留项目、版本和未绑定状态。 |
+| `acceptance_run` | `AcceptanceReport` | 一次完成的验收对应一行，`run_id` 唯一。摘要列保存版本、状态和用例计数，`evidence` 保存所选座位、时段、逐项结果和清理回执。解绑或归档后仍可按项目读取。 |
 
 复合外键把项目 ID 一并纳入会话和消息的关联，防止跨项目引用。已有子记录时，数据库会拒绝直接删除父记录。业务文本使用 `utf8mb4`，时间按 UTC 保存。
 
-三个版本号各有用途。`project.scenario_revision` 记录练习采用的场景版本，`requirement.version` 标识当前需求版本，Flyway 版本只跟踪数据库结构。需求服务在同一个事务内保存草稿、第一版 `CREATED` 快照和提取进度。
+不同的版本号各有用途。`acceptance_run.suite_version` 标识验收标准，`application_version` 和 `integration_version` 分别标识学员应用和接入快照。`project.scenario_revision` 记录练习采用的场景版本，`requirement.version` 标识当前需求版本，Flyway 版本只跟踪数据库结构。需求服务在同一个事务内保存草稿、第一版 `CREATED` 快照和提取进度。
 
 执行 [requirements.http](../dev-arena-server/requirements.http) 中的第 1 至 5 个请求后，可用以下 SQL 核对每条草稿的来源和初始状态。
 
@@ -160,7 +161,7 @@ WHERE project_id = 1;
 
 项目使用 MyBatis-Plus 的 Spring Boot 4 Starter，以及 Spring Boot 的 Flyway Starter 和 `flyway-mysql` 模块。[MyBatis-Plus 安装说明](https://baomidou.com/getting-started/install/) · [Spring Boot 数据库初始化说明](https://docs.spring.io/spring-boot/how-to/data-initialization.html)
 
-已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V6__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
+已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V8__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
 
 在 `dev-arena-server` 目录运行以下命令。使用本机 Maven 时可将 `.\mvnw.cmd` 换成 `mvn`。
 

@@ -21,17 +21,23 @@ public class AcceptanceService {
     private final ScenarioService scenarios;
     private final IntegrationService integrations;
     private final StudyRoomService rooms;
+    private final AcceptanceHistory history;
     private final Clock clock;
 
-    public AcceptanceService(ScenarioService scenarios, IntegrationService integrations, StudyRoomService rooms, Clock clock) {
+    public AcceptanceService(ScenarioService scenarios, IntegrationService integrations, StudyRoomService rooms,
+                             AcceptanceHistory history, Clock clock) {
         this.scenarios = scenarios;
         this.integrations = integrations;
         this.rooms = rooms;
+        this.history = history;
         this.clock = clock;
     }
 
+    public record Result(AcceptanceReport report, boolean stored) {
+    }
+
     /** 单实例内按项目互斥，网络请求期间不占用数据库事务或行锁。 */
-    public AcceptanceReport run(long projectId, int version) {
+    public Result run(long projectId, int version) {
         if (!running.add(projectId)) {
             throw new ApiException(HttpStatus.CONFLICT, "ACCEPTANCE_IN_PROGRESS", "该项目已有验收正在运行");
         }
@@ -39,7 +45,8 @@ public class AcceptanceService {
             var manifest = integrations.requireStudyRoomSuite(projectId, version);
             var scenario = scenarios.findById(manifest.scenarioId()).orElseThrow(ChatException::scenarioNotFound);
             var plan = StudyRoomPlan.from(scenario, clock);
-            return new StudyRoomRun(rooms, projectId, version, manifest, plan).execute();
+            var report = new StudyRoomRun(rooms, projectId, version, manifest, plan).execute();
+            return new Result(report, history.append(report));
         } finally {
             running.remove(projectId);
         }

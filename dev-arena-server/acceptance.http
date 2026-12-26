@@ -1,5 +1,5 @@
 # 后端使用 mysql Profile，无需调用模型。另开终端在仓库根目录运行 java dev-arena-examples/learner-app/LearnerApp.java
-# 第 2 步会创建新项目。完成一次接入后，可以单独重复第 5 步。每轮都会在学员应用内实际创建并取消测试预约。
+# 第 2 步会创建新项目。第 5、8 步会实际执行两轮验收。第 9 至 12 步只读本项目的历史记录。
 @baseUrl = http://127.0.0.1:8080/api/v1
 @learnerUrl = http://localhost:8081
 
@@ -59,6 +59,7 @@ Content-Type: application/json
 > {%
     client.assert(response.status === 200, response.body.message || "未能启动验收，请检查项目和接入信息");
     const report = response.body;
+    client.global.set("acceptanceFrom", report.runId);
     client.assert(report.suiteVersion === client.global.get("acceptanceSuite"), "请重新获取用例清单");
     client.assert(report.status === "PASSED", "请查看 checks 中的失败或阻塞步骤，以及 cleanup.pending");
     client.assert(String(report.total) === client.global.get("acceptanceCount") && report.passed === report.total, "应通过全部用例");
@@ -83,4 +84,55 @@ GET {{baseUrl}}/projects/{{acceptanceProject}}/integration
 > {%
     client.assert(response.status === 200 && response.body.status === "CONNECTED", "连接快照应保持不变");
     client.assert(String(response.body.version) === client.global.get("acceptanceVersion"), "验收不应递增接入版本");
+%}
+
+### 8. 在同一项目第二次验收。若升级了应用，先重新执行第 4 步，第一轮的编号会保留
+POST {{baseUrl}}/projects/{{acceptanceProject}}/acceptance/run
+Content-Type: application/json
+
+{"version": {{acceptanceVersion}}}
+
+> {%
+    client.assert(response.status === 200, response.body.message || "请检查接入版本");
+    const report = response.body;
+    client.assert(report.runId !== client.global.get("acceptanceFrom"), "第二轮应生成独立的验收编号");
+    client.global.set("acceptanceTo", report.runId);
+%}
+
+### 9. 按保存顺序从新到旧读取历史。可在本步之前重启后端
+GET {{baseUrl}}/projects/{{acceptanceProject}}/acceptance/runs?offset=0&limit=10
+
+> {%
+    client.assert(response.status === 200 && response.body.length >= 2, "应能看到两轮验收");
+    client.assert(response.body[0].runId === client.global.get("acceptanceTo"), "最新一轮应在最前面");
+    client.assert(!response.body[0].checks, "历史列表只返回摘要");
+%}
+
+### 10. 读取第一轮的完整报告，无需启动学员应用
+GET {{baseUrl}}/projects/{{acceptanceProject}}/acceptance/runs/{{acceptanceFrom}}
+
+> {%
+    client.assert(response.status === 200 && response.body.runId === client.global.get("acceptanceFrom"), "未找到第一轮报告");
+    client.assert(response.body.checks.length === response.body.total && response.body.cleanup, "应保留每项检查和清理结果");
+%}
+
+### 11. 对比第一轮和第二轮。两轮相同的正常示例应返回空的 differences
+GET {{baseUrl}}/projects/{{acceptanceProject}}/acceptance/runs/compare?fromRunId={{acceptanceFrom}}&toRunId={{acceptanceTo}}
+
+> {%
+    client.assert(response.status === 200, response.body.message || "检查两次验收的编号和保存顺序");
+    const diff = response.body;
+    client.assert(diff.from.runId === client.global.get("acceptanceFrom"), "请核对基准报告");
+    client.assert(diff.to.runId === client.global.get("acceptanceTo"), "请核对目标报告");
+    client.assert(diff.unchanged + diff.differences.length === diff.from.total, "对比结果应覆盖全部用例");
+%}
+
+### 12. 只看清理结果有待核对的验收。正常示例会返回空数组
+GET {{baseUrl}}/projects/{{acceptanceProject}}/acceptance/runs?cleanupStatus=REVIEW_REQUIRED&limit=10
+
+> {%
+    client.assert(response.status === 200, "查询清理结果失败");
+    for (const item of response.body) {
+        client.assert(item.cleanupStatus === "REVIEW_REQUIRED", "筛选条件应作用于当前项目的验收记录");
+    }
 %}
