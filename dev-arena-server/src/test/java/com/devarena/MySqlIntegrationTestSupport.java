@@ -1,0 +1,27 @@
+package com.devarena;
+
+import java.util.UUID;
+
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mysql.MySQLContainer;
+
+/** 每个集成测试类都由 Testcontainers 单独启动 MySQL，禁止复用开发库。 */
+@Testcontainers
+abstract class MySqlIntegrationTestSupport {
+
+    @Container
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
+            .withDatabaseName("devarena")
+            .withUsername("devarena_app")
+            .withPassword(UUID.randomUUID().toString());
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        registry.add("DEVARENA_DB_HOST", MYSQL::getHost);
+        registry.add("DEVARENA_DB_PORT", MYSQL::getFirstMappedPort);
+        registry.add("DEVARENA_DB_PASSWORD", MYSQL::getPassword);
+    }
+}

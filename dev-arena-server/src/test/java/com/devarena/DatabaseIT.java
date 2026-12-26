@@ -1,7 +1,5 @@
 package com.devarena;
 
-import java.util.UUID;
-
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.devarena.conversation.entity.ChatMessage;
 import com.devarena.conversation.entity.Conversation;
@@ -23,35 +21,16 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.mysql.MySQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** 只在 Maven 的 mysql-it 验证阶段运行，容器与开发库完全独立。 */
-@Testcontainers
 @ActiveProfiles({"demo", "mysql"})
 @SpringBootTest(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
-class DatabaseIT {
-
-    @Container
-    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
-            .withDatabaseName("devarena")
-            .withUsername("devarena_app")
-            .withPassword(UUID.randomUUID().toString());
-
-    @DynamicPropertySource
-    static void database(DynamicPropertyRegistry registry) {
-        registry.add("DEVARENA_DB_HOST", MYSQL::getHost);
-        registry.add("DEVARENA_DB_PORT", MYSQL::getFirstMappedPort);
-        registry.add("DEVARENA_DB_PASSWORD", MYSQL::getPassword);
-    }
+class DatabaseIT extends MySqlIntegrationTestSupport {
 
     @Autowired
     Flyway flyway;

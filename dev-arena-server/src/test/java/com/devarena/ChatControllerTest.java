@@ -37,6 +37,23 @@ class ChatControllerTest {
     ObjectMapper json;
 
     @Test
+    void inMemoryModeNeverSilentlyDiscardsAProjectId() throws Exception {
+        mvc.perform(post(CHAT + "/stream").contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .content("""
+                                {"projectId":1,"sessionId":"offline","message":"你好"}
+                                """))
+                .andExpect(request().asyncNotStarted()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MYSQL_DISABLED"));
+        mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sessionId":"offline","scenarioId":"tea-shop","message":"你好"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.projectId").doesNotExist())
+                .andExpect(jsonPath("$.scenarioId").value("tea-shop"));
+    }
+
+    @Test
     void newSessionsAreIndependentAndCanContinueOverSse() throws Exception {
         String first = startConversation();
         String second = startConversation();

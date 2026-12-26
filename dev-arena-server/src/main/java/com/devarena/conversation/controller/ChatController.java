@@ -1,6 +1,6 @@
 package com.devarena.conversation.controller;
 
-import com.devarena.common.exception.ChatException;
+import com.devarena.common.exception.ApiException;
 import com.devarena.conversation.dto.ChatRequest;
 import com.devarena.conversation.service.ChatService;
 import com.devarena.conversation.service.ChatSessionService;
@@ -28,17 +28,17 @@ public class ChatController {
 
     @PostMapping
     public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
-        var session = sessions.resolve(request.sessionId(), request.scenarioId());
+        var session = sessions.resolve(request.sessionId(), request.scenarioId(), request.projectId());
         return new ChatResponse(session, chatService.chat(session, request.message()));
     }
 
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<Object>> stream(@Valid @RequestBody ChatRequest request) {
-        var session = sessions.resolve(request.sessionId(), request.scenarioId());
+        var session = sessions.resolve(request.sessionId(), request.scenarioId(), request.projectId());
         return chatService.stream(session, request.message())
                 .map(text -> event("delta", new ChatResponse(session, text)))
                 .concatWithValues(event("done", new ChatResponse(session, "")))
-                .onErrorResume(ChatException.class, ex -> Flux.just(event("error", ex.error())));
+                .onErrorResume(ApiException.class, ex -> Flux.just(event("error", ex.error())));
     }
 
     private ServerSentEvent<Object> event(String name, Object data) {

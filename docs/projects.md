@@ -1,0 +1,100 @@
+# 训练项目与会话
+
+一次训练项目对应一个场景版本。你可以在同一项目下分别采访甲方的预约流程和取消规则。两段会话共用场景，各自保留上下文。
+
+本功能需要启用 `mysql`，启动方法见[数据库指南](database.md)。首次尝试建议使用 `spring.profiles.active=demo,mysql`，依次运行 [projects.http](../dev-arena-server/projects.http) 的第 1 至 6 个请求。切换到真实模型后，继续旧会话会把之前的相关问答也发给模型服务。
+
+## 三个 ID 怎么用
+
+| 字段 | 含义 | 示例 |
+| --- | --- | --- |
+| `scenarioId` | YAML 中的场景标识，同一个场景可用于多次练习 | `study-room` |
+| `projectId` | 一次练习的数字主键。创建项目响应中的 `id` 即此值 | `7` |
+| `sessionId` | 一段采访的唯一标识。区分大小写，重启后保持不变 | `visit-01` |
+
+会话一经绑定就不能改换项目或场景。项目、会话与消息的创建时间和更新时间统一以 UTC 返回。
+
+## 两种开始方式
+
+**直接聊天。** 在 `POST /api/v1/chat` 中发送以下请求。如果 `visit-01` 从未使用过，后端会自动建立一个名为“自习室预约系统”的项目和第一段会话，并返回 `projectId`。省略 `sessionId` 时生成新的 UUID。
+
+```json
+{
+  "sessionId": "visit-01",
+  "scenarioId": "study-room",
+  "message": "现在的预约是怎么登记的？"
+}
+```
+
+**先建项目。** 在 `POST /api/v1/projects` 中指定项目名和场景。以下示例假设响应中的 `id` 是 `7`。
+
+```json
+{
+  "name": "第一次需求采访",
+  "scenarioId": "study-room"
+}
+```
+
+向 `POST /api/v1/chat` 发送以下请求会在项目 7 下新建会话。若希望先给会话起名，也可以先调用 `POST /api/v1/projects/7/conversations`，再把响应中的 `sessionId` 一并传给聊天接口。
+
+```json
+{
+  "projectId": 7,
+  "message": "最近有发生过重复预约吗？"
+}
+```
+
+## 重启后如何继续
+
+1. 在项目列表中找到本次练习，查看它的会话列表，从中取出原来的 `sessionId`。保留了 ID 时可直接跳到第 3 步。
+2. 按需查询消息。接口按 `sequenceNo` 升序返回，下一页把上一页末条的序号传给 `after`。例如 `?after=2&limit=10` 从第 3 条起读取，最多 10 条。
+3. 将原 `sessionId` 和本次问题发送到 `POST /api/v1/chat` 或 `POST /api/v1/chat/stream`。服务端会自动恢复项目和场景。无需重复发送聊天记录。
+
+```json
+{
+  "sessionId": "visit-01",
+  "message": "那一次两位顾客到店后怎么处理的？"
+}
+```
+
+在 IDEA 中再次执行创建会话的请求会生成新的 ID。重启后直接执行 [projects.http](../dev-arena-server/projects.http) 的第 5 步，或者用第 7 至 9 步查回原项目和会话。
+
+## 接口速查
+
+以下路径均以 `/api/v1` 开头。创建成功返回 HTTP 201，查询和更新成功返回 HTTP 200。列表直接返回数组。
+
+| 方法和路径 | 请求和行为 |
+| --- | --- |
+| `POST /projects` | `name` 和 `scenarioId` 必填。名称不能全为空白，最多 128 个字符。保存场景当前的 `revision` |
+| `GET /projects` | 按最近活动时间倒序。可传 `status=ACTIVE` 或 `status=ARCHIVED`，默认全部 |
+| `GET /projects/{projectId}` | 查看项目名称、场景、创建时的场景版本和项目状态 |
+| `PATCH /projects/{projectId}` | 提交 `name`、`status` 中的至少一项。例如 `{"status":"ARCHIVED"}` 归档，`{"status":"ACTIVE"}` 恢复 |
+| `POST /projects/{projectId}/conversations` | 提交 `{"title":"预约流程"}` 或 `{}`。标题可省略，填写时最多 160 个字符 |
+| `GET /projects/{projectId}/conversations` | 按最近活动时间倒序返回会话。使用 `sessionId` 追问或查询历史 |
+| `GET /projects/{projectId}/conversations/{sessionId}/messages` | 按会话内序号读取问答，返回消息 `id`、`sequenceNo`、`role`、`content` 和 `createdAt` |
+| `POST /chat`、`POST /chat/stream` | 新建或延续采访。同步结果和每个 `delta`、`done` 事件都带有 `projectId`、`sessionId`、`scenarioId` 和 `content` |
+
+项目和会话列表都支持 `offset`，消息列表使用 `after`，默认值均为 0。三个列表都支持 `limit`，默认 50，范围 1 至 100。
+
+## 保存和恢复的时机
+
+- 调用模型前绑定会话。首轮模型失败时，项目和会话仍然存在，可在原会话中重试。自动创建项目和绑定会话属于同一事务。
+- [MySqlChatStore](../dev-arena-server/src/main/java/com/devarena/conversation/service/MySqlChatStore.java) 按序号取最近 20 条已提交的消息，恢复为最多 10 轮完整问答。更早的记录仍可通过历史接口查询。系统提示词按当轮问题重新生成，不写入消息表。
+- [ChatService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 在模型正常结束后，将本次学员提问和完整甲方答复写进同一事务。模型响应期间不持有数据库行锁。模型报错、超时、返回空白或中途取消时，不保存残缺问答。角色保护产生的本地引导也不写入历史。
+- 流式客户端可以即时显示 `delta`，收到 `done` 才确认成功。收到 `error` 或连接中断时，先查询历史再决定是否重发，避免重复提问。
+- 项目归档后仍可查历史。项目创建时的场景缺失或版本变化时，原记录可读，恢复原 YAML 版本后可以继续。若要使用新版规则，请另建项目。
+
+## 常见错误
+
+| 错误码 | 处理方式 |
+| --- | --- |
+| `INVALID_REQUEST` | 检查 JSON 字段类型、路径 ID 和分页范围 |
+| `PROJECT_NOT_FOUND`、`CONVERSATION_NOT_FOUND` | 核对项目 ID，并从该项目的会话列表找回会话 |
+| `SESSION_PROJECT_MISMATCH`、`SESSION_SCENARIO_MISMATCH` | 只携带原会话 ID 续聊，或者为另一个项目创建新会话 |
+| `PROJECT_ARCHIVED`、`PROJECT_SCENARIO_UNAVAILABLE` | 恢复项目或原来的场景版本 |
+| `SESSION_BUSY` | 等待当前回复结束，再查历史。多个进程基于同一段历史同时生成回答时，只保留先提交的一轮 |
+| `INCOMPLETE_HISTORY` | 最近的消息序号或角色顺序不完整。检查数据库记录，避免把错误上下文发给模型 |
+| `DATABASE_UNAVAILABLE` | 检查 MySQL 健康状态和连接配置 |
+| `MYSQL_DISABLED` | 当前处于内存模式，启用 `mysql` 后重启后端，再使用项目 ID |
+
+目前只支持本机单用户练习。项目 ID 和会话 ID 用于定位记录，尚未提供登录和数据访问权限控制。保留默认的本机监听地址，请勿在练习中填写密钥或真实客户资料。

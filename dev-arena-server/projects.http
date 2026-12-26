@@ -1,0 +1,94 @@
+# 需要 mysql Profile。demo,mysql 可离线跑完整流程。
+# 依次运行第 1、2 个请求，IDEA 会记录服务器返回的项目 ID 和会话 ID。
+@baseUrl = http://127.0.0.1:8080/api/v1
+
+### 1. 创建一次练习，预期 201
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{
+  "name": "自习室预约 · 第一次需求采访",
+  "scenarioId": "study-room"
+}
+
+> {%
+    client.assert(response.status === 201, "创建项目失败，请检查 MySQL 是否启用");
+    client.global.set("devArenaProjectId", String(response.body.id));
+%}
+
+### 2. 在项目下新建会话，预期 201
+POST {{baseUrl}}/projects/{{devArenaProjectId}}/conversations
+Content-Type: application/json
+
+{
+  "title": "了解现有预约流程"
+}
+
+> {%
+    client.assert(response.status === 201, "创建会话失败");
+    client.global.set("devArenaSessionId", response.body.sessionId);
+%}
+
+### 3. 第一次采访，场景从项目读取
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "projectId": {{devArenaProjectId}},
+  "sessionId": "{{devArenaSessionId}}",
+  "message": "王经理，能介绍一下你想做的系统吗？"
+}
+
+### 4. 读取两条消息。可以在这一步之后重启后端，保留 IDEA 和 MySQL
+GET {{baseUrl}}/projects/{{devArenaProjectId}}/conversations/{{devArenaSessionId}}/messages
+
+### 5. 只带原会话 ID 流式追问。演示模式下王经理会提到上次的重复预约
+POST {{baseUrl}}/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "sessionId": "{{devArenaSessionId}}",
+  "message": "能举一个最近遇到的具体例子吗？"
+}
+
+### 6. 只查第 2 条之后的新增消息，预期序号为 3、4
+GET {{baseUrl}}/projects/{{devArenaProjectId}}/conversations/{{devArenaSessionId}}/messages?after=2&limit=10
+
+### 7. 列出最近的活动项目
+GET {{baseUrl}}/projects?status=ACTIVE&offset=0&limit=20
+
+### 8. 查看项目详情和创建时的场景版本
+GET {{baseUrl}}/projects/{{devArenaProjectId}}
+
+### 9. 查看项目下的会话，找到可继续使用的 sessionId
+GET {{baseUrl}}/projects/{{devArenaProjectId}}/conversations
+
+### 10. 项目改名并归档
+PATCH {{baseUrl}}/projects/{{devArenaProjectId}}
+Content-Type: application/json
+
+{
+  "name": "自习室预约 · 首次采访复盘",
+  "status": "ARCHIVED"
+}
+
+### 11. 归档后尝试继续对话，预期 HTTP 409 PROJECT_ARCHIVED，不调用模型
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{devArenaSessionId}}",
+  "message": "继续刚才的讨论。"
+}
+
+### 12. 归档后仍可查看完整记录
+GET {{baseUrl}}/projects/{{devArenaProjectId}}/conversations/{{devArenaSessionId}}/messages
+
+### 13. 恢复项目，可重新执行第 5 步
+PATCH {{baseUrl}}/projects/{{devArenaProjectId}}
+Content-Type: application/json
+
+{
+  "status": "ACTIVE"
+}

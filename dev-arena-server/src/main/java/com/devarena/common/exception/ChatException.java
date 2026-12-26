@@ -3,23 +3,17 @@ package com.devarena.common.exception;
 import java.net.SocketTimeoutException;
 import java.util.concurrent.TimeoutException;
 
-import com.devarena.common.response.ApiError;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpStatus;
 
-public class ChatException extends RuntimeException {
+public class ChatException extends ApiException {
 
     private static final Logger log = LoggerFactory.getLogger(ChatException.class);
 
-    private final HttpStatus status;
-    private final String code;
-
     private ChatException(HttpStatus status, String code, String message, Throwable cause) {
-        super(message, cause);
-        this.status = status;
-        this.code = code;
+        super(status, code, message, cause);
     }
 
     public static ChatException busy() {
@@ -45,11 +39,8 @@ public class ChatException extends RuntimeException {
         return new ChatException(HttpStatus.BAD_GATEWAY, "MODEL_ERROR", "模型调用失败，请检查模型配置或稍后再试", cause);
     }
 
-    public HttpStatus status() {
-        return status;
-    }
-
-    public ApiError error() {
-        return new ApiError(code, getMessage());
+    public static ChatException projectMismatch() {
+        return new ChatException(HttpStatus.CONFLICT, "SESSION_PROJECT_MISMATCH",
+                "该会话属于其他项目，请使用原项目或新建会话", null);
     }
 }

@@ -1,6 +1,6 @@
 # DevArena 本地数据库
 
-V0.3.1 建立了 MySQL 表结构和 Java 数据访问层。启用 `mysql` 后，后端启动时会检查并升级表结构。现有聊天接口仍使用 Spring AI 的内存会话，重启后无法恢复历史。刚建好的五张业务表应当为空。
+V0.3.2 沿用 V0.3.1 的五张业务表。启用 `mysql` 后，后端启动时检查表结构，项目、会话和成功的采访记录可以跨重启恢复。已有 V1 数据卷可直接使用，无需重建数据库或手动执行 SQL。详见[训练项目与会话指南](projects.md)。
 
 ## 首次启动
 
@@ -51,7 +51,20 @@ SELECT version, script, success FROM flyway_schema_history ORDER BY installed_ra
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 --ssl-mode=REQUIRED -u "$MYSQL_USER" -D "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT version, script, success FROM flyway_schema_history;"'
 ```
 
-在 V0.3.1 中会看到五张业务表和 `flyway_schema_history`。版本 `1` 对应 `V1__create_training_tables.sql`，`success` 应为 `1`。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
+可看到五张业务表和 `flyway_schema_history`。版本 `1` 对应 `V1__create_training_tables.sql`，`success` 应为 `1`。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
+
+按顺序执行 [projects.http](../dev-arena-server/projects.http) 的第 1 至 6 个请求后，可用以下只读查询核对项目、会话和完整消息数。一次成功问答产生两条消息，流式分片不单独计数。
+
+```sql
+SELECT p.id AS project_id, p.name, p.scenario_id, c.session_id,
+       COUNT(m.id) AS message_count, MAX(m.sequence_no) AS last_sequence
+FROM project p
+JOIN conversation c ON c.project_id = p.id
+LEFT JOIN message m ON m.conversation_id = c.id
+GROUP BY p.id, p.name, p.scenario_id, c.id, c.session_id
+ORDER BY c.id DESC
+LIMIT 20;
+```
 
 ## 如何从一段采访追溯到一条需求
 
@@ -82,7 +95,7 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml exec -T m
 | 命令 | 覆盖范围 |
 | --- | --- |
 | `.\mvnw.cmd clean verify` | 常规测试和打包，无需启动 Docker。 |
-| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)，要求 Docker 可用。 |
+| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java) 和 [ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)，要求 Docker 可用。 |
 
 `mysql-it` 是 Maven 的集成测试开关，`mysql` 是应用运行时的 Spring Profile。集成测试用 Testcontainers 启动独立的 MySQL 容器，使用随机端口和临时密码，结束后清理。无需提前启动开发库或配置模型密钥。
 
@@ -96,4 +109,4 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml stop mysq
 
 再次执行首次启动的 `up -d --wait mysql` 命令即可恢复。数据保存在 Docker 命名卷 `devarena_mysql-data` 中。请保留该卷和对应密码。已有数据卷时，仅修改 `.env` 无法重设库内账号密码，轮换密码时需同步更新 MySQL 账号、`.env` 和容器配置。
 
-如需脱离 Docker 运行，移除 `spring.profiles.active` 中的 `,mysql` 并重启后端。例如 `demo` 可完全离线演示，`deepseek` 使用真实模型且无需数据库。
+如需脱离 Docker 运行，移除 `spring.profiles.active` 中的 `,mysql` 并重启后端。例如 `demo` 可完全离线演示，`deepseek` 使用真实模型且无需数据库。此时只读写进程内会话。重新启用 `mysql` 后可以继续使用原来的数据库记录，两种模式的历史不会相互合并。

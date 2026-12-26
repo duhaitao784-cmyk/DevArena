@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 import com.devarena.scenario.model.BusinessRule;
 import com.devarena.scenario.model.ScenarioDefinition;
 
-/** 只看本轮学员的提问。历史消息由 Spring AI 管理，不能用历史中的关键词自动开放其他话题。 */
+/** 只看本轮学员的提问，避免用历史中的关键词自动开放其他话题。 */
 public final class ClientTurnPolicy {
 
     private static final Pattern SEPARATORS = Pattern.compile("[\\p{Z}\\p{P}\\p{Cf}\\s]+");

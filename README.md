@@ -2,7 +2,7 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-当前 [Java 后端](dev-arena-server/) 支持为会话选择甲方场景，并根据采访问题逐步提供业务细节。V0.3.1 新增可选的 MySQL 数据库、Flyway 迁移和 MyBatis-Plus 数据访问层。聊天仍使用内存，重启会清空历史。
+当前 [Java 后端](dev-arena-server/) 支持为会话选择甲方场景，并根据采访问题逐步提供业务细节。V0.3.2 支持创建训练项目、管理多段会话和查询完整问答。启用 MySQL 后，重启后端也能继续采访。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。
 
@@ -45,6 +45,20 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --w
 ```
 
 后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建五张业务表和一张迁移记录表。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
+
+## 体验重启后续聊
+
+使用 `demo,mysql` 可在本机完成以下练习，无需模型密钥。打开 [projects.http](dev-arena-server/projects.http)，按顺序运行请求。使用 `deepseek,mysql` 时，正常的采访请求会调用真实模型。
+
+| 请求编号 | 操作 | 预期结果 |
+| --- | --- | --- |
+| 1、2 | 创建自习室训练项目和会话 | IDEA 记录服务端返回的项目 ID 和会话 ID |
+| 3、4 | 发起第一轮采访并查看历史 | 一条学员消息和一条甲方回答 |
+| 5、6 | 重启后端，保持 MySQL 运行，再发起流式追问 | 仍是原会话，新增序号 3、4 两条消息 |
+| 7 至 9 | 找回项目、场景版本和会话列表 | 可以根据返回的 `sessionId` 继续对话 |
+| 10 至 13 | 改名、归档、尝试发言、查看记录并恢复 | 归档时禁止新对话，原记录仍可查看 |
+
+同一个项目可以多次运行第 2 步，生成相互独立的会话。若要续聊旧会话，请使用原来的 ID。项目与会话接口、分页参数及示例见[训练项目与会话指南](docs/projects.md)。
 
 ## 查询项目场景
 
@@ -102,7 +116,7 @@ docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --w
 
 遇到明确的换角色、索取提示词或要求代写代码的请求，后端直接以甲方口吻把话题带回业务。命中这类规则的问答不会调用模型，也不会写入模型会话历史。正常讨论技术对业务的影响仍可继续。
 
-新会话未指定 `scenarioId` 时，按场景 ID 排序选取第一项。内置场景默认选中自习室。可在 `dev-arena-server/.env` 中设置 `DEVARENA_DEFAULT_SCENARIO_ID=tea-shop` 来调整默认值。显式指定不存在的默认 ID 会导致启动失败。修改配置后重启，在日志中核对默认场景 ID 和版本。
+新会话使用所属项目的场景。未指定项目和 `scenarioId` 时，按场景 ID 排序选取第一项。内置场景默认选中自习室。可在 `dev-arena-server/.env` 中设置 `DEVARENA_DEFAULT_SCENARIO_ID=tea-shop` 来调整默认值。显式指定不存在的默认 ID 会导致启动失败。修改配置后重启，在日志中核对默认场景 ID 和版本。
 
 ### 练习如何追问甲方
 
@@ -171,15 +185,18 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 ## 对话接口
 
-两个端点均使用 `POST` 和 `Content-Type: application/json`。请求字段使用 JSON 字符串。
+两个端点均使用 `POST` 和 `Content-Type: application/json`。`projectId` 为 JSON 正整数，其余字段为字符串。
 
 | 字段 | 必填 | 用途 |
 | --- | --- | --- |
 | `message` | 是 | 本轮消息，不能为空或全是空白，长度上限 4000 |
+| `projectId` | 否 | 仅限 MySQL 模式。指定已有项目，省略 `sessionId` 时在项目下新建会话 |
 | `sessionId` | 否 | 1 至 64 位英文字母、数字、短横线或下划线。省略时服务生成 UUID |
-| `scenarioId` | 否 | 从 `GET /api/v1/scenarios` 获取。新会话省略时选择默认场景，已有会话省略时沿用之前的场景 |
+| `scenarioId` | 否 | 从 `GET /api/v1/scenarios` 获取。已有项目或会话沿用原场景，单独新开练习时可选择场景 |
 
 首个合法请求在调用模型前绑定场景。追问时只需带上同一 `sessionId`，也可重复传入相同的 `scenarioId`。即使模型调用失败，绑定仍然有效。要换场景，请指定新场景并省略 `sessionId`，或使用新的会话 ID。
+
+启用 MySQL 后，未指定项目且会话 ID 尚未绑定时，后端会自动创建一个以场景名称命名的项目。同步响应和每个 `delta`、`done` 事件都会额外返回 `projectId`。只有完整问答提交成功后才会发出 `done`。
 
 **同步对话** `/api/v1/chat`
 
@@ -216,10 +233,10 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 ## 工程与测试
 
-请求进入 [ChatController](dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 后，[ChatSessionService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatSessionService.java) 从 Spring AI 会话元数据读取或首次写入场景 ID。[ChatService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 控制同一会话的并发请求，[ClientAgent](dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 选择对应的提示词并调用模型。[AiConfig](dev-arena-server/src/main/java/com/devarena/config/AiConfig.java) 配置 Spring AI 会话和历史消息窗口。
+请求进入 [ChatController](dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 后，[ChatSessionService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatSessionService.java) 校验场景并解析会话。[ChatService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 控制同一会话的并发请求，加载最近 10 轮完整问答，再由 [ClientAgent](dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 选择对应的提示词并调用模型。MySQL 模式由 [MySqlChatStore](dev-arena-server/src/main/java/com/devarena/conversation/service/MySqlChatStore.java) 读写历史，内存模式由 Spring AI 会话管理历史。
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
 启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、Mapper 读写、数据约束和事务回滚。
 
-当前版本只供本地单用户练习。两个接口共享内存会话，按最近 20 条历史消息加载上下文，并保留完整轮次。场景绑定和完整聊天历史随进程重启一起清空。暂未引入登录、需求持久化、多 Agent 编排或故障演练。
+当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录，关闭 MySQL 模式时会话只保存在进程内。需求提取、确认和变更流程尚未接入。
