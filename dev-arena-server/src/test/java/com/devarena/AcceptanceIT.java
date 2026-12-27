@@ -174,6 +174,85 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
     }
 
     @Test
+    void incidentPreflightRequiresCurrentEvidenceAndNeverInitiatesLearnerActions() throws Exception {
+        String url = "/api/v1/projects/" + project + "/incidents/preflight";
+        var integrationBefore = connect(app.url());
+        assertThat(send(get(url), 200).at("/incidents/0/reason").asString()).isEqualTo("NO_ACCEPTANCE_RUN");
+        var first = execute();
+        int calls = app.calls();
+        var updatedAt = projects.get(project).getUpdatedAt();
+        var response = mvc.perform(get(url)).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        var ready = json.readTree(response.getContentAsByteArray());
+        assertThat(ready.get("latestRunId")).isEqualTo(first.get("runId"));
+        assertThat(ready.get("ready").asInt()).isEqualTo(2);
+        assertThat(ready.get("unsupported").asInt()).isOne();
+        assertThat(ready.get("executionEnabled").asBoolean()).isFalse();
+        assertThat(ready.at("/incidents/0/status").asString()).isEqualTo("READY");
+        assertThat(ready.at("/incidents/1/status").asString()).isEqualTo("READY");
+        assertThat(ready.at("/incidents/2/status").asString()).isEqualTo("UNSUPPORTED");
+        assertThat(ready.toString()).doesNotContain("expected", "evidence", "plan", "applicationVersion",
+                "RETRY_CREATE", "RACE_SEAT", "DELAY_NOTIFICATION", "seatId", app.url());
+        assertThat(send(get(url), 200)).isEqualTo(ready);
+        assertThat(send(get(integration), 200)).isEqualTo(integrationBefore);
+        assertThat(send(get(history), 200).size()).isOne();
+        assertThat(projects.get(project).getUpdatedAt()).isEqualTo(updatedAt);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_execution WHERE project_id = ?", Long.class,
+                project)).isZero();
+        assertThat(app.calls()).isEqualTo(calls);
+
+        // 另一项目没有报告，不能借用当前项目的通过结果。
+        long other = projects.create(new CreateProjectRequest("另一家自习室", "study-room")).getId();
+        var otherResult = send(get("/api/v1/projects/" + other + "/incidents/preflight"), 200);
+        assertThat(otherResult.get("latestRunId").isNull()).isTrue();
+        assertThat(otherResult.get("ready").asInt()).isZero();
+        assertThat(app.calls()).isEqualTo(calls);
+
+        var next = send(post(integration + "/check").content("{\"version\":2}"), 200);
+        assertThat(next.get("version").asInt()).isEqualTo(3);
+        var stale = send(get(url), 200);
+        assertThat(stale.get("ready").asInt()).isZero();
+        assertThat(stale.at("/incidents/0/reason").asString()).isEqualTo("STALE_ACCEPTANCE");
+        assertThat(stale.get("latestRunId")).isEqualTo(first.get("runId"));
+        assertThat(app.calls()).isEqualTo(calls + 1);
+    }
+
+    @Test
+    void incidentPreflightMatchesEachPlanAgainstTheLatestReportWithoutUsingOlderPasses() throws Exception {
+        String url = "/api/v1/projects/" + project + "/incidents/preflight";
+        connect(app.url());
+        execute();
+        var latest = execute();
+        var id = latest.get("runId").asString();
+        int calls = app.calls();
+        // 缺少需求快照的早期报告仍有逐项验收证据，但场景、套件和应用版本必须一致。
+        jdbc.update("UPDATE acceptance_run SET requirement_snapshot = NULL WHERE run_id = ?", id);
+        assertThat(send(get(url), 200).get("ready").asInt()).isEqualTo(2);
+        for (String change : List.of("application_version = 'different'", "suite_version = 'different'",
+                "scenario_revision = 1")) {
+            jdbc.update("UPDATE acceptance_run SET " + change + " WHERE run_id = ?", id);
+            assertThat(send(get(url), 200).at("/incidents/1/reason").asString()).isEqualTo("STALE_ACCEPTANCE");
+            jdbc.update("UPDATE acceptance_run SET application_version = ?, suite_version = ?, "
+                            + "scenario_revision = ? WHERE run_id = ?", latest.get("applicationVersion").asString(),
+                    latest.get("suiteVersion").asString(), latest.get("scenarioRevision").asInt(), id);
+        }
+        // 模拟新报告缺少重放用例。不能回退到上一次的通过结果，也不影响抢座所需的证据。
+        int replay = latest.get("checks").valueStream().map(c -> c.get("id").asString()).toList().indexOf("REPLAY_CREATE");
+        assertThat(replay).isNotNegative();
+        jdbc.update("UPDATE acceptance_run SET evidence = JSON_SET(evidence, ?, 'OTHER_CHECK') WHERE run_id = ?",
+                "$.checks[" + replay + "].id", id);
+        var result = send(get(url), 200);
+        assertThat(result.get("latestRunId").asString()).isEqualTo(id);
+        assertThat(result.get("ready").asInt()).isOne();
+        assertThat(result.get("blocked").asInt()).isOne();
+        assertThat(result.get("unsupported").asInt()).isOne();
+        assertThat(result.at("/incidents/0/unpassedCaseIds").valueStream().map(JsonNode::asString).toList())
+                .containsExactly("REPLAY_CREATE");
+        assertThat(result.at("/incidents/1/status").asString()).isEqualTo("READY");
+        assertThat(app.calls()).isEqualTo(calls);
+    }
+
+    @Test
     void aFullRoomBlocksTheRunWithoutCreatingOrCancellingAnything() throws Exception {
         connect(app.url());
         var writes = new AtomicInteger();
@@ -189,6 +268,11 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
         assertThat(step(report, "SELECT_SEAT").get("code").asString()).isEqualTo("NO_AVAILABLE_SEAT");
         assertThat(report.get("skipped").asInt()).isEqualTo(11);
         assertThat(report.at("/cleanup/status").asString()).isEqualTo("NOT_NEEDED");
+        var preflight = send(get("/api/v1/projects/" + project + "/incidents/preflight"), 200);
+        assertThat(preflight.get("ready").asInt()).isZero();
+        assertThat(preflight.at("/incidents/1/reason").asString()).isEqualTo("CASES_NOT_PASSED");
+        assertThat(preflight.at("/incidents/1/unpassedCaseIds").valueStream().map(JsonNode::asString).toList())
+                .contains("SELECT_SEAT", "REJECT_OVERLAP", "RELEASE").doesNotContain("REPLAY_CREATE");
         assertThat(writes).hasValue(0);
     }
 
@@ -229,6 +313,10 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
         assertThat(regression.get("failed").asInt()).isOne();
         assertThat(regression.at("/requirements/0/status").asString()).isEqualTo("FAILED");
         assertThat(regression.at("/requirements/0/checks/0")).isEqualTo(step(report, "LAST_BOOKABLE_DAY"));
+        // 日期边界与这两项演练的前置用例无关，不能一律按整轮状态阻塞。
+        var preflight = send(get(root + "/incidents/preflight"), 200);
+        assertThat(preflight.get("latestRunId")).isEqualTo(report.get("runId"));
+        assertThat(preflight.get("ready").asInt()).isEqualTo(2);
         assertThat(send(get(history + "/" + passing.get("runId").asString() + "/coverage"), 200))
                 .isEqualTo(original);
     }
@@ -413,6 +501,9 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
         assertThat(report.at("/cleanup/pending/0/requestId").asString()).contains(report.get("runId").asString());
         assertThat(report.at("/cleanup/pending/0/reservationId").isNull()).isTrue();
         assertThat(report.at("/cleanup/status").asString()).isEqualTo("REVIEW_REQUIRED");
+        var preflight = send(get("/api/v1/projects/" + project + "/incidents/preflight"), 200);
+        assertThat(preflight.get("ready").asInt()).isZero();
+        assertThat(preflight.at("/incidents/0/reason").asString()).isEqualTo("CLEANUP_REQUIRED");
         assertThat(writes).hasValue(1);
     }
 

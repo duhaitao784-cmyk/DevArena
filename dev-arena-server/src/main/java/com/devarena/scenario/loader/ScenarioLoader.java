@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
+import com.devarena.incident.IncidentCatalog;
 import com.devarena.scenario.model.BusinessRule;
 import com.devarena.scenario.model.ClientProfile;
 import com.devarena.scenario.model.Scenario;
@@ -38,9 +39,21 @@ public class ScenarioLoader {
         reader = new ScenarioYamlReader(validator);
     }
 
-    /** 完整加载并校验后才发布结果，避免启动时只加载了部分场景。 */
     public Map<String, ScenarioDefinition> loadAll(String configuredPath) {
+        return loadSnapshot(configuredPath).definitions();
+    }
+
+    /** 同一次扫描读取业务场景和可选演练目录，避免把演练计划放进传给甲方的 ScenarioDefinition。 */
+    public record Snapshot(Map<String, ScenarioDefinition> definitions, Map<String, IncidentCatalog> incidents) {
+        public Snapshot {
+            definitions = Collections.unmodifiableMap(new TreeMap<>(definitions));
+            incidents = Map.copyOf(incidents);
+        }
+    }
+
+    public Snapshot loadSnapshot(String configuredPath) {
         var definitions = new TreeMap<String, ScenarioDefinition>();
+        var incidents = new TreeMap<String, IncidentCatalog>();
         try {
             for (Resource manifest : discover(configuredPath)) {
                 ScenarioDefinition definition = load(manifest);
@@ -48,11 +61,21 @@ public class ScenarioLoader {
                 if (definitions.putIfAbsent(id, definition) != null) {
                     throw invalid(manifest, "场景 id 重复 " + id);
                 }
+                Resource file = manifest.createRelative("incidents.yml");
+                if (file.exists()) {
+                    var catalog = reader.read(file, IncidentCatalog.class);
+                    try {
+                        catalog.validateFor(definition.scenario());
+                    } catch (IllegalArgumentException ex) {
+                        throw invalid(file, ex.getMessage());
+                    }
+                    incidents.put(id, catalog);
+                }
             }
         } catch (IOException | UncheckedIOException ex) {
             throw new IllegalStateException("无法读取场景目录或文件", ex);
         }
-        return Collections.unmodifiableMap(definitions);
+        return new Snapshot(definitions, incidents);
     }
 
     private List<Resource> discover(String configuredPath) throws IOException {

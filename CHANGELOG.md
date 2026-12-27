@@ -2,6 +2,14 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V0.6.1 · 定义自习室故障演练场景并检查项目准备情况（2026-12-27）
+
+- 新增可选的 [incidents.yml](dev-arena-scenarios/study-room/incidents.yml)，提供重复提交、同时抢座和预约通知延迟三道题。演练目录单独维护版本。启动时核对业务场景、验收套件、前置用例、动作参数和必需证据。
+- 新增 `GET /api/v1/scenarios/{scenarioId}/incidents` 和 `GET /api/v1/scenarios/{scenarioId}/incidents/{incidentId}`。无需数据库即可查看题目。公开接口和甲方提示词不包含内部演练计划。没有配置演练的场景返回空列表。
+- 启用 `mysql` 后，可用 `GET /api/v1/projects/{projectId}/incidents/preflight` 只读检查已保存的接入清单、最近一轮验收结果和清理回执。按题目列出就绪、待处理或环境不支持的原因。通知延迟需要尚未提供的模拟依赖。本版不注入故障，不生成演练成绩。
+- 提供[演练指南](docs/incidents.md)和 [13 步 IDEA 请求](dev-arena-server/incidents.http)。补充配置校验、题面与计划隔离、项目隔离、用例证据缺失、版本变化及清理待复核测试。
+- 从 V0.5.5 升级时重新构建并重启后端。使用自定义场景目录且希望启用示例演练时，将 `incidents.yml` 放入对应的 `study-room` 子目录并核对版本。原有三个业务场景文件仍可独立使用。数据库保持 V8，无需修改 `.env` 或升级示例学员应用。
+
 ## V0.5.5 · 关联已确认需求与验收用例，追溯当前和历史覆盖情况（2026-12-27）
 
 - 自习室项目新增 `GET` 和 `PUT /api/v1/projects/{projectId}/requirements/{id}/acceptance-cases`。按标题给出候选，手动选择后保存。允许一条需求关联多个用例，也允许不同需求共用用例。保存前核对需求、套件和关联版本，支持清空和并发更新冲突提示。

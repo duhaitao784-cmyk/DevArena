@@ -138,6 +138,7 @@
                     <include>*/scenario.yml</include>
                     <include>*/client-profile.yml</include>
                     <include>*/business-rules.yml</include>
+                    <include>*/incidents.yml</include>
                 </includes>
                 <excludes>
                     <exclude>.*/**</exclude>

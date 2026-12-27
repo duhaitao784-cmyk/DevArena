@@ -1,8 +1,10 @@
 package com.devarena;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 
+import com.devarena.agent.client.ClientPromptBuilder;
 import com.devarena.integration.model.IntegrationContract;
 import com.devarena.integration.model.StudyRoomAction;
 import com.devarena.scenario.model.BusinessRule;
@@ -42,6 +44,56 @@ class ScenarioControllerTest {
 
     @Autowired
     ScenarioService service;
+
+    @Autowired
+    ClientPromptBuilder prompts;
+
+    @Test
+    void exposesOnlyTheIncidentBriefAndKeepsTheDirectorPlanOutOfTheInterview() throws Exception {
+        String path = SCENARIOS + "/study-room/incidents";
+        var menu = query(path);
+        assertThat(menu.propertyNames()).containsExactlyInAnyOrder("scenarioId", "scenarioRevision",
+                "catalogRevision", "suiteVersion", "executionEnabled", "incidents");
+        assertThat(menu.get("executionEnabled").asBoolean()).isFalse();
+        assertThat(menu.get("suiteVersion")).isEqualTo(query(SCENARIOS + "/study-room/acceptance-cases")
+                .get("suiteVersion"));
+        assertThat(menu.get("incidents").valueStream().map(row -> row.get("id").asString()).toList())
+                .containsExactly("booking-01", "booking-02", "booking-03");
+        var catalog = service.findIncidentCatalog("study-room").orElseThrow();
+        var scenario = service.findById("study-room").orElseThrow();
+        var prompt = prompts.forTurn(prompts.buildBase(scenario), scenario.rules());
+        for (int i = 0; i < catalog.incidents().size(); i++) {
+            var incident = catalog.incidents().get(i);
+            var summary = menu.get("incidents").get(i);
+            assertThat(summary.propertyNames()).containsExactlyInAnyOrder("id", "title", "difficulty", "symptom");
+            var detail = query(path + "/" + incident.id());
+            assertThat(detail.propertyNames()).containsExactlyInAnyOrder("id", "scenarioId", "scenarioRevision",
+                    "catalogRevision", "brief");
+            assertThat(detail.get("brief").propertyNames())
+                    .containsExactlyInAnyOrder("title", "difficulty", "symptom", "task");
+            assertThat(detail.at("/brief/title")).isEqualTo(summary.get("title"));
+            assertThat(detail.at("/brief/task").asString()).isEqualTo(incident.brief().task());
+            assertThat(prompt).doesNotContain(incident.id(), incident.brief().title(), incident.plan().expected(),
+                    incident.plan().action().name());
+            assertThat(json.writeValueAsString(incident)).doesNotContain("baselineCaseIds", "plan", "evidence");
+        }
+        mvc.perform(get("/api/v1/projects/1/incidents/preflight")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void distinguishesAnEmptyCatalogFromAnUnknownProjectScenarioOrIncident() throws Exception {
+        var tea = query(SCENARIOS + "/tea-shop/incidents");
+        assertThat(tea.get("incidents").size()).isZero();
+        assertThat(tea.get("catalogRevision").isNull()).isTrue();
+        for (var path : List.of("/tea-shop/incidents/booking-01", "/study-room/incidents/unknown")) {
+            mvc.perform(get(SCENARIOS + path)).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("INCIDENT_NOT_FOUND"));
+        }
+        for (var path : List.of("/unknown/incidents", "/unknown/incidents/booking-01")) {
+            mvc.perform(get(SCENARIOS + path)).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("SCENARIO_NOT_FOUND"));
+        }
+    }
 
     @Test
     void publishesTheIntegrationContractWithoutPrivateScenarioRulesOrADatabase() throws Exception {

@@ -1,0 +1,47 @@
+# 演练目录单独修订。scenarioRevision 和 suiteVersion 分别对应项目和验收套件。
+# brief 供学员查看。plan 仅供平台使用，描述拟执行的动作和需要核实的证据。
+schemaVersion: 1
+scenarioId: study-room
+scenarioRevision: 2
+revision: 1
+suiteVersion: "0.5.3"
+
+incidents:
+  - id: booking-01
+    brief:
+      title: 我到底订了几次？
+      difficulty: BEGINNER
+      symptom: 顾客第一次提交后没有看到结果，又点了一次预约。店员需要确认是否多订了一笔。
+      task: 核对两次提交的回执与最终有效预约，说明如何让顾客查到确定的结果。
+    baselineCaseIds: [SELECT_SEAT, CREATE, REPLAY_CREATE, QUERY_CONFIRMED, CANCEL, QUERY_CANCELLED, RELEASE]
+    plan:
+      action: RETRY_CREATE
+      attempts: 2
+      evidence: [REQUEST_RECEIPTS, RESERVATION_STATE, CLEANUP]
+      expected: 同一顾客使用相同请求编号和内容重试。核实两次请求确实送达，首次创建和重试指向同一笔有效预约。
+
+  - id: booking-02
+    brief:
+      title: 最后一张靠窗座位
+      difficulty: INTERMEDIATE
+      symptom: 两位顾客同时看中同一时段的同一个座位，都想知道最后是谁订到了。
+      task: 核对双方收到的结果和座位的实际归属，检查其他顾客看到的空位是否准确。
+    baselineCaseIds: [SELECT_SEAT, CREATE, QUERY_CONFIRMED, HIDE_OCCUPIED, REJECT_OVERLAP, CANCEL, QUERY_CANCELLED, RELEASE]
+    plan:
+      action: RACE_SEAT
+      participants: 2
+      evidence: [REQUEST_RECEIPTS, CONCURRENT_WINDOW, RESERVATION_STATE, SEAT_AVAILABILITY, CLEANUP]
+      expected: 核实不同顾客的请求执行时间确有重叠，且只有一人预约成功。其余人应收到座位冲突，已订座位应从空位中消失。
+
+  - id: booking-03
+    brief:
+      title: 预约结果还没到
+      difficulty: ADVANCED
+      symptom: 顾客提交后等了好一会儿仍没收到确认消息，准备再订一次。
+      task: 还原顾客等待期间发生的事情，核对实际预约状态和最终收到的消息。
+    baselineCaseIds: [SELECT_SEAT, CREATE, QUERY_CONFIRMED, CANCEL, QUERY_CANCELLED, RELEASE]
+    plan:
+      action: DELAY_NOTIFICATION
+      delayMs: 3000
+      evidence: [REQUEST_RECEIPTS, NOTIFICATION_RECEIPTS, RESERVATION_STATE, CLEANUP]
+      expected: 先核实本轮模拟通知确实发生延迟，再核对预约能否独立确认、最终通知是否对应同一笔预约。未观测到通知调用时无法判定。

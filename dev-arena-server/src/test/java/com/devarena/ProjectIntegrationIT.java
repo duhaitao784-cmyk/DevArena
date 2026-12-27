@@ -85,6 +85,43 @@ class ProjectIntegrationIT extends MySqlIntegrationTestSupport {
     }
 
     @Test
+    void incidentPreflightOnlyUsesTheLastSavedBindingAndStaysScopedToItsProject() throws Exception {
+        String url = "/api/v1/projects/" + projectId + "/incidents/preflight";
+        int calls = app.calls();
+        var unbound = send(get(url), 200);
+        assertThat(unbound.at("/incidents/0/reason").asString()).isEqualTo("INTEGRATION_NOT_BOUND");
+        assertThat(unbound.get("total").asInt()).isEqualTo(3);
+        assertThat(unbound.get("ready").asInt()).isZero();
+        assertThat(unbound.get("blocked").asInt()).isEqualTo(2);
+        assertThat(unbound.get("unsupported").asInt()).isOne();
+        send(bind(0, app.url()), 200);
+        assertThat(send(get(url), 200).at("/incidents/0/reason").asString()).isEqualTo("INTEGRATION_NOT_CONNECTED");
+        assertThat(app.calls()).isEqualTo(calls);
+        var binding = send(check(1), 200);
+        var preflight = send(get(url), 200);
+        assertThat(preflight.at("/incidents/0/reason").asString()).isEqualTo("MISSING_CAPABILITIES");
+        assertThat(preflight.at("/incidents/0/missingCapabilities").valueStream().map(JsonNode::asString).toList())
+                .containsExactly("QUERY_AVAILABLE_SEATS", "CREATE_RESERVATION", "CANCEL_RESERVATION");
+        assertThat(preflight.at("/incidents/2/reason").asString()).isEqualTo("DEPENDENCY_UNAVAILABLE");
+        assertThat(preflight.at("/incidents/2/missingCapabilities").size()).isZero();
+        assertThat(send(get(path), 200)).isEqualTo(binding);
+        assertThat(app.calls()).isEqualTo(calls + 1);
+
+        long tea = create("tea-shop");
+        var empty = send(get("/api/v1/projects/" + tea + "/incidents/preflight"), 200);
+        assertThat(empty.get("incidents").size()).isZero();
+        assertThat(empty.get("total").asInt()).isZero();
+        assertThat(send(get("/api/v1/projects/" + Long.MAX_VALUE + "/incidents/preflight"), 404)
+                .get("code").asString()).isEqualTo("PROJECT_NOT_FOUND");
+        send(get("/api/v1/projects/0/incidents/preflight"), 400);
+        projects.update(projectId, new UpdateProjectRequest(null, Project.Status.ARCHIVED));
+        assertThat(send(get(url), 200).at("/incidents/1/reason").asString()).isEqualTo("PROJECT_ARCHIVED");
+        jdbc.update("UPDATE project SET scenario_revision = 1 WHERE id = ?", projectId);
+        assertThat(send(get(url), 409).get("code").asString()).isEqualTo("PROJECT_SCENARIO_UNAVAILABLE");
+        assertThat(app.calls()).isEqualTo(calls + 1);
+    }
+
+    @Test
     void bindingDoesNotContactTheAppAndAReadReturnsTheLastCheckedSnapshot() throws Exception {
         int calls = app.calls();
         var initial = send(get(path), 200);

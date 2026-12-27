@@ -91,12 +91,17 @@ public class ProjectService {
         if (project.getStatus() == Project.Status.ARCHIVED) {
             throw new ApiException(HttpStatus.CONFLICT, "PROJECT_ARCHIVED", "项目已归档，恢复项目后才能继续写入");
         }
+        requireScenarioVersion(project);
+        return project;
+    }
+
+    /** 只读演练预检也需要核对版本，但允许查看已归档的项目。 */
+    public void requireScenarioVersion(Project project) {
         var current = scenarios.findById(project.getScenarioId());
         if (current.isEmpty() || current.get().scenario().revision() != project.getScenarioRevision()) {
             throw new ApiException(HttpStatus.CONFLICT, "PROJECT_SCENARIO_UNAVAILABLE",
                     "项目原有的场景版本不可用，请恢复对应场景或新建项目");
         }
-        return project;
     }
 
     private Project requireProject(Project project) {

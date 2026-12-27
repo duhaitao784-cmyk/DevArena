@@ -1,0 +1,137 @@
+# 第 1 至 3 步仅需后端。第 4 步起需要 mysql，第 7 步起需要本机示例应用。
+# 从仓库根目录启动示例应用，运行 java dev-arena-examples/learner-app/LearnerApp.java
+# 此脚本不调用模型、不注入故障。第 9 步执行正常验收，会在示例应用中创建和取消测试预约。
+@baseUrl = http://127.0.0.1:8080/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 查看自习室的三个演练题目
+GET {{baseUrl}}/scenarios/study-room/incidents
+
+> {%
+    const menu = response.body;
+    client.assert(response.status === 200 && menu.incidents.length === 3, "请检查自习室演练目录");
+    client.assert(menu.executionEnabled === false, "本版仅支持查看与预检");
+    client.assert(menu.incidents.every(i => !i.plan && !i.baselineCaseIds), "目录不应包含内部计划");
+    client.global.set("incidentId", menu.incidents[0].id);
+    client.global.set("incidentCatalog", String(menu.catalogRevision));
+    client.global.set("incidentSuite", menu.suiteVersion);
+%}
+
+### 2. 打开第一题，核对学员任务
+GET {{baseUrl}}/scenarios/study-room/incidents/{{incidentId}}
+
+> {%
+    client.assert(response.status === 200 && response.body.brief.task.length > 0, "题面应有排查任务");
+    client.assert(response.body.id === client.global.get("incidentId") && !response.body.plan, "请核对题目和返回的字段");
+%}
+
+### 3. 茶饮店没有演练目录，返回空列表
+GET {{baseUrl}}/scenarios/tea-shop/incidents
+
+> {%
+    client.assert(response.status === 200 && response.body.incidents.length === 0, "茶饮店不应借用自习室题目");
+%}
+
+### 4. 创建一个独立的训练项目
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{"name":"自习室 · 演练前检查","scenarioId":"study-room"}
+
+> {%
+    client.assert(response.status === 201, "请启用 mysql 并确认数据库已启动");
+    client.global.set("incidentProject", String(response.body.id));
+%}
+
+### 5. 首次预检，两项等待绑定，一项缺少模拟依赖
+GET {{baseUrl}}/projects/{{incidentProject}}/incidents/preflight
+
+> {%
+    const result = response.body;
+    client.assert(response.status === 200 && result.blocked === 2 && result.unsupported === 1, "请从第 4 步创建新项目");
+    client.assert(result.incidents[0].reason === "INTEGRATION_NOT_BOUND", "请核对绑定状态");
+    client.global.set("incidentVersion", String(result.integrationVersion));
+%}
+
+### 6. 绑定学员应用地址
+PUT {{baseUrl}}/projects/{{incidentProject}}/integration
+Content-Type: application/json
+
+{"baseUrl":"{{learnerUrl}}","version":{{incidentVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNCHECKED", "请核对接入版本和允许端口");
+    client.global.set("incidentVersion", String(response.body.version));
+%}
+
+### 7. 检查应用清单及已声明的能力
+POST {{baseUrl}}/projects/{{incidentProject}}/integration/check
+Content-Type: application/json
+
+{"version":{{incidentVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "请先启动自习室示例应用");
+    client.global.set("incidentVersion", String(response.body.version));
+%}
+
+### 8. 连接成功后，预检仍提示缺少正常验收结果
+GET {{baseUrl}}/projects/{{incidentProject}}/incidents/preflight
+
+> {%
+    client.assert(response.status === 200 && response.body.incidents[0].reason === "NO_ACCEPTANCE_RUN", "应先做正常验收");
+    client.assert(response.body.ready === 0, "仅连接成功还不能证明业务功能正常");
+%}
+
+### 9. 跑一轮正常验收，核对实际回执和清理状态
+POST {{baseUrl}}/projects/{{incidentProject}}/acceptance/run
+Content-Type: application/json
+
+{"version":{{incidentVersion}}}
+
+> {%
+    client.assert(response.status === 200, response.body.message || "请核对接入版本");
+    client.global.set("incidentRun", response.body.runId);
+    client.assert(response.body.suiteVersion === client.global.get("incidentSuite"), "请刷新演练目录");
+    client.assert(response.body.status === "PASSED" && response.body.cleanup.status === "VERIFIED", "请核对逐项结果和清理回执");
+%}
+
+### 10. 再次预检。正常示例有两个场景具备前置条件，通知延迟仍缺少模拟依赖
+GET {{baseUrl}}/projects/{{incidentProject}}/incidents/preflight
+
+> {%
+    const result = response.body;
+    client.assert(response.status === 200 && result.executionEnabled === false, "当前仅做预检");
+    client.assert(String(result.catalogRevision) === client.global.get("incidentCatalog"), "演练目录已变化");
+    client.assert(result.latestRunId === client.global.get("incidentRun"), "请核对预检参考的验收报告");
+    client.assert(result.ready === 2 && result.blocked === 0 && result.unsupported === 1, "请查看各场景的 reason");
+    client.assert(result.incidents[2].reason === "DEPENDENCY_UNAVAILABLE", "模拟通知服务尚未接入");
+%}
+
+### 11. 预检没有生成新验收报告。想保留就绪状态可停在本步
+GET {{baseUrl}}/projects/{{incidentProject}}/acceptance/runs
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 1, "本练习应只有一轮验收");
+    client.assert(response.body[0].runId === client.global.get("incidentRun"), "请核对原验收编号");
+%}
+
+### 12. 可选。重新检查连接，接入版本将递增
+POST {{baseUrl}}/projects/{{incidentProject}}/integration/check
+Content-Type: application/json
+
+{"version":{{incidentVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "请核对示例应用和接入版本");
+    client.global.set("incidentVersion", String(response.body.version));
+%}
+
+### 13. 可选。旧报告不能证明新版接入满足前置条件。可重跑第 9、10 步恢复就绪
+GET {{baseUrl}}/projects/{{incidentProject}}/incidents/preflight
+
+> {%
+    const result = response.body;
+    client.assert(response.status === 200 && result.ready === 0, "上个接入版本的验收结果已过期");
+    client.assert(result.latestRunId === client.global.get("incidentRun") && result.incidents[0].reason === "STALE_ACCEPTANCE", "应保留旧报告编号并提示重新验收");
+%}

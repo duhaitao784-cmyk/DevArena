@@ -2,6 +2,7 @@ package com.devarena.acceptance;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.devarena.acceptance.AcceptanceReport.Check;
@@ -68,8 +69,12 @@ public class AcceptanceHistory {
     }
 
     Captured latest(long projectId) {
-        var summary = runs.latest(projectId);
-        return summary == null ? null : captured(restore(summary).report());
+        return latestReport(projectId).map(this::captured).orElse(null);
+    }
+
+    /** 按项目读取最近保存的一轮。演练预检只需要原始报告，不依赖需求快照。 */
+    public Optional<AcceptanceReport> latestReport(long projectId) {
+        return Optional.ofNullable(runs.latest(projectId)).map(summary -> restore(summary).report());
     }
 
     Captured captured(long projectId, UUID runId) {
@@ -87,13 +92,6 @@ public class AcceptanceHistory {
             var ids = new HashSet<Long>();
             for (var row : rows) {
                 if (row == null || !ids.add(row.requirementId())) {
-                    throw unreadable();
-                }
-            }
-            // 同一编号的重复结果不能互相覆盖，缺失的状态也不能被当成通过。
-            var checks = new HashSet<String>();
-            for (var check : report.checks()) {
-                if (check.id() == null || check.status() == null || !checks.add(check.id())) {
                     throw unreadable();
                 }
             }
@@ -132,9 +130,15 @@ public class AcceptanceHistory {
         try {
             var evidence = json.readValue(payload.evidence(), Evidence.class);
             if (evidence == null || evidence.cleanup() == null || evidence.cleanup().status() != summary.cleanupStatus()
-                    || evidence.slot() == null || evidence.checks() == null || evidence.checks().size() != summary.total()
-                    || evidence.checks().stream().anyMatch(check -> check == null)) {
+                    || evidence.slot() == null || evidence.checks() == null || evidence.checks().size() != summary.total()) {
                 throw unreadable();
+            }
+            // 需求覆盖和演练预检都根据编号判断结果，不能让同一编号的后一个结果覆盖前一个。
+            var ids = new HashSet<String>();
+            for (var check : evidence.checks()) {
+                if (check == null || check.id() == null || check.status() == null || !ids.add(check.id())) {
+                    throw unreadable();
+                }
             }
             return new Stored(payload.id(), evidence.restore(summary));
         } catch (JacksonException ex) {

@@ -4,7 +4,9 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 当前 [Java 后端](dev-arena-server/) 支持[双角色采访](docs/agents.md)、[需求问答](docs/tools.md)、需求审核、变更追溯、导出清单和 [Agent 自动评测](docs/evaluations.md)。[接入本机学员应用](docs/integration.md)后，可以手动[联调自习室预约](docs/study-room.md)。[自习室自动验收](docs/acceptance.md)一次执行 15 项检查。可以在[验收历史](docs/acceptance-history.md)中对比两次报告，查看修复、退化及清理结果。
 
-V0.5.5 支持[按已确认需求查看验收结果](docs/coverage.md)。例如，把“可提前预约的日期范围”关联到预约窗口末日和超出窗口两项检查，就能追溯这条需求在哪一轮通过、失败或被阻塞。未分配用例的需求单独列出。
+还可以[按已确认需求查看验收结果](docs/coverage.md)。例如，把“可提前预约的日期范围”关联到预约窗口末日和超出窗口两项检查，就能追溯这条需求在哪一轮通过、失败或被阻塞。未分配用例的需求单独列出。
+
+V0.6.1 新增[故障演练目录与项目预检](docs/incidents.md)。自习室提供重复提交、同时抢座和预约通知延迟三道题。可以查看题面，并用最近一轮正常验收判断每题的前置条件。本版不注入故障。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -63,6 +65,12 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 想逐步观察预约流程，可运行 [study-room.http](dev-arena-server/study-room.http) 的 13 步请求。脚本创建新练习，绑定 `8081` 端口，选择明天的空位并创建预约。第 9 步预期收到 `409 SEAT_CONFLICT`。取消后，第 13 步应再次查到这个座位。示例应用将预约保存在内存中，重启它会清空预约。
 
 只想练习绑定、检查和解绑时，使用 [integration.http](dev-arena-server/integration.http)。`CONNECTED` 表示清单匹配。要接入自己的代码，请看[接入指南](docs/integration.md)和[自习室接口契约](docs/study-room.md)。这些请求均不调用模型。
+
+## 查看故障演练的准备情况
+
+在 IDEA 按顺序运行 [incidents.http](dev-arena-server/incidents.http)。第 1 至 3 步只需后端即可查看题目。第 4 至 11 步使用 MySQL 和示例学员应用，通过一次正常验收观察预检状态。示例应用正常时，两项就绪，通知延迟仍需额外的模拟服务。第 12、13 步可选，用于验证接入版本变化后旧报告失效。
+
+已有项目可直接查询 `GET /api/v1/projects/{projectId}/incidents/preflight`。预检只读项目内保存的接入记录和最新验收结果，不调用学员应用或大模型。`READY` 仅表示前置条件已满足。
 
 ## 体验重启后续聊
 
@@ -199,19 +207,20 @@ Start-Process .\target\agent-evaluation\report.html
 
 ### 加载与校验
 
-[ScenarioLoader](dev-arena-server/src/main/java/com/devarena/scenario/loader/ScenarioLoader.java) 在启动时读取每个场景子目录中的三个文件。[ScenarioService](dev-arena-server/src/main/java/com/devarena/scenario/service/ScenarioService.java) 按 ID 保存只读快照。修改外部 YAML 后重启应用即可生效。
+[ScenarioLoader](dev-arena-server/src/main/java/com/devarena/scenario/loader/ScenarioLoader.java) 在启动时读取每个场景子目录中的三个必需文件和可选的演练目录。[ScenarioService](dev-arena-server/src/main/java/com/devarena/scenario/service/ScenarioService.java) 按 ID 保存只读快照。修改外部 YAML 后重启应用即可生效。
 
 - [scenario.yml](dev-arena-scenarios/study-room/scenario.yml) 定义场景 ID、版本、公开简介和经营背景。目录名必须与 `id` 一致。目前支持 `schemaVersion: 1`，整套内容版本 `revision` 为正整数。
 - [client-profile.yml](dev-arena-scenarios/study-room/client-profile.yml) 定义甲方身份、优先级和沟通风格。
 - [business-rules.yml](dev-arena-scenarios/study-room/business-rules.yml) 定义业务规则。规则 ID 在同一场景内唯一。`ON_TOPIC` 规则需要提供示例问法 `examples`，可选的 `keywords` 补充常见说法。`statement` 中的占位符必须与 `params` 匹配。
+- [incidents.yml](dev-arena-scenarios/study-room/incidents.yml) 可选。单独维护演练版本、学员题面、前置用例和平台计划。省略时返回空目录。演练配置不进入甲方提示词。
 
 `context` 和 `params` 是一层键值表，值可以是字符串、整数或布尔值。日期、时间以及容易被 YAML 当作布尔值的文本请加引号。没有值的可选字段可以省略。文件会按字段名严格校验，报错中的 `rules[1].kind` 指第二条规则的 `kind`。
 
-从仓库根目录或后端目录启动时，默认读取仓库中的 `dev-arena-scenarios/`。也可在 `.env` 设置 `DEVARENA_SCENARIOS_PATH=D:/training/scenarios`，或使用启动参数 `--devarena.scenarios.path=D:/training/scenarios`。路径应指向包含多个场景子目录的父目录。新建场景时可复制整个 `study-room` 目录，修改目录名和 `id`，再调整其余字段。
+从仓库根目录或后端目录启动时，默认读取仓库中的 `dev-arena-scenarios/`。也可在 `.env` 设置 `DEVARENA_SCENARIOS_PATH=D:/training/scenarios`，或使用启动参数 `--devarena.scenarios.path=D:/training/scenarios`。路径应指向包含多个场景子目录的父目录。新建场景时可复制 `study-room` 下的三个必需文件，修改目录名和 `id`，再调整其余字段。当前演练配置仅适用于自习室。
 
-指定的目录优先，应用不会把多个来源的场景混在一起。目录为空、缺少文件或配置不合法时，启动会失败并给出诊断信息。未指定目录且找不到默认外部目录时，使用构建时打包进 JAR 的场景示例。需要保密的场景请放在仓库外单独管理。
+指定的目录优先，应用不会把多个来源的场景混在一起。目录为空、缺少必需文件或配置不合法时，启动会失败并给出诊断信息。未指定目录且找不到默认外部目录时，使用构建时打包进 JAR 的场景示例。需要保密的场景请放在仓库外单独管理。
 
-场景接口只返回公开简介。经营背景、甲方档案和业务规则供服务端生成提示词使用。
+业务场景列表和详情只返回公开简介。经营背景、甲方档案和业务规则供服务端生成提示词使用。
 
 ### 甲方如何使用场景
 
@@ -350,6 +359,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、数据约束和事务回滚。
 
 当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史、变更申请和 Agent 执行记录。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。
