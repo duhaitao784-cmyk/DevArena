@@ -20,6 +20,10 @@ V1.0.5 新增[评审对比与进步分析](docs/project-report-comparison.md)。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
+## 后端验收与联调
+
+[V1.0.5 功能验收](docs/backend-acceptance.md)记录了全量测试、可重复的离线回放和待修复的流式回答问题。接入 Web 工作台时，先看[接口索引](docs/backend-api.md)中的运行模式、错误处理与请求示例。各模块怎样协作、哪些操作需要单实例以及如何演进，见[架构复盘](docs/backend-architecture.md)。
+
 ## 启动本地演示
 
 在 IntelliJ IDEA 中打开 [pom.xml](dev-arena-server/pom.xml)，选择 JDK 21，运行 [DevArenaApplication](dev-arena-server/src/main/java/com/devarena/DevArenaApplication.java)。启动后依次执行 [requests.http](dev-arena-server/requests.http) 中的前两个请求。
@@ -379,7 +383,9 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 首个合法请求在调用模型前绑定场景。追问时只需带上同一 `sessionId`，也可重复传入相同的 `scenarioId`。即使模型调用失败，绑定仍然有效。要换场景，请指定新场景并省略 `sessionId`，或使用新的会话 ID。
 
-启用 MySQL 后，未指定项目且会话 ID 尚未绑定时，后端会自动创建一个以场景名称命名的项目。同步响应和每个 `delta`、`done` 事件都会额外返回 `projectId`。只有完整问答提交成功后才会发出 `done`。
+启用 MySQL 后，未指定项目且会话 ID 尚未绑定时，后端会自动创建一个以场景名称命名的项目。建议首轮就指定并保留 `sessionId`，避免模型失败后重试时重复建项。同步响应和每个 `delta`、`done` 事件都会额外返回 `projectId`。
+
+流式接口在问答提交后发出 `done`。V1.0.5 存在[上游提前结束时将残缺回答判为成功](docs/backend-acceptance.md#sse)的已知问题。修复前，涉及真实模型的需求采集建议优先使用同步接口。
 
 **同步对话** `/api/v1/chat`
 
