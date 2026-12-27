@@ -10,7 +10,9 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 当 15 项检查都通过，新批准的需求为什么仍待验证？从[项目复盘与事件时间线](docs/project-review.md)找到待核对项，再沿时间线打开甲方回答、需求快照、变更申请和验收报告，就能确认当时验证的是哪一版。
 
-V1.0.2 新增[项目评分](docs/project-scoring.md)，按需求分析、变更管理、功能实现和故障处理四个维度计算百分制成绩。每一项都可以回查依据。还有题目未做时，先看分数区间和剩余待评事项。
+[项目评分](docs/project-scoring.md)按需求分析、变更管理、功能实现和故障处理四个维度计算百分制成绩。每一项都可以回查依据。还有题目未做时，先看分数区间和剩余待评事项。
+
+V1.0.3 新增[项目评审员](docs/project-feedback.md)。它会根据评分证据说明哪些做法值得保留、下一步优先处理什么，以及如何验证改进结果。分数仍由 Java 规则引擎计算。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -70,6 +72,13 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 
 只想练习绑定、检查和解绑时，使用 [integration.http](dev-arena-server/integration.http)。`CONNECTED` 表示清单匹配。要接入自己的代码，请看[接入指南](docs/integration.md)和[自习室接口契约](docs/study-room.md)。这些请求均不调用模型。
 
+## 获取项目评语
+
+从 V1.0.2 升级只需重新构建并重启后端。启用 `mysql` 后，向 `POST /api/v1/projects/{projectId}/review/feedback` 发送 JSON 对象 `{}` 即可生成本地建议。用 `nextSteps[0].source` 回查依据，按 `verify` 核对改进结果。
+
+- 在 IDEA 使用 `demo,mysql` 运行 [project-feedback.http](dev-arena-server/project-feedback.http)。第 7 步先审核草稿，第 11 步核对用例关联，第 14 步准备建立验收基线。无需启动学员应用。
+- 已配置 DeepSeek 时，使用 `deepseek,mysql` 启动，按需运行 [project-feedback-live.http](dev-arena-server/project-feedback-live.http)。第 2 步显式提交 `{"mode":"LIVE"}`，可能产生模型费用。第 3 步查看用量。当前只保留执行指标，评语随响应返回。
+
 ## 查看项目评分
 
 启动后端后，访问 `GET /api/v1/scoring/rules` 查看七项指标及权重。启用 `mysql` 后，已有项目可直接访问 `GET /api/v1/projects/{projectId}/review/score`。从 V1.0.1 升级只需重新构建并重启后端。查询不调用模型或学员应用，也不写入分数。
@@ -126,7 +135,7 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 
 ## 一次请求完成采访和需求分析
 
-用 `demo,mysql` 启动后，在 IDEA 中执行 [agents.http](dev-arena-server/agents.http) 的前 4 个请求。先查看两个角色，再问王经理“最多可以提前几天预约？”。第 4 个请求会新建练习，返回甲方原话和一条待核对的预约日期约束。
+用 `demo,mysql` 启动后，在 IDEA 中执行 [agents.http](dev-arena-server/agents.http) 的前 4 个请求。先查看角色目录及两位采访参与者的职责，再问王经理“最多可以提前几天预约？”。第 4 个请求会新建练习，返回甲方原话和一条待核对的预约日期约束。
 
 | 接口 | 用途 |
 | --- | --- |
@@ -155,7 +164,7 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 
 用 `demo,mysql` 启动后，在 IDEA 中运行 [executions.http](dev-arena-server/executions.http) 的前 4 步。先采访王经理，再查“预约”的版本历史。展开第 4 步的 `steps[0].calls`，可以看到模型在搜索需求、查询版本两次工具调用之间如何继续处理问题。
 
-聊天、联合采访、提取和问答会在响应头返回 `X-Execution-Id`。用它查询 `GET /api/v1/projects/{projectId}/executions/{executionId}`，用 `GET /api/v1/projects/{projectId}/executions/summary` 查看累计指标。未启用 MySQL 时使用 `/api/v1/executions`，只保留最近 100 次执行。模型未上报用量时 Token 显示为 `null`。筛选、统计口径和重试方式见[执行记录指南](docs/executions.md)。
+聊天、联合采访、提取、问答和项目评审会在响应头返回 `X-Execution-Id`。用它查询 `GET /api/v1/projects/{projectId}/executions/{executionId}`，用 `GET /api/v1/projects/{projectId}/executions/summary` 查看累计指标。未启用 MySQL 时使用 `/api/v1/executions`，只保留最近 100 次执行。模型未上报用量时 Token 显示为 `null`。筛选、统计口径和重试方式见[执行记录指南](docs/executions.md)。
 
 ## 限制一次执行的用量
 
@@ -397,6 +406,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、通知延迟、演练历史、跨题复盘、清理警告、Markdown 导出、项目复盘、时间线分页、项目评分、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、通知延迟、演练历史、跨题复盘、清理警告、Markdown 导出、项目复盘、时间线分页、项目评分、评审证据与模型调用、数据约束和事务回滚。
 
 当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史、变更申请和 Agent 执行记录。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。

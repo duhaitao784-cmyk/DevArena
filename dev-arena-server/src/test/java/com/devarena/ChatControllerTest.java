@@ -89,6 +89,9 @@ class ChatControllerTest {
                 .andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get("/api/v1/agents/requirement-analyst/tools")).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("AGENT_NOT_FOUND"));
+        mvc.perform(get("/api/v1/agents/project-reviewer")).andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/projects/1/review/feedback").contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")).andExpect(status().isNotFound());
         mvc.perform(post("/api/v1/projects/1/requirements/ask").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"需求有哪些？\"}"))
                 .andExpect(status().isNotFound());

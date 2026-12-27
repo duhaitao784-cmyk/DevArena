@@ -11,6 +11,8 @@ import com.devarena.agent.requirement.AiRequirementExtractor;
 import com.devarena.agent.requirement.DemoRequirementExtractor;
 import com.devarena.agent.requirement.RequirementAnalystAgent;
 import com.devarena.agent.requirement.RequirementQuestionAnswerer;
+import com.devarena.agent.reviewer.ProjectFeedback;
+import com.devarena.agent.reviewer.ProjectReviewerAgent;
 import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
 import com.devarena.conversation.service.ChatService;
@@ -26,6 +28,7 @@ import com.devarena.requirement.model.InterviewBatch;
 import com.devarena.requirement.model.InterviewTurn;
 import com.devarena.scenario.model.Scenario;
 import com.devarena.scenario.service.ScenarioService;
+import com.devarena.scoring.ProjectScoreEngine;
 import com.devarena.tool.core.ToolRegistry;
 import com.devarena.tool.requirement.RequirementTools;
 import org.slf4j.Logger;
@@ -45,10 +48,13 @@ final class EvaluationRunner {
     private final ScenarioService scenarios;
     private final AgentRegistry agents;
     private final RequirementAnalystAgent analyst;
+    private final ProjectScoreEngine scoring;
 
-    EvaluationRunner(String provider, ScenarioService scenarios, ClientAgent client, ChatModel model) throws IOException {
+    EvaluationRunner(String provider, ScenarioService scenarios, ClientAgent client, ChatModel model,
+                     ProjectScoreEngine scoring) throws IOException {
         this.provider = provider;
         this.scenarios = scenarios;
+        this.scoring = scoring;
         var tools = new ToolRegistry(List.of(new RequirementTools(new EvaluationRequirements())));
         var questions = new RequirementQuestionAnswerer(model, tools,
                 new ClassPathResource("prompts/requirement-question.txt"));
@@ -56,7 +62,8 @@ final class EvaluationRunner {
                 : new AiRequirementExtractor(ChatClient.create(model),
                         new ClassPathResource("prompts/requirement-extractor.txt").getContentAsString(StandardCharsets.UTF_8));
         this.analyst = new RequirementAnalystAgent(extractor, questions);
-        this.agents = new AgentRegistry(List.of(client, analyst));
+        var reviewer = new ProjectReviewerAgent(model, provider, new ClassPathResource("prompts/project-reviewer.txt"));
+        this.agents = new AgentRegistry(List.of(client, analyst, reviewer));
     }
 
     EvaluationReport run(String version, List<Case> cases, ExecutionLimits limits) {
@@ -74,6 +81,16 @@ final class EvaluationRunner {
             output = switch (item.operation()) {
                 case CHAT, STREAM_CHAT, INTERVIEW -> chat(item, scenario, trace);
                 case EXTRACT_REQUIREMENTS -> extract(item, item.reply(), trace);
+                case REVIEW_PROJECT -> {
+                    var activity = trace.begin(ProjectReviewerAgent.ROLE, item.operation());
+                    var score = scoring.evaluate(EvaluationReview.changedRequirement());
+                    var mode = "demo".equals(provider) ? ProjectFeedback.Mode.DEMO : ProjectFeedback.Mode.LIVE;
+                    var feedback = agents.require(ProjectReviewerAgent.ROLE)
+                            .execute(new ProjectReviewerAgent.Context(score, mode), activity);
+                    var advice = feedback.nextSteps().stream().map(step -> step.action() + step.verify())
+                            .collect(Collectors.joining("。"));
+                    yield new Output(feedback.summary() + advice, List.of(), null, feedback);
+                }
                 case ASK_REQUIREMENTS -> {
                     var activity = trace.begin(RequirementAnalystAgent.ROLE, item.operation());
                     var answer = analyst.ask(EvaluationRequirements.project(item.scenarioId()), item.question(), activity);

@@ -69,7 +69,7 @@
   const byId = id => document.getElementById(id)
   const report = JSON.parse(byId('data').textContent)
   const names = {'study-room':'自习室', 'tea-shop':'茶饮店', CHAT:'甲方问答', STREAM_CHAT:'流式问答',
-    INTERVIEW:'联合采访', EXTRACT_REQUIREMENTS:'草稿提取', ASK_REQUIREMENTS:'需求问答'}
+    INTERVIEW:'联合采访', EXTRACT_REQUIREMENTS:'草稿提取', ASK_REQUIREMENTS:'需求问答', REVIEW_PROJECT:'项目评审'}
   const labels = {SUCCEEDED:'正常完成', SKIPPED:'跳过模型', FAILED:'执行失败', PARTIAL:'部分完成', CANCELLED:'已取消'}
   const add = (parent, tag, text = '', style = '') => {
     const node = document.createElement(tag)

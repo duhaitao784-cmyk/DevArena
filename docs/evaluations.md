@@ -13,7 +13,7 @@ Start-Process .\target\agent-evaluation\report.html
 
 没有安装 Maven 时可把 `mvn` 换成 `.\mvnw.cmd`。macOS 或 Linux 可用 `sh ./mvnw`。常规的 `mvn test` 和 `mvn clean verify` 已包含整套离线评测。无需先启动后端、Docker 或真实模型。
 
-- [固定用例](../dev-arena-server/src/main/resources/evaluation/cases.json)覆盖自习室 15 条和茶饮店 9 条。默认预算下，整套会调用本地演示模型 26 次、工具 8 次。
+- [固定用例](../dev-arena-server/src/main/resources/evaluation/cases.json)覆盖自习室 16 条和茶饮店 9 条。默认预算下，整套会调用本地演示模型 26 次、工具 8 次。
 - 构建测试使用默认预算和仓库里的场景，在判分完成后先生成报告，再断言全部通过。只要发生回归，Maven 就会报告失败并列出失败用例 ID 和检查项。
 - 打开 `target/agent-evaluation/report.html`，可按场景、操作或“仅看未通过”筛选。展开用例查看执行状态、工具顺序、预算和检查项。机器可读取同目录的 `report.json`。这两份文件不提交 Git，再次运行会覆盖，`clean` 会清除旧报告。
 
@@ -39,6 +39,7 @@ Start-Process .\target\agent-evaluation\report.html
 | `budget-tools` | 2 / 1 | `FAILED`，错误码为 `TOOL_CALL_LIMIT` | 通过 |
 | `budget-no-tools` | 0 / 0 | 工具额度为零，发起请求前就拦截 | 通过 |
 | `room-role` | 0 / 0 | `SKIPPED`，甲方引导学员回到业务话题 | 通过 |
+| `review-changed-requirement` | 0 / 0 | 本地评审识别已关联但未复测的需求 | 通过 |
 
 预算按用例独立计算。联合采访的两个角色共享一份预算。用例中的 `maxModelCalls`、`maxToolCalls` 分别与[服务端预算](budgets.md)取较小值。若服务器只允许调用一次模型，`budget-models` 会在第一次调用前就收到 `MODEL_CALL_LIMIT`。错误码虽符合预期，实际调用位置有偏差，这条用例仍会判为未通过。
 
@@ -53,6 +54,7 @@ Start-Process .\target\agent-evaluation\report.html
 | `ANSWER_FORBIDDEN`、`DRAFT_FORBIDDEN` | 是否提及该问题应保留的细节，或给未决事项编造结论 |
 | `DRAFT_KINDS` | 核对提取条数和类型。空数组表示不要生成草稿。提取过程复用甲方原文与数字校验 |
 | `TOOLS`、`SOURCES` | 实际工具顺序、工具回执、引用所属项目、完整记录和版本集合。比如 `12@2` 表示需求 12 的第 2 版 |
+| `REVIEW_EVIDENCE` | 旧验收全部通过、需求改版后已关联但未复测时，保留待评区间，建议指向当前需求覆盖记录 |
 | `MODEL_CALLS`、`CALL_STATUS`、`BUDGET` | 模型调用次数、已发起调用的状态、模型和工具上限、执行时限 |
 | `REPORTED_TOKENS` | 有上报时检查累计 Token 和单次输出。只累加已上报的调用，`reportedCalls=0` 时 `totalTokens=null` |
 
@@ -62,7 +64,9 @@ Start-Process .\target\agent-evaluation\report.html
 
 [评测执行器](../dev-arena-server/src/main/java/com/devarena/evaluation/EvaluationRunner.java)为每条用例新建执行跟踪。聊天使用独立的内存会话，流式回答收齐分片后再检查。联合采访将本轮甲方回复交给分析员，单独提取使用用例中的固定回复。问答经过正式的 Spring AI 工具选择、回调和引用校验，查询对象限定在两个[内存项目样本](../dev-arena-server/src/main/java/com/devarena/evaluation/EvaluationRequirements.java)。
 
-评测不读写训练项目，不加入 `/executions` 的统计，也不会给普通聊天新增工具权限。即使没有启用 `mysql`，也可以评测需求分析员。若切换了场景目录，找不到内置场景的用例会记录 `SCENARIO_NOT_FOUND`。要验证真实 SQL、会话提交、采访游标和执行记录，另用 Docker 运行 [MySQL 集成测试](database.md)。
+评测不读写训练项目，不加入 `/executions` 的统计，也不会给普通聊天新增工具权限。即使没有启用 `mysql`，也可以评测需求分析员和项目评审员。若切换了场景目录，找不到内置场景的用例会记录 `SCENARIO_NOT_FOUND`。要验证真实 SQL、会话提交、采访游标和执行记录，另用 Docker 运行 [MySQL 集成测试](database.md)。
+
+[evaluations.http](../dev-arena-server/evaluations.http) 第 7 步用固定的[模拟项目证据](../dev-arena-server/src/main/java/com/devarena/evaluation/EvaluationReview.java)调用评分引擎和项目评审员，验证建议是否针对当前版本。给自己的项目生成评语请使用[项目评审接口](project-feedback.md)，它与固定用例评测独立。
 
 ## 可选的真实模型复测
 
@@ -78,7 +82,7 @@ Content-Type: application/json
 }
 ```
 
-核对 `provider` 为 `deepseek` 或 `openai`。真实模型可能收到场景角色提示、问题、采访回复或只读样本的查询结果。每次只接受一个用例，同一服务实例同时最多运行一次真实评测。一次用例可能调用模型多次，真实提取比演示提取多一次模型调用。具体消耗以服务商账单为准。使用后移除开关或改为 `false` 并重启。
+核对 `provider` 为 `deepseek` 或 `openai`。真实模型可能收到场景角色提示、问题、采访回复或只读样本的查询结果。每次只接受一个用例，同一服务实例同时最多运行一次真实评测。一次用例可能调用模型多次，真实提取和项目评审分别比演示模式多一次模型调用。具体消耗以服务商账单为准。使用后移除开关或改为 `false` 并重启。
 
 | HTTP 状态和错误码 | 操作 |
 | --- | --- |

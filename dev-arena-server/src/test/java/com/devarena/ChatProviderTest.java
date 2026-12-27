@@ -183,6 +183,57 @@ abstract class ChatProviderTest {
         }
     }
 
+    @Test
+    void reviewUsesOneBoundedToolFreeRequestAndRejectsInventedReferences(@Autowired ChatModel model) throws Exception {
+        String answer = """
+                {"summary":"需求变更后仍需复测当前版本。","strengths":[
+                    {"metric":"INCIDENT_RESULTS","comment":"演练结果可作为后续对比依据。"},
+                    {"metric":"SOURCE_TRACE","comment":"原始引文让约定可以追溯。"}],
+                 "nextSteps":[{"metric":"REQUIREMENT_VERIFICATION","action":"确认当前版本后重新执行验收。",
+                    "verify":"核对新报告中的关联和验证结果。"}]}
+                """;
+        int before = provider().requestCount();
+        provider().replyWith(answer);
+        try {
+            var report = live("review-changed-requirement");
+            assertThat(report.passed()).as(report.toString()).isOne();
+            assertThat(report.totalTokens()).isEqualTo(15);
+            assertThat(report.modelCalls()).isOne();
+            assertThat(report.toolCalls()).isZero();
+            assertThat(provider().requestCount()).isEqualTo(before + 1);
+            var request = provider().lastRequest();
+            assertOutputCap(request, model, 4096);
+            assertThat(request.path("tools").size()).isZero();
+            assertThat(request.path("messages").size()).isEqualTo(2);
+            assertThat(request.at("/messages/0/content").asString()).contains("项目评审员");
+            var input = json.readTree(request.at("/messages/1/content").asString());
+            assertThat(input.at("/status").asString()).isEqualTo("PARTIAL");
+            assertThat(input.at("/score").isNull()).isTrue();
+            assertThat(input.at("/facts").size()).isEqualTo(7);
+            assertThat(input.at("/coverage/linked").asInt()).isOne();
+            assertThat(input.at("/coverage/linkedButUnverified").asInt()).isOne();
+            assertThat(input.at("/coverage/unlinked").asInt()).isZero();
+            assertThat(input.at("/nextSteps/0/goal").asString()).contains("已关联", "复测");
+            assertThat(input.at("/nextSteps/0/metric").asString()).isEqualTo("REQUIREMENT_VERIFICATION");
+            assertThat(input.toString()).doesNotContain("projectId", "scenarioId", "/api/", "fixture",
+                    "自习室练习", "runId", "sourceQuote", "sessionId", "applicationVersion", "private-detail");
+
+            provider().replyWith(answer.replace("确认当前版本后重新执行验收", "补充关联验证用例并执行复测"));
+            var misleading = live("review-changed-requirement");
+            assertThat(misleading.failed()).isOne();
+            assertThat(misleading.results().getFirst().checks()).filteredOn(check -> !check.passed())
+                    .extracting(EvaluationReport.Check::code).containsExactly("ANSWER_FORBIDDEN");
+
+            provider().replyWith(answer.replace("SOURCE_TRACE", "ACCEPTANCE_CHECKS"));
+            var invalid = live("review-changed-requirement");
+            assertThat(invalid.failed()).isOne();
+            assertThat(invalid.results().getFirst().errorCode()).isEqualTo("INVALID_REVIEW_RESPONSE");
+            assertThat(provider().requestCount()).isEqualTo(before + 3);
+        } finally {
+            provider().replyWith("现在靠手写登记。");
+        }
+    }
+
     private EvaluationReport live(String caseId) throws Exception {
         var response = mvc.perform(post("/api/v1/evaluations/run").contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsBytes(Map.of("mode", "LIVE", "caseId", caseId))))

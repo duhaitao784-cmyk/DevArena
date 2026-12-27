@@ -14,7 +14,7 @@
 | `/api/v1/projects/{projectId}/review/events` | 按时间顺序浏览已保存的事件 |
 | `/api/v1/projects/{projectId}/review/events?type=REQUIREMENT_VERSION&limit=10` | 只看各条需求的版本和原始出处 |
 
-两个接口只读。不会重新调用模型、连接学员应用、创建预约、重新发起验收或写入项目。响应使用 `Cache-Control: no-store`。要查看分数及计算依据，使用独立的[项目评分接口](project-scoring.md)。`/api/v1/evaluations` 下的[固定用例评测](evaluations.md)用于检查平台 Agent 行为，统计范围独立。
+两个接口只读。不会重新调用模型、连接学员应用、创建预约、重新发起验收或写入项目。响应使用 `Cache-Control: no-store`。要查看分数及计算依据，使用独立的[项目评分接口](project-scoring.md)。[项目评审](project-feedback.md)会增加一条 `REVIEW_PROJECT` 执行记录，时间线可回查用量和状态。`/api/v1/evaluations` 下的[固定用例评测](evaluations.md)用于检查平台 Agent 行为，统计范围独立。
 
 ### 在 IDEA 中复现
 

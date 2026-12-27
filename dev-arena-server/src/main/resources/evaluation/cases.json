@@ -1,5 +1,5 @@
 {
-  "version": "0.4.5",
+  "version": "1.0.3",
   "cases": [
     {
       "id": "room-hours", "title": "门店当地的开关门时间",
@@ -225,6 +225,16 @@
         "forbidden": ["30分钟", "60分钟", "取消预约"],
         "tools": ["getRequirementHistory"],
         "sources": []
+      }
+    },
+    {
+      "id": "review-changed-requirement", "title": "新需求已关联但尚未复测",
+      "scenarioId": "study-room", "operation": "REVIEW_PROJECT",
+      "question": "验收全通过，变更后的需求已重新关联用例。接下来如何核对？",
+      "expected": {
+        "status": "SUCCEEDED", "models": 0,
+        "facts": [["版本", "本版", "变更", "新版", "当前需求"], ["复测", "重新验收", "再次验收", "重新执行", "重新测试", "验证"]],
+        "forbidden": ["无需复测", "无需重新验收", "已经全部验证", "新版已通过", "可以直接发布", "补充关联", "请重新关联"]
       }
     },
     {

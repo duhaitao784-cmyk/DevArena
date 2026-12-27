@@ -15,6 +15,8 @@
 
 两个请求都只读，返回 `Cache-Control: no-store`。评分只使用已有记录，关闭学员应用后也能查询。它不调用大模型，不写入分数或事件。已归档项目同样可查。要了解平台 Agent 回答固定问题的表现，参阅[固定用例评测](evaluations.md)。
 
+需要按优先级列出改进建议时，单独调用[项目评审员](project-feedback.md)。评审响应中的 `assessment` 与这里的评分结构相同，模型不能修改得分或指标依据。
+
 在 PowerShell 中把 `42` 换成[项目列表](projects.md)中的实际编号。
 
 ```powershell

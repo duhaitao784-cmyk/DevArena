@@ -58,12 +58,13 @@ class InterviewWorkflowIT extends MySqlIntegrationTestSupport {
     ProjectService projects;
 
     @Test
-    void discoversTwoRolesAndCreatesOnlyDraftsLinkedToTheActualAnswer() throws Exception {
+    void discoversThreeRolesAndCreatesOnlyDraftsLinkedToTheActualAnswer() throws Exception {
         var roles = read("/api/v1/agents");
-        assertThat(roles.size()).isEqualTo(2);
+        assertThat(roles.size()).isEqualTo(3);
         assertThat(roles.at("/0/id").asString()).isEqualTo("client");
+        assertThat(roles.at("/1/id").asString()).isEqualTo("project-reviewer");
         var analyst = read("/api/v1/agents/requirement-analyst");
-        assertThat(roles.get(1)).isEqualTo(analyst);
+        assertThat(roles.get(2)).isEqualTo(analyst);
         assertThat(analyst.propertyNames()).containsExactlyInAnyOrder("id", "name", "objective", "capabilities");
         assertThat(analyst.at("/capabilities/0").asString()).isEqualTo("EXTRACT_REQUIREMENTS");
 

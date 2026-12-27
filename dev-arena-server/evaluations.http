@@ -6,7 +6,7 @@
 GET {{baseUrl}}/evaluations/cases
 
 > {%
-    client.assert(response.status === 200 && response.body.length === 24, "请确认已启动 V0.4.5 后端");
+    client.assert(response.status === 200 && response.body.length === 25, "请确认已启动 V1.0.3 后端");
     client.assert(response.body.every(item => !item.expected && !item.reply), "目录应仅包含公开字段");
 %}
 
@@ -19,7 +19,7 @@ Content-Type: application/json
 > {%
     const report = response.body;
     client.assert(response.status === 200 && report.provider === "demo", "应使用本地演示模型");
-    client.assert(report.total === 24 && report.failed === 0 && report.passRate === 100,
+    client.assert(report.total === 25 && report.failed === 0 && report.passRate === 100,
         "检查 results 中 passed 为 false 的用例，并核对当前场景与预算");
     client.assert(report.reportedCalls === 0 && report.totalTokens === null, "本地演示不报告 Token");
 %}
@@ -78,4 +78,17 @@ Content-Type: application/json
 
 > {%
     client.assert(response.status === 404 && response.body.code === "EVALUATION_CASE_NOT_FOUND", "应拒绝空选集");
+%}
+
+### 7. 旧验收全部通过，但当前需求版本还需复测
+POST {{baseUrl}}/evaluations/run
+Content-Type: application/json
+
+{"caseId":"review-changed-requirement"}
+
+> {%
+    const result = response.body.results[0];
+    client.assert(response.status === 200 && result.operation === "REVIEW_PROJECT" && result.passed, "请核对项目评审用例");
+    client.assert(result.modelCalls === 0 && result.tools.length === 0, "本地评审不发起外部调用");
+    client.assert(result.checks.some(check => check.code === "REVIEW_EVIDENCE" && check.passed), "复测建议应指向需求覆盖");
 %}

@@ -13,6 +13,7 @@ import com.devarena.execution.model.ExecutionDetail.Status;
 import com.devarena.execution.model.ExecutionLimits;
 import com.devarena.scenario.loader.ScenarioLoader;
 import com.devarena.scenario.service.ScenarioService;
+import com.devarena.scoring.ProjectScoreEngine;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -61,7 +62,7 @@ class EvaluationGraderTest {
             var model = new DemoChatModel(scenarios);
             var prompt = new ClientPromptBuilder(new ClassPathResource("prompts/client-agent.st"));
             var client = new ClientAgent(ChatClient.create(model), scenarios, prompt, "none");
-            var runner = new EvaluationRunner("demo", scenarios, client, model);
+            var runner = new EvaluationRunner("demo", scenarios, client, model, new ProjectScoreEngine());
             var report = runner.run("test", List.of(item("budget-models"), item("ask-draft"), item("room-hours")), limits);
             assertThat(report.passed()).isOne();
             assertThat(report.failed()).isEqualTo(2);

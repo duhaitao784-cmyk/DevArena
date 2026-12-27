@@ -1,0 +1,165 @@
+# 使用 demo,mysql 运行整份示例。无需启动学员应用。第 3 步会创建独立练习。
+# 评审请求均为本地模式。第 5 步为联合采访，若开启 deepseek 或 openai 会调用真实模型，可能计费且答案会变化。
+# 若已有项目，可直接替换第 7 步 URL 中的项目编号并发送请求，示例断言仅适用于下面的练习。
+@host = http://127.0.0.1:8080
+@baseUrl = {{host}}/api/v1
+
+### 1. 查看项目评审员
+GET {{baseUrl}}/agents/project-reviewer
+
+> {%
+    client.assert(response.status === 200 && response.body.capabilities[0] === "REVIEW_PROJECT", "请启用 mysql");
+%}
+
+### 2. 评审员没有查询或写入工具
+GET {{baseUrl}}/agents/project-reviewer/tools
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 0, "评审员没有工具权限");
+%}
+
+### 3. 新建独立的自习室练习
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{"name":"自习室 · 项目评审练习","scenarioId":"study-room"}
+
+> {%
+    client.assert(response.status === 201, "创建项目失败");
+    client.global.set("fbProject", String(response.body.id));
+%}
+
+### 4. 还没有项目证据，评审会跳过
+POST {{baseUrl}}/projects/{{fbProject}}/review/feedback
+Content-Type: application/json
+
+{}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "SKIPPED" && r.provider === null, "空项目应跳过");
+    client.assert(r.assessment.status === "NO_EVIDENCE" && r.assessment.score === null, "不应给空项目打分");
+%}
+
+### 5. 采访王经理并提取预约窗口草稿
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{"projectId":{{fbProject}},"message":"最多可以提前几天预约？"}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.analysisStatus === "COMPLETED", "请用 demo,mysql 完成采访");
+    client.assert(r.extraction.createdCount === 1 && r.extraction.created[0].kind === "CONSTRAINT", "请核对采访原话");
+    client.assert(String(r.chat.projectId) === client.global.get("fbProject"), "请核对项目编号");
+    client.global.set("fbItem", String(r.extraction.created[0].id));
+    client.global.set("fbVersion", String(r.extraction.created[0].version));
+%}
+
+### 6. 先查 Java 规则引擎的原始评分
+GET {{baseUrl}}/projects/{{fbProject}}/review/score
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PARTIAL" && r.score === null, "还有草稿待审核");
+    client.assert(r.range.minimum === 5.88 && r.points.earned === 5, "此时只完成了问答分析");
+    client.global.set("fbScore", JSON.stringify(r));
+%}
+
+### 7. 生成本地反馈，逐项核对评分
+POST {{baseUrl}}/projects/{{fbProject}}/review/feedback
+Content-Type: application/json
+
+{"mode":"DEMO"}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "GENERATED" && r.provider === "demo", "应在本地生成");
+    client.assert(JSON.stringify(r.assessment) === client.global.get("fbScore"), "评分数据有变化，请重新核对");
+    client.assert(r.strengths[0].metric === "TURN_ANALYSIS" && r.nextSteps[0].metric === "REQUIREMENT_REVIEW", "先核对草稿");
+    client.assert(r.nextSteps[0].priority === 1 && !!r.nextSteps[0].verify, "建议应有优先级和验证方法");
+    client.global.set("fbSource", r.nextSteps[0].source);
+    client.global.set("fbExecution", response.headers.valueOf("X-Execution-Id"));
+%}
+
+### 8. 查询执行详情，确认本次没有调用模型和工具
+GET {{baseUrl}}/projects/{{fbProject}}/executions/{{fbExecution}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.execution.status === "SUCCEEDED" && r.execution.operation === "REVIEW_PROJECT", "请查看执行记录");
+    client.assert(r.steps[0].agentId === "project-reviewer" && r.execution.modelCalls === 0 && r.execution.toolCalls === 0, "本地评审不应调用模型和工具");
+    client.assert(!r.strengths && !r.nextSteps && !r.summary, "执行记录不保存评语");
+%}
+
+### 9. 沿第 7 步的建议来源查看草稿
+GET {{host}}{{fbSource}}
+
+> {%
+    client.assert(response.status === 200 && String(response.body[0].id) === client.global.get("fbItem"), "应指向本项目的草稿");
+%}
+
+### 10. 确认原始需求
+POST {{baseUrl}}/projects/{{fbProject}}/requirements/{{fbItem}}/confirm
+Content-Type: application/json
+
+{"version":{{fbVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONFIRMED", "请核对草稿版本");
+    client.global.set("fbVersion", String(response.body.version));
+%}
+
+### 11. 需求确认后，下一步是核对关联
+POST {{baseUrl}}/projects/{{fbProject}}/review/feedback
+Content-Type: application/json
+
+{}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.assessment.points.earned === 25, "需求分析应有完整依据");
+    client.assert(r.nextSteps[0].metric === "REQUIREMENT_VERIFICATION" && r.nextSteps[0].goal.includes("关联"), "核对当前用例关联");
+%}
+
+### 12. 核对当前套件和可验证的两个边界
+GET {{baseUrl}}/projects/{{fbProject}}/requirements/{{fbItem}}/acceptance-cases
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.mappingVersion === 0, "本版尚未关联用例");
+    client.assert(r.suggestedCaseIds.join(",") === "LAST_BOOKABLE_DAY,OUTSIDE_WINDOW", "请核对预约日期边界");
+    client.global.set("fbSuite", r.suiteVersion);
+%}
+
+### 13. 为第 2 版关联验收用例
+PUT {{baseUrl}}/projects/{{fbProject}}/requirements/{{fbItem}}/acceptance-cases
+Content-Type: application/json
+
+{"requirementVersion":{{fbVersion}},"suiteVersion":"{{fbSuite}}","mappingVersion":0,"caseIds":["LAST_BOOKABLE_DAY","OUTSIDE_WINDOW"]}
+
+> {%
+    client.assert(response.status === 200 && response.body.caseIds.length === 2, "未保存关联");
+%}
+
+### 14. 关联完成，下一步是执行验收
+POST {{baseUrl}}/projects/{{fbProject}}/review/feedback
+Content-Type: application/json
+
+{}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.assessment.verification.coverage.notRun === 1, "关联后仍须实际验证");
+    client.assert(r.nextSteps[0].metric === "ACCEPTANCE_CHECKS" && r.nextSteps[0].goal.includes("基线"), "准备建立验收基线");
+    client.assert(r.assessment.score === null, "证据不足时暂不给出总分");
+%}
+
+### 15. 按操作筛选评审记录，包含空项目时跳过的那次
+GET {{baseUrl}}/projects/{{fbProject}}/executions?operation=REVIEW_PROJECT
+
+> {%
+    const rows = response.body;
+    client.assert(response.status === 200 && rows.length === 4 && rows[3].status === "SKIPPED", "首次完整运行应有四次评审记录");
+    client.assert(rows.every(r => r.operation === "REVIEW_PROJECT" && r.modelCalls === 0), "请检查评审模式与用量");
+%}

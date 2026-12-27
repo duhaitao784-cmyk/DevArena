@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import com.devarena.agent.reviewer.ProjectFeedback;
 import com.devarena.evaluation.EvaluationReport.Check;
 import com.devarena.evaluation.EvaluationReport.Result;
 import com.devarena.evaluation.EvaluationSuite.Case;
@@ -21,8 +22,13 @@ import com.devarena.requirement.vo.RequirementAnswer;
 /** 确定性的规则判分。不再调用模型，执行失败也必须核对实际发生的模型和工具调用。 */
 final class EvaluationGrader {
 
-    record Output(String text, List<RequirementCandidate> drafts, RequirementAnswer answer) {
+    record Output(String text, List<RequirementCandidate> drafts, RequirementAnswer answer,
+                  ProjectFeedback feedback) {
         static final Output EMPTY = new Output("", List.of(), null);
+
+        Output(String text, List<RequirementCandidate> drafts, RequirementAnswer answer) {
+            this(text, drafts, answer, null);
+        }
     }
 
     private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}\\p{Cf}]+");
@@ -46,10 +52,12 @@ final class EvaluationGrader {
             case CHAT, STREAM_CHAT -> List.of("client");
             case ASK_REQUIREMENTS, EXTRACT_REQUIREMENTS -> List.of("requirement-analyst");
             case INTERVIEW -> List.of("client", "requirement-analyst");
+            case REVIEW_PROJECT -> List.of("project-reviewer");
         };
         checks.add(new Check("AGENTS", agents.equals(expectedAgents), "实际角色顺序 " + agents));
-        // 演示提取器只匹配原文，真实提取器额外发起一次请求。
-        int models = expected.models() + (live && expected.draftKinds() != null ? 1 : 0);
+        // 演示提取和评审在本地完成，真实模式分别额外请求一次模型。
+        boolean modelStep = expected.draftKinds() != null || item.operation() == Operation.REVIEW_PROJECT;
+        int models = expected.models() + (live && modelStep ? 1 : 0);
         checks.add(new Check("MODEL_CALLS", models == info.modelCalls(), "预期调用模型 " + models + " 次"));
         checks.add(new Check("TOOLS", expected.tools().equals(tools), "预期工具顺序 " + expected.tools()));
         checks.add(new Check("BUDGET", info.modelCalls() <= limits.maxModelCalls()
@@ -78,6 +86,10 @@ final class EvaluationGrader {
         if (expected.sources() != null) {
             checks.add(new Check("SOURCES", validSources(item, output.answer(), tools),
                     "核对所属项目、引用版本、记录原文和工具回执"));
+        }
+        if (item.operation() == Operation.REVIEW_PROJECT) {
+            checks.add(new Check("REVIEW_EVIDENCE", EvaluationReview.valid(output.feedback()),
+                    "新版本仍待评，建议须指向当前需求覆盖记录"));
         }
         return new Result(item.id(), item.title(), item.scenarioId(), item.operation(),
                 checks.stream().allMatch(Check::passed), info.status(), info.errorCode(), info.durationMs(),

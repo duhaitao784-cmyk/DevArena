@@ -12,6 +12,7 @@ import com.devarena.config.DemoChatModel;
 import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.execution.model.ExecutionLimits;
 import com.devarena.scenario.service.ScenarioService;
+import com.devarena.scoring.ProjectScoreEngine;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +32,7 @@ public class EvaluationService {
     private final AtomicBoolean liveRunning = new AtomicBoolean();
 
     public EvaluationService(ScenarioService scenarios, ClientPromptBuilder prompts, ClientAgent client,
-                             ChatModel model, ExecutionLimits limits,
+                             ChatModel model, ExecutionLimits limits, ProjectScoreEngine scoring,
                              @Value("${spring.ai.model.chat:none}") String provider,
                              @Value("${devarena.evaluation.allow-live:false}") boolean allowLive) throws IOException {
         this.suite = EvaluationSuite.load();
@@ -39,9 +40,9 @@ public class EvaluationService {
         // 不复用已配置的 ChatClient。即使在 deepseek,mysql 环境里，默认运行也不会发出外部请求。
         var local = new DemoChatModel(scenarios);
         var localClient = new ClientAgent(ChatClient.create(local), scenarios, prompts, "none");
-        this.demo = new EvaluationRunner("demo", scenarios, localClient, local);
+        this.demo = new EvaluationRunner("demo", scenarios, localClient, local, scoring);
         this.live = allowLive && Set.of("deepseek", "openai").contains(provider)
-                ? new EvaluationRunner(provider, scenarios, client, model) : null;
+                ? new EvaluationRunner(provider, scenarios, client, model, scoring) : null;
     }
 
     public List<CaseInfo> cases() {

@@ -44,6 +44,7 @@ GET /api/v1/projects/1/executions/summary?operation=ASK_REQUIREMENTS
 | `/api/v1/workflows/interview` | `INTERVIEW` | 会话，最多包含甲方回复与草稿提取两个步骤 |
 | `/api/v1/projects/{projectId}/requirements/extract` | `EXTRACT_REQUIREMENTS` | 会话 |
 | `/api/v1/projects/{projectId}/requirements/ask` | `ASK_REQUIREMENTS` | 项目，`sessionId` 为空 |
+| `/api/v1/projects/{projectId}/review/feedback` | `REVIEW_PROJECT` | [项目评审](project-feedback.md)，`sessionId` 为空。评审员不调用工具，实际模型调用最多一次 |
 
 查询其他项目的执行 ID 与查询不存在的记录都会得到 `404 EXECUTION_NOT_FOUND`。归档项目仍可查阅。启用 MySQL 后通过无项目路径查询会返回 `400 INVALID_REQUEST`，内存模式访问项目路径会返回 `409 MYSQL_DISABLED`。
 
@@ -54,12 +55,14 @@ GET /api/v1/projects/1/executions/summary?operation=ASK_REQUIREMENTS
 | 状态 | 含义与处理 |
 | --- | --- |
 | `SUCCEEDED` | 本次操作成功。联合采访若返回 `analysisStatus=PENDING`，代表本批已处理，仍有积压问答待提取。 |
-| `SKIPPED` | 本地规则直接引导回业务话题，或没有新的问答可供提取。 |
+| `SKIPPED` | 本地规则直接引导回业务话题、没有新的问答可供提取，或项目缺少可评审证据、场景能力或清理确认。 |
 | `PARTIAL` | 甲方回答已提交，分析失败。可按[采访指南](agents.md)单独重试提取，不用再次采访。 |
 | `FAILED` | 操作失败。检查步骤或调用上的 `MODEL_TIMEOUT`、`TOOL_NOT_ALLOWED` 等错误码。流式失败还会收到 SSE 的 `error` 事件。 |
 | `CANCELLED` | 服务端收到流式订阅取消信号。此时可能已经产生模型用量。 |
 
 例如，分析员拿到格式错误的回复时，模型调用本身会显示 `SUCCEEDED`，分析步骤会显示 `FAILED` 和 `INVALID_EXTRACTION`，联合采访整体是 `PARTIAL`。与错误码不同，具体的模型错误正文不写入执行记录。
+
+查询 `GET /api/v1/projects/{projectId}/executions?operation=REVIEW_PROJECT` 可查看评审记录。`DEMO` 评审成功也标为 `SUCCEEDED`，模型调用次数为零。真实模式下，即使模型正常返回，引用指标或格式有误也会记录 `INVALID_REVIEW_RESPONSE`。评审正文不进入执行记录。
 
 ## 正确理解指标
 

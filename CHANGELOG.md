@@ -2,6 +2,15 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V1.0.3 · AI 项目评审员与改进建议（2026-12-27）
+
+- 新增[项目评审员](docs/project-feedback.md) `project-reviewer`。启用 `mysql` 后，通过 `POST /api/v1/projects/{projectId}/review/feedback` 获取评审概述、最多两项有依据的优点和三项按优先级排列的改进建议，每项附验证方法和记录入口。
+- 评审复用同一份项目评分。区分明确失败、未关联、已关联待复测和阻塞。没有证据、场景不支持或当前清理待核对时跳过评审。成绩、事实、引用和目标均由后端提供，原评分规则版本保持 `1.0.2`。
+- 默认在本地生成。显式提交 `{"mode":"LIVE"}` 时按当前配置调用 DeepSeek 或 OpenAI，最多一次，仅发送汇总证据和评审目标。校验输出结构、中文评语和指标引用，同一服务实例拦截同一项目并发提交的真实评审。
+- 接入执行预算、`X-Execution-Id` 和 `REVIEW_PROJECT` 执行记录。可从时间线回查调用及错误码，评语正文不入库。提供 [15 步本地练习](dev-arena-server/project-feedback.http)和[独立的真实评审示例](dev-arena-server/project-feedback-live.http)。
+- [Agent 固定评测](docs/evaluations.md)增至 25 条，新增需求改版后保留关联并复测的用例。补充模型协议、证据隔离、错误输出、并发、预算和历史项目测试。
+- 从 V1.0.2 升级时重新构建并重启后端即可。数据库仍为 V9，无需调整现有 `.env`、更新学员应用或重跑已有验收与演练。
+
 ## V1.0.2 · 多维度百分制评分规则与项目评分引擎（2026-12-27）
 
 - 新增[项目评分规则](dev-arena-server/src/main/resources/scoring/project-rules.json)。通过 `GET /api/v1/scoring/rules` 查看规则版本和七项指标。需求分析、变更管理、功能实现和故障处理分别占 25、15、35、25 分。启动时校验指标归属、完整性和总分。
