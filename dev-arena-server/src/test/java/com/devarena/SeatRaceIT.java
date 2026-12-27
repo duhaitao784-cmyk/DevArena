@@ -165,6 +165,10 @@ class SeatRaceIT extends StudyRoomRunTestSupport {
             new Reply(reply.status(), data).send(exchange);
         });
         var report = result("FAILED", "MULTIPLE_CREATIONS");
+        var review = send(get(incidents + "/review"), 200);
+        assertThat(review.at("/incidents/1/evidence").toString()).contains("创建成功 2 人", "未确认唯一获胜者");
+        assertThat(review.at("/recommendations/0/runId")).isEqualTo(report.get("runId"));
+        assertThat(review.at("/recommendations/0/advice").asString()).contains("同一座位时段");
         assertThat(report.get("triggered").asBoolean()).isTrue();
         assertThat(report.at("/race/winnerNumber").isNull()).isTrue();
         assertThat(report.get("attempts").valueStream().map(a -> a.get("httpStatus").asInt()).toList())
@@ -294,6 +298,8 @@ class SeatRaceIT extends StudyRoomRunTestSupport {
             new Reply(reply.status(), reply.body().replaceFirst("\\[\"S001\"[^]]*]", "[]")).send(exchange);
         });
         var report = result("BLOCKED", "NO_AVAILABLE_SEAT");
+        assertThat(send(get(incidents + "/review"), 200).at("/incidents/1/evidence").toString())
+                .contains("没有记录到预约提交回执").doesNotContain("参与者", "创建成功", "共同在途");
         assertThat(report.get("triggered").asBoolean()).isFalse();
         assertThat(report.get("attempts").size()).isZero();
         assertThat(report.at("/race/overlapNanos").isNull()).isTrue();

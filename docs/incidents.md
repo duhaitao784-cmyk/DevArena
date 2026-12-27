@@ -10,6 +10,8 @@
 | `booking-02` 最后一张靠窗座位 | 中级 | 两个人同时选座，双方看到的结果和实际归属是否一致？ |
 | `booking-03` 预约结果还没到 | 高级 | 确认消息迟迟没到时，预约是否已经生效？ |
 
+想在同一次正常验收下执行三题并查看证据，请直接运行 [incident-review.http](../dev-arena-server/incident-review.http)。[综合复盘](incident-review.md)分别展示未执行、通过、失败和阻塞。只完成预检、尚未启动演练的题目会标为未执行。
+
 ## 在 IDEA 中体验
 
 1. 用 JDK 21 启动后端。只看题目时使用 `demo` 即可。在 [incidents.http](../dev-arena-server/incidents.http) 运行第 1 至 3 步，查看目录、第一题详情和茶饮店的空目录。

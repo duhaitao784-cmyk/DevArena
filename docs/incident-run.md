@@ -75,10 +75,12 @@ Content-Type: application/json
 
 | GET 路径 | 返回 |
 | --- | --- |
-| `/api/v1/projects/{projectId}/incidents/runs` | 按保存顺序从新到旧返回摘要。可按 `incidentId` 和 `status` 筛选。`offset` 从 0 开始，`limit` 默认 50，可取 1 至 100 |
+| `/api/v1/projects/{projectId}/incidents/runs` | 按保存顺序从新到旧返回摘要。可组合 `incidentId`、`status`、`cleanupStatus` 筛选。清理状态可选 `VERIFIED`、`NOT_NEEDED`、`REVIEW_REQUIRED`。`offset` 从 0 开始，`limit` 默认 50，可取 1 至 100 |
 | `/api/v1/projects/{projectId}/incidents/runs/{runId}` | 查询完整报告。来自其他项目的编号按未找到处理。历史报告证据不完整时返回 `INCIDENT_REPORT_INVALID` |
 
 报告中的 `baseline.acceptanceRunId` 可用于回查[正常验收报告](acceptance-history.md)。数据库中的关联关系和查询示例见[数据库指南](database.md)。
+
+用 `GET /api/v1/projects/{projectId}/incidents/review?asOfRunId={runId}` 可以回看本次演练结束时其他题目的结果。省略参数查看当前复盘。如何定位回归、导出 Markdown 和核对早期清理警告，见[综合复盘指南](incident-review.md)。
 
 ## 运行自动化测试
 

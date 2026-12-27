@@ -1,6 +1,7 @@
 package com.devarena.incident;
 
 import com.devarena.acceptance.AcceptanceHistory;
+import com.devarena.acceptance.AcceptanceReport;
 import com.devarena.integration.service.IntegrationService;
 import com.devarena.project.service.ProjectService;
 import com.devarena.scenario.service.ScenarioService;
@@ -30,11 +31,21 @@ public class IncidentPreflightService {
 
     @Transactional(readOnly = true)
     public IncidentPreflight check(long projectId) {
+        return snapshot(projectId).preflight();
+    }
+
+    record Snapshot(IncidentCatalog catalog, IncidentPreflight preflight, AcceptanceReport baseline) {
+    }
+
+    /** 复盘与预检共用本项目的最新验收和接入版本，不回退到较早的成功报告。 */
+    Snapshot snapshot(long projectId) {
         var project = projects.get(projectId);
         projects.requireScenarioVersion(project);
         var catalog = scenarios.findIncidentCatalog(project.getScenarioId()).orElse(null);
         var integration = integrations.get(projectId);
         var latest = catalog == null ? null : history.latestReport(projectId).orElse(null);
-        return IncidentPreflight.assess(project, catalog, integration, latest, executors);
+        var result = IncidentPreflight.assess(project, catalog, integration, latest, executors);
+        var baseline = IncidentPreflight.matchesBaseline(project, catalog, integration, latest) ? latest : null;
+        return new Snapshot(catalog, result, baseline);
     }
 }

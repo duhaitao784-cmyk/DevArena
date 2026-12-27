@@ -3,8 +3,11 @@ package com.devarena.incident;
 import java.util.List;
 import java.util.UUID;
 
+import com.devarena.acceptance.AcceptanceReport.CleanupStatus;
 import com.devarena.common.exception.ApiException;
+import com.devarena.incident.IncidentReport.Baseline;
 import com.devarena.incident.IncidentReport.Status;
+import com.devarena.incident.IncidentRunMapper.ReviewRow;
 import com.devarena.incident.IncidentRunMapper.Summary;
 import com.devarena.project.service.ProjectService;
 import org.slf4j.Logger;
@@ -44,9 +47,10 @@ public class IncidentHistory {
         }
     }
 
-    public List<Summary> list(long projectId, String incidentId, Status status, int offset, int limit) {
+    public List<Summary> list(long projectId, String incidentId, Status status, CleanupStatus cleanupStatus,
+                              int offset, int limit) {
         projects.get(projectId);
-        return runs.list(projectId, incidentId, status, offset, limit);
+        return runs.list(projectId, incidentId, status, cleanupStatus, offset, limit);
     }
 
     public IncidentReport detail(long projectId, UUID runId) {
@@ -55,9 +59,28 @@ public class IncidentHistory {
         if (stored == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "INCIDENT_RUN_NOT_FOUND", "当前项目中没有该次演练");
         }
+        return restore(projectId, runId.toString(), stored);
+    }
+
+    record ReviewRun(IncidentReport report, ReviewRow summary) {
+    }
+
+    List<ReviewRun> review(long projectId, Baseline baseline, int catalogRevision, String asOfRunId) {
+        return runs.review(projectId, baseline.acceptanceRunId(), catalogRevision, asOfRunId).stream().map(row -> {
+            var report = restore(projectId, row.runId(), row.report());
+            if (!row.incidentId().equals(report.incidentId()) || report.catalogRevision() != catalogRevision
+                    || !baseline.equals(report.baseline())) {
+                throw unreadable();
+            }
+            return new ReviewRun(report, row);
+        }).toList();
+    }
+
+    private IncidentReport restore(long projectId, String runId, String stored) {
         try {
             var report = json.readValue(stored, IncidentReport.class);
-            if (report == null || report.projectId() != projectId || !runId.toString().equals(report.runId())
+            if (report == null || report.projectId() != projectId || !runId.equals(report.runId())
+                    || report.incidentId() == null || report.title() == null || report.code() == null
                     || !report.hasCompleteEvidence()) {
                 throw unreadable();
             }
@@ -67,7 +90,7 @@ public class IncidentHistory {
         }
     }
 
-    private ApiException unreadable() {
+    static ApiException unreadable() {
         return new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INCIDENT_REPORT_INVALID", "演练报告不完整或无法读取");
     }
 }

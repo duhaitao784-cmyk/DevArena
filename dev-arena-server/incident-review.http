@@ -1,0 +1,183 @@
+# 启用 mysql。从仓库根目录执行 java dev-arena-examples/learner-app/LearnerApp.java 启动本机自习室。
+# 若后端使用 8090，请同步修改 baseUrl，在 java 后加 "-Dlearner.notificationPort=8090"。
+# 本文件可以独立运行，不调用模型。第 4、7、8、10 步会真实创建、回查并取消测试预约，只接入训练应用。
+# 若写入结果未知或报告保存失败，请先保留回执并核对记录。重新执行第 7、8 或 10 步会创建新的一轮演练。
+@baseUrl = http://127.0.0.1:8080/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 创建专用项目
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{"name":"自习室 · 三项故障演练复盘","scenarioId":"study-room"}
+
+> {%
+    client.assert(response.status === 201, "请检查 mysql 和数据库迁移");
+    client.global.set("reviewProject", String(response.body.id));
+%}
+
+### 2. 绑定本地训练应用
+PUT {{baseUrl}}/projects/{{reviewProject}}/integration
+Content-Type: application/json
+
+{"baseUrl":"{{learnerUrl}}","version":0}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNCHECKED", "请用新项目并检查允许端口");
+    client.global.set("reviewVersion", String(response.body.version));
+%}
+
+### 3. 确认学员应用在线并读取清单
+POST {{baseUrl}}/projects/{{reviewProject}}/integration/check
+Content-Type: application/json
+
+{"version":{{reviewVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "请检查自习室示例应用");
+    client.assert(response.body.manifest.capabilities.includes("RESERVATION_NOTIFICATION"), "请启动支持预约通知的学员应用");
+    client.global.set("reviewVersion", String(response.body.version));
+%}
+
+### 4. 正常验收，得到对照报告
+POST {{baseUrl}}/projects/{{reviewProject}}/acceptance/run
+Content-Type: application/json
+
+{"version":{{reviewVersion}}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PASSED" && r.cleanup.status === "VERIFIED", "请先核对验收结果和清理状态");
+    client.global.set("reviewBaseline", r.runId);
+%}
+
+### 5. 确认三题共用同一份验收基线和当前版本
+GET {{baseUrl}}/projects/{{reviewProject}}/incidents/preflight
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.latestRunId === client.global.get("reviewBaseline"), "验收报告已变化，请重新核对");
+    client.assert(r.ready === 3 && r.incidents.every(i => i.executionEnabled), "请检查预检原因和通知能力");
+    client.global.set("reviewCatalog", String(r.catalogRevision));
+    client.global.set("reviewVersion", String(r.integrationVersion));
+%}
+
+### 6. 只有正常验收，三题都未执行
+GET {{baseUrl}}/projects/{{reviewProject}}/incidents/review
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.scope === "CURRENT" && r.status === "NOT_RUN", "请从新项目开始");
+    client.assert(r.notRun === 3 && r.triggered === 0 && r.blocked === 0 && r.failed === 0, "不要把未执行计为阻塞或失败");
+    client.assert(r.recommendations.length === 3 && r.recommendations.every(a => a.kind === "RUN"), "请核对启动建议");
+%}
+
+### 7. 重复提交，记录第一份演练编号
+POST {{baseUrl}}/projects/{{reviewProject}}/incidents/booking-01/run
+Content-Type: application/json
+
+{
+  "integrationVersion": {{reviewVersion}},
+  "catalogRevision": {{reviewCatalog}},
+  "acceptanceRunId": "{{reviewBaseline}}"
+}
+
+> {%
+    const r = response.body;
+    if (r.runId || r.report) client.global.set("reviewRetry", r.runId || r.report.runId);
+    client.assert(response.status === 200 && r.status === "PASSED" && r.code === "RETRY_VERIFIED", r.message || "请先核对演练报告");
+    client.assert(r.triggered && r.cleanup.status === "VERIFIED", "请先核对本轮触发和清理证据");
+%}
+
+### 8. 并发抢座，记录第二份演练编号
+POST {{baseUrl}}/projects/{{reviewProject}}/incidents/booking-02/run
+Content-Type: application/json
+
+{
+  "integrationVersion": {{reviewVersion}},
+  "catalogRevision": {{reviewCatalog}},
+  "acceptanceRunId": "{{reviewBaseline}}"
+}
+
+> {%
+    const r = response.body;
+    if (r.runId || r.report) client.global.set("reviewRace", r.runId || r.report.runId);
+    client.assert(response.status === 200 && r.status === "PASSED" && r.code === "RACE_VERIFIED", r.message || "请先核对演练报告");
+    client.assert(r.triggered && r.cleanup.status === "VERIFIED", "请先核对本轮触发和清理证据");
+%}
+
+### 9. 查看阶段复盘，第三题还有待执行
+GET {{baseUrl}}/projects/{{reviewProject}}/incidents/review
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PARTIAL" && r.passed === 2 && r.notRun === 1, "请核对前两次执行结果");
+    client.assert(r.asOfRunId === client.global.get("reviewRace"), "截止点应当对应最近保存的抢座报告");
+    client.assert(r.recommendations[0].incidentId === "booking-03" && r.recommendations[0].kind === "RUN", "应提示执行通知延迟");
+%}
+
+### 10. 通知延迟，默认等待约 3 秒
+POST {{baseUrl}}/projects/{{reviewProject}}/incidents/booking-03/run
+Content-Type: application/json
+
+{
+  "integrationVersion": {{reviewVersion}},
+  "catalogRevision": {{reviewCatalog}},
+  "acceptanceRunId": "{{reviewBaseline}}"
+}
+
+> {%
+    const r = response.body;
+    if (r.runId || r.report) client.global.set("reviewNotification", r.runId || r.report.runId);
+    client.assert(response.status === 200 && r.status === "PASSED" && r.code === "NOTIFICATION_DELAY_VERIFIED", r.message || "请先核对演练报告");
+    client.assert(r.triggered && r.cleanup.status === "VERIFIED", "请先核对本轮触发和清理证据");
+%}
+
+### 11. 查看三题综合复盘。第 11 至 15 步均可在停止学员应用后执行
+GET {{baseUrl}}/projects/{{reviewProject}}/incidents/review
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PASSED" && r.total === 3, "请查看清理警告、阻塞和失败原因");
+    client.assert(r.baseline.acceptanceRunId === client.global.get("reviewBaseline"), "请核对本项目的验收基线");
+    client.assert(r.passed === 3 && r.triggered === 3 && r.notRun === 0 && r.cleanupReviewCount === 0, "请检查各题证据");
+    const ids = ["reviewRetry", "reviewRace", "reviewNotification"].map(k => client.global.get(k));
+    client.assert(r.incidents.every((i, n) => i.runId === ids[n] && i.evidence.length && i.cleanupStatus === "VERIFIED"), "请核对来源报告");
+    client.assert(r.asOfRunId === ids[2] && !r.recommendations.length, "正常示例的三题都应通过");
+%}
+
+### 12. 截至第二次演练的复盘，不计入后来的通知结果
+GET {{baseUrl}}/projects/{{reviewProject}}/incidents/review?asOfRunId={{reviewRace}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.scope === "AS_OF" && r.status === "PARTIAL", "请核对历史截止点");
+    client.assert(r.passed === 2 && r.runCount === 2 && r.incidents[2].status === "NOT_RUN", "历史复盘不应出现第三次演练");
+    client.assert(r.asOfRunId === client.global.get("reviewRace"), "截止编号不符");
+%}
+
+### 13. 打开复盘引用的抢座原报告
+GET {{baseUrl}}/projects/{{reviewProject}}/incidents/runs/{{reviewRace}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.runId === client.global.get("reviewRace"), "请核对来源报告编号");
+    client.assert(r.race.overlapNanos > 0 && r.race.winnerNumber && r.seatOccupied, "请核对原始并发证据");
+%}
+
+### 14. 确认复盘没有重复执行演练
+GET {{baseUrl}}/projects/{{reviewProject}}/incidents/runs
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 3, "按顺序执行一遍后应恰好有三次演练");
+    client.assert(response.body.every(i => i.acceptanceRunId === client.global.get("reviewBaseline")), "验收编号不一致");
+%}
+
+### 15. 下载固定到第三次演练的 Markdown 复盘
+GET {{baseUrl}}/projects/{{reviewProject}}/incidents/review/document?asOfRunId={{reviewNotification}}
+
+> {%
+    const md = String(response.body);
+    client.assert(response.status === 200 && md.includes("故障演练复盘") && md.includes("通过 3 题"), "请检查复盘文档");
+    client.assert(["reviewBaseline", "reviewRetry", "reviewRace", "reviewNotification"].every(k => md.includes(client.global.get(k))), "导出应保留验收和各题的演练编号");
+%}

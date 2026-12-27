@@ -3,6 +3,7 @@ package com.devarena.incident;
 import java.util.List;
 import java.util.UUID;
 
+import com.devarena.acceptance.AcceptanceReport.CleanupStatus;
 import com.devarena.incident.IncidentReport.Status;
 import com.devarena.incident.IncidentRunMapper.Summary;
 import com.devarena.scenario.model.Scenario;
@@ -72,9 +73,10 @@ public class IncidentRunController {
             @PathVariable @Positive long projectId,
             @RequestParam(required = false) @Size(max = 64) @Pattern(regexp = Scenario.ID_PATTERN) String incidentId,
             @RequestParam(required = false) Status status,
+            @RequestParam(required = false) CleanupStatus cleanupStatus,
             @RequestParam(defaultValue = "0") @Min(0) int offset,
             @RequestParam(defaultValue = "50") @Min(1) @Max(100) int limit) {
-        return ok(history.list(projectId, incidentId, status, offset, limit));
+        return ok(history.list(projectId, incidentId, status, cleanupStatus, offset, limit));
     }
 
     @GetMapping("/runs/{runId}")

@@ -94,17 +94,25 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         if (latest == null) {
             return Reason.NO_ACCEPTANCE_RUN;
         }
-        if (latest.projectId() != project.getId() || !latest.scenarioId().equals(project.getScenarioId())
-                || latest.scenarioRevision() != project.getScenarioRevision()
-                || latest.integrationVersion() != integration.version()
-                || !latest.applicationVersion().equals(manifest.applicationVersion())
-                || !latest.suiteVersion().equals(catalog.suiteVersion())) {
+        if (!matchesBaseline(project, catalog, integration, latest)) {
             return Reason.STALE_ACCEPTANCE;
         }
         if (latest.cleanup().status() == AcceptanceReport.CleanupStatus.REVIEW_REQUIRED) {
             return Reason.CLEANUP_REQUIRED;
         }
         return Reason.PREREQUISITES_MET;
+    }
+
+    /** 归档限制新的演练，仍可复盘版本一致的已存结果。 */
+    static boolean matchesBaseline(Project project, IncidentCatalog catalog, IntegrationResponse integration,
+                                   AcceptanceReport latest) {
+        return latest != null && catalog != null && integration.status() == IntegrationRecord.Status.CONNECTED
+                && integration.manifest() != null && latest.projectId() == project.getId()
+                && latest.scenarioId().equals(project.getScenarioId())
+                && latest.scenarioRevision() == project.getScenarioRevision()
+                && latest.integrationVersion() == integration.version()
+                && latest.applicationVersion().equals(integration.manifest().applicationVersion())
+                && latest.suiteVersion().equals(catalog.suiteVersion());
     }
 
     private static Entry check(Incident incident, Reason common, List<String> missing, boolean missingNotifications,

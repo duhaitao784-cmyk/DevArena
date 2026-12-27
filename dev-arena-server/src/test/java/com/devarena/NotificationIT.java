@@ -138,6 +138,9 @@ class NotificationIT extends StudyRoomRunTestSupport {
             assertThat(preflight.get("ready").asInt()).isEqualTo(2);
             assertThat(preflight.at("/incidents/2/status").asString()).isEqualTo("UNSUPPORTED");
             assertThat(preflight.at("/incidents/2/missingCapabilities/0").asString()).isEqualTo("RESERVATION_NOTIFICATION");
+            var review = send(get(incidents + "/review"), 200);
+            assertThat(review.at("/incidents/2/code").asString()).isEqualTo("DEPENDENCY_UNAVAILABLE");
+            assertThat(review.at("/recommendations/0/advice").asString()).contains("RESERVATION_NOTIFICATION");
             error(drill(), "DEPENDENCY_UNAVAILABLE");
             assertThat(app.calls()).isEqualTo(calls);
             assertThat(send(get(incidents + "/runs"), 200).size()).isZero();
@@ -169,6 +172,10 @@ class NotificationIT extends StudyRoomRunTestSupport {
             reply.send(exchange);
         });
         var report = result("FAILED", "CONFIRMATION_AFTER_NOTIFICATION");
+        var review = send(get(incidents + "/review"), 200);
+        assertThat(review.at("/incidents/2/evidence").toString()).contains("实测", "送达前未取得");
+        assertThat(review.at("/recommendations/0/runId")).isEqualTo(report.get("runId"));
+        assertThat(review.at("/recommendations/0/advice").asString()).contains("等待通知送达");
         assertThat(receipt.get().statusCode()).isEqualTo(200);
         assertThat(receipt.get().headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(json.readTree(receipt.get().body()).get("receiptId")).isEqualTo(report.at("/notification/receiptId"));
@@ -191,6 +198,8 @@ class NotificationIT extends StudyRoomRunTestSupport {
             reply.send(exchange);
         });
         var report = result("FAILED", "NOTIFICATION_MISMATCH");
+        assertThat(send(get(incidents + "/review"), 200).at("/incidents/2/evidence").toString())
+                .contains("预约号与创建回执不一致");
         assertThat(report.at("/notification/reservationId").asString()).isEqualTo("unrelated");
         assertThat(report.at("/attempts/0/reservation/reservationId").asString()).isNotEqualTo("unrelated");
         assertThat(seats()).isEqualTo(before);

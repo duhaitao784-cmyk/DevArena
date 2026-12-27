@@ -27,13 +27,14 @@ public record IncidentReport(String runId, long projectId, String incidentId, St
 
     /** 历史只按报告自身的证据核对，不能用当前目录或应用状态补齐缺失的回执。 */
     boolean hasCompleteEvidence() {
-        if (baseline == null || startedAt == null || slot == null || cleanup == null || status == null
-                || plannedAttempts < (notification == null ? 2 : 1) || attempts.size() > plannedAttempts) {
+        if (baseline == null || baseline.acceptanceRunId() == null || startedAt == null || slot == null || status == null
+                || !validCleanup() || plannedAttempts < (notification == null ? 2 : 1)
+                || attempts.size() > plannedAttempts) {
             return false;
         }
         for (int i = 0; i < attempts.size(); i++) {
             var attempt = attempts.get(i);
-            if (attempt.number() != i + 1 || attempt.durationMs() < 0 || attempt.code() == null) {
+            if (attempt.number() != i + 1 || attempt.durationMs() < 0 || !attempt.validReceipt()) {
                 return false;
             }
         }
@@ -54,8 +55,7 @@ public record IncidentReport(String runId, long projectId, String incidentId, St
         }
         if (!triggered || attempts.size() != plannedAttempts || queriedReservation == null
                 || !Boolean.TRUE.equals(seatOccupied) || cleanup.status() != CleanupStatus.VERIFIED
-                || cleanup.verifiedCancelled() != 1 || !cleanup.pending().isEmpty()
-                || !"AVAILABLE".equals(cleanup.seatCheck()) || !StudyRoom.validId(queriedReservation.reservationId())) {
+                || cleanup.verifiedCancelled() != 1 || !StudyRoom.validId(queriedReservation.reservationId())) {
             return false;
         }
         var expected = new Reservation(projectId, queriedReservation.reservationId(), requestId, customerId, seatId,
@@ -63,6 +63,19 @@ public record IncidentReport(String runId, long projectId, String incidentId, St
         return expected.equals(queriedReservation) && (race != null || attempts.stream().allMatch(attempt ->
                 Integer.valueOf(attempt.number() == 1 ? 201 : 200).equals(attempt.httpStatus())
                         && expected.equals(attempt.reservation())));
+    }
+
+    private boolean validCleanup() {
+        if (cleanup == null || cleanup.status() == null || cleanup.seatCheck() == null || cleanup.verifiedCancelled() < 0) {
+            return false;
+        }
+        return switch (cleanup.status()) {
+            case NOT_NEEDED -> cleanup.pending().isEmpty() && cleanup.verifiedCancelled() == 0
+                    && "NOT_CHECKED".equals(cleanup.seatCheck());
+            case VERIFIED -> cleanup.pending().isEmpty() && cleanup.verifiedCancelled() > 0
+                    && "AVAILABLE".equals(cleanup.seatCheck());
+            case REVIEW_REQUIRED -> !cleanup.pending().isEmpty() || !"AVAILABLE".equals(cleanup.seatCheck());
+        };
     }
 
     public record Baseline(String acceptanceRunId, int integrationVersion, String applicationVersion,
@@ -74,6 +87,24 @@ public record IncidentReport(String runId, long projectId, String incidentId, St
                           @JsonInclude(JsonInclude.Include.NON_NULL) SeatRaceEvidence.Participant participant) {
         Attempt(int number, Integer httpStatus, String code, Reservation reservation, long durationMs) {
             this(number, httpStatus, code, reservation, durationMs, null);
+        }
+
+        boolean created() {
+            return Integer.valueOf(201).equals(httpStatus) && "CREATED".equals(code);
+        }
+
+        /** 复盘要统计创建回执与不同的预约号，缺失预约字段时不能只凭状态码推断。 */
+        private boolean validReceipt() {
+            boolean creation = Integer.valueOf(201).equals(httpStatus);
+            boolean replay = Integer.valueOf(200).equals(httpStatus);
+            if (code == null || creation != "CREATED".equals(code) || replay != "REPLAYED".equals(code)) {
+                return false;
+            }
+            if (!creation && !replay) {
+                return reservation == null;
+            }
+            return reservation != null && StudyRoom.validId(reservation.reservationId())
+                    && reservation.status() != null && (!creation || reservation.status() == StudyRoom.Status.CONFIRMED);
         }
     }
 }

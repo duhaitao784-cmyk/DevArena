@@ -266,6 +266,9 @@ class IncidentRunIT extends StudyRoomRunTestSupport {
         var result = runDrill(baseline, "FAILED", "DUPLICATE_CREATION");
         assertThat(result.at("/attempts/1/reservation/reservationId").asString()).isEqualTo("second");
         assertThat(result.at("/cleanup/verifiedCancelled").asInt()).isEqualTo(2);
+        var review = send(get(incidents + "/review"), 200);
+        assertThat(review.at("/incidents/0/evidence").toString()).contains("2 个预约号");
+        assertThat(review.at("/recommendations/0/advice").asString()).contains("多个预约号");
         assertThat(cancelled).isTrue();
     }
 

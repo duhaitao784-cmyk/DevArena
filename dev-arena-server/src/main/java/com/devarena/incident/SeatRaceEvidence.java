@@ -29,9 +29,9 @@ public record SeatRaceEvidence(int participants, Long overlapNanos, Integer winn
     }
 
     static SeatRaceEvidence measure(int participants, List<Attempt> attempts) {
-        var created = attempts.stream().filter(SeatRaceEvidence::created).toList();
+        var created = attempts.stream().filter(Attempt::created).toList();
         Integer winner = created.size() == 1 && attempts.size() == participants
-                && attempts.stream().allMatch(a -> created(a) || conflict(a)) ? created.getFirst().number() : null;
+                && attempts.stream().allMatch(a -> a.created() || conflict(a)) ? created.getFirst().number() : null;
         return new SeatRaceEvidence(participants, overlap(participants, attempts), winner);
     }
 
@@ -58,10 +58,6 @@ public record SeatRaceEvidence(int participants, Long overlapNanos, Integer winn
                 && attempts.stream().allMatch(a -> a.httpStatus() != null);
     }
 
-    static boolean created(Attempt attempt) {
-        return Integer.valueOf(201).equals(attempt.httpStatus()) && "CREATED".equals(attempt.code());
-    }
-
     static boolean conflict(Attempt attempt) {
         return Integer.valueOf(409).equals(attempt.httpStatus()) && "SEAT_CONFLICT".equals(attempt.code());
     }
@@ -84,9 +80,6 @@ public record SeatRaceEvidence(int participants, Long overlapNanos, Integer winn
                 return false;
             }
             var row = attempt.reservation();
-            if ((created(attempt) || Integer.valueOf(200).equals(attempt.httpStatus())) != (row != null)) {
-                return false;
-            }
             if (row != null && (row.projectId() != report.projectId() || !StudyRoom.validId(row.reservationId())
                     || !p.customerId().equals(row.customerId()) || !p.requestId().equals(row.requestId())
                     || !Objects.equals(report.seatId(), row.seatId()) || !Objects.equals(report.slot().date(), row.date())

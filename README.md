@@ -6,7 +6,7 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 还可以[按已确认需求查看验收结果](docs/coverage.md)。例如，把“可提前预约的日期范围”关联到预约窗口末日和超出窗口两项检查，就能追溯这条需求在哪一轮通过、失败或被阻塞。未分配用例的需求单独列出。
 
-V0.6.4 新增[预约通知延迟演练](docs/notification-delay.md)。确认消息晚到 3 秒，顾客能否立即查到预约？平台会在通知送达前后分别查询，核对预约和通知是否一致，再取消测试预约、检查座位恢复。另有[并发抢座](docs/seat-race.md)和[重复提交](docs/incident-run.md)两项演练。
+V0.6.5 新增[故障演练综合复盘](docs/incident-review.md)。在同一轮验收下检查[重复提交](docs/incident-run.md)、[并发抢座](docs/seat-race.md)和[通知延迟](docs/notification-delay.md)，查看哪里失败了、哪里证据不足、哪次清理还需要人工核对。支持按演练编号回看当时的结果，并导出 Markdown。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -65,6 +65,12 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 想逐步观察预约流程，可运行 [study-room.http](dev-arena-server/study-room.http) 的 13 步请求。脚本创建新练习，绑定 `8081` 端口，选择明天的空位并创建预约。第 9 步预期收到 `409 SEAT_CONFLICT`。取消后，第 13 步应再次查到这个座位。示例应用将预约保存在内存中，重启它会清空预约。
 
 只想练习绑定、检查和解绑时，使用 [integration.http](dev-arena-server/integration.http)。`CONNECTED` 表示清单匹配。要接入自己的代码，请看[接入指南](docs/integration.md)和[自习室接口契约](docs/study-room.md)。这些请求均不调用模型。
+
+## 在同一个项目复盘三次演练
+
+启动上面的后端和自习室示例，在 IDEA 中按顺序运行 [incident-review.http](dev-arena-server/incident-review.http)。第 1 至 6 步建立一份验收基线，第 7 至 10 步完成三题并观察阶段性结果，第 11 至 15 步查看复盘、回看第二题刚完成时的结论、核对原报告和下载 Markdown。
+
+已有项目可以直接查询 `GET /api/v1/projects/{projectId}/incidents/review`。复盘只读已保存的报告，不调用学员应用或大模型。每道题取最近一次结果，后续复测通过仍保留同一范围内较早的清理警告。详见[证据、建议和历史范围](docs/incident-review.md)。
 
 ## 运行预约通知延迟演练
 
@@ -375,6 +381,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、演练历史、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、通知延迟、演练历史、跨题复盘、清理警告、Markdown 导出、数据约束和事务回滚。
 
 当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史、变更申请和 Agent 执行记录。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。

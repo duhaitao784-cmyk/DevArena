@@ -18,6 +18,8 @@ V0.6.3 的 `booking-02` 会向本机训练应用并发发送独立的预约请�
 | 7 至 8 | 再向应用查询获胜者的预约和原时段空位。预约应为 `CANCELLED`，座位应恢复可选 |
 | 9 至 11 | 查询本项目的演练摘要和完整报告，确认正常验收仍只有一轮。学员应用关停后也能读历史 |
 
+在同一个项目下对照其他题目、查看历次结果变化或导出报告，可以使用[故障演练综合复盘](incident-review.md)。
+
 ## 在已有项目执行
 
 先调用 `GET /api/v1/projects/{projectId}/incidents/preflight`。检查该题的前置条件和执行开关，按[预检指南](incidents.md)处理缺少的能力或未通过的检查。把同一次预检中的 `integrationVersion`、`catalogRevision` 和 `latestRunId` 填入下方请求。最后一项填写在 `acceptanceRunId` 字段中。

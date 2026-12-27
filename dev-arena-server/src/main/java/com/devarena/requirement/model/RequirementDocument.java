@@ -2,15 +2,14 @@ package com.devarena.requirement.model;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 import com.devarena.project.entity.Project;
 import com.devarena.requirement.entity.Requirement;
 
+import static com.devarena.common.markdown.Markdown.plain;
+
 /** 清单只接收当前生效的字段，未决申请、采访原文和内部意见不进入文档。 */
 public final class RequirementDocument {
-
-    private static final Pattern WHITESPACE = Pattern.compile("[\\p{Cc}\\p{Z}]+");
 
     private RequirementDocument() {
     }
@@ -44,19 +43,5 @@ public final class RequirementDocument {
             case FACT -> "经营事实";
             case null -> "未分类";
         };
-    }
-
-    // 用户编辑或模型提取的文本只作为正文，不能插入额外标题、HTML 或外部图片。
-    private static String plain(String input) {
-        var text = new StringBuilder();
-        String line = WHITESPACE.matcher(input).replaceAll(" ").strip();
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if ("\\`*_[]()<>!#|~&$".indexOf(c) >= 0) {
-                text.append('\\');
-            }
-            text.append(c);
-        }
-        return text.toString();
     }
 }

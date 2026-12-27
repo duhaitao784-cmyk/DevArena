@@ -72,13 +72,13 @@ final class RaceSeatExecutor implements IncidentExecutor {
             if (!triggered()) {
                 return new Outcome(Status.BLOCKED, "NO_CONCURRENT_WINDOW", "未观测到所有预约请求的共同在途时间，无法确认并发抢座");
             }
-            if (attempts.stream().filter(SeatRaceEvidence::created).count() > 1) {
+            if (attempts.stream().filter(Attempt::created).count() > 1) {
                 return new Outcome(Status.FAILED, "MULTIPLE_CREATIONS", "同一座位和时段有多位顾客收到创建成功回执");
             }
             if (attempts.stream().anyMatch(a -> a.httpStatus() == 200)) {
                 return new Outcome(Status.FAILED, "UNEXPECTED_REPLAY", "独立的新请求收到了重放回执，请核对预约归属");
             }
-            if (attempts.stream().anyMatch(a -> !SeatRaceEvidence.created(a) && !SeatRaceEvidence.conflict(a))) {
+            if (attempts.stream().anyMatch(a -> !a.created() && !SeatRaceEvidence.conflict(a))) {
                 return new Outcome(Status.FAILED, "EXPECTED_SEAT_CONFLICT", "未成功的顾客应收到 409 和 SEAT_CONFLICT");
             }
             if (race.winnerNumber() == null) {
