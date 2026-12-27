@@ -19,7 +19,7 @@ Content-Type: application/json
 
 仅接受一个 JSON 对象，可留空或只提供 `mode` 字段。评审依据始终由后端从路径指定的项目读取，不能提交自定义成绩、提示词、工具、模型地址或项目编号。请求不接受查询参数。
 
-成功生成时会自动保存一份[评审报告](project-reports.md)。HTTP 200 响应体保持原有结构。`X-Report-Id` 是报告编号，`Location` 是可直接 GET 的报告路径。跳过时这两个响应头都不会出现。
+成功生成时会自动保存一份[评审报告](project-reports.md)。HTTP 200 响应体保持原有结构。`X-Report-Id` 是报告编号，`Location` 是可直接 GET 的报告路径。跳过时这两个响应头都不会出现。用[评审对比](project-report-comparison.md)查看两次评审的分值和依据变化。两份评语措辞不同不会影响分数或进步判定。
 
 | 请求体 | 行为 | 模型调用 |
 | --- | --- | --- |

@@ -105,7 +105,8 @@ class ProjectFeedbackLiveIT extends MySqlIntegrationTestSupport {
     @Test
     void demoIsOfflineAndOneLiveCallReceivesOnlyAnonymousCounters() throws Exception {
         var score = read(base + "/review/score");
-        var local = json.readTree(generate("{}", 200).getContentAsByteArray());
+        var demo = generate("{}", 200);
+        var local = json.readTree(demo.getContentAsByteArray());
         assertThat(local.get("provider").asString()).isEqualTo("demo");
         assertThat(provider.requestCount()).isEqualTo(initialCalls);
         var response = live(200);
@@ -127,6 +128,16 @@ class ProjectFeedbackLiveIT extends MySqlIntegrationTestSupport {
         assertThat(reports.at("/0/provider").asString()).isEqualTo("deepseek");
         assertThat(reports.toString()).doesNotContain("保留原始引文");
         assertThat(read(base + "/review/reports?mode=DEMO").get("reports").size()).isOne();
+        var comparison = read(base + "/review/reports/compare?fromReportId=" + demo.getHeader("X-Report-Id")
+                + "&toReportId=" + id);
+        assertThat(comparison.at("/from/provider").asString()).isEqualTo("demo");
+        assertThat(comparison.at("/to/provider").asString()).isEqualTo("deepseek");
+        assertThat(comparison.get("nextSteps")).isEqualTo(result.get("nextSteps"));
+        assertThat(comparison.at("/progress/improved").size()).isZero();
+        assertThat(comparison.at("/progress/regressed").size()).isZero();
+        comparison.get("dimensions").forEach(area -> area.get("items").forEach(item ->
+                assertThat(item.get("change").asString()).isEqualTo("UNCHANGED")));
+        assertThat(comparison.toString()).doesNotContain("私有", "青竹", "thinking", MockChatProvider.API_KEY);
         for (var key : List.of("priority", "source", "evidence", "metric", "goal")) {
             assertThat(result.at("/nextSteps/0/" + key)).isEqualTo(local.at("/nextSteps/0/" + key));
         }

@@ -107,4 +107,6 @@ $result.findings | Format-Table code, message, source
 
 [评分接口](../dev-arena-server/src/main/java/com/devarena/scoring/ProjectScoreController.java)获取同一份[项目复盘](project-review.md)，[评分依据](../dev-arena-server/src/main/java/com/devarena/scoring/ScoreEvidence.java)将已保存的计数对应到七个指标，[评分引擎](../dev-arena-server/src/main/java/com/devarena/scoring/ProjectScoreEngine.java)计算分项、总分和区间。`verification` 保留本次验证摘要和编号。可按编号查看原报告，需求列表等入口会反映查询时的最新状态。单独查询评分不会保存分数。每次成功生成[项目评审报告](project-reports.md)时，会随评语保留该次完整评分，供后续回查。
 
+[两份报告的进步分析](project-report-comparison.md)使用各自保存的分值。当适用分值相同、两次均为 `SCORED` 时，`scoreDelta` 给出正式成绩的差值。例如适用分值为 85 分，演练得分从 16.67 增到 25，原始分增加 8.33，正式成绩从 90.20 提高到 100.00，增加 9.80 分。
+
 [规则测试](../dev-arena-server/src/test/java/com/devarena/scoring/ScoringRulesTest.java)和[计分测试](../dev-arena-server/src/test/java/com/devarena/scoring/ProjectScoreEngineTest.java)无需 Docker。[项目评分集成测试](../dev-arena-server/src/test/java/com/devarena/ProjectScoreIT.java)使用临时 MySQL 和真实自习室示例。启动 Docker 后，在后端目录执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 可运行全部测试。

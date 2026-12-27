@@ -4,7 +4,7 @@
 
 ## 在 IDEA 里试一次
 
-从 V1.0.3 升级时，使用 JDK 21 重新构建后端，启用 `mysql` 启动。[Flyway](database.md) 自动升级到 V10。已有项目、会话、执行记录、验收和演练历史均保留。V1.0.3 没有保存评语正文，升级前的评审无法补录。
+使用 JDK 21 构建后端，启用 `mysql` 启动。从 V1.0.4 升级时沿用 V10 和已有快照。从更早版本升级时，[Flyway](database.md) 自动升级到 V10，保留已有项目、会话、执行记录、验收和演练历史。V1.0.3 及以前的版本没有保存评语正文，旧评审无法补录。
 
 已有报告时，把下面的 `42` 换成实际项目编号，直接运行两个 GET 请求。`demo,mysql` 和已配置的 `deepseek,mysql` 或 `openai,mysql` 都可以回看，无需切换到生成时的提供方。
 
@@ -60,6 +60,8 @@ Cache-Control: no-store
 | `GET /reports` | 返回 `projectId`、摘要数组 `reports` 和翻页游标 `nextAfter`。没有历史时数组为空 |
 | `GET /reports/latest` | 最近保存的一份完整报告，不接受查询参数 |
 | `GET /reports/{reportId}` | 按完整 UUID 读取一份报告，不接受查询参数 |
+| `GET /reports/compare` | [对比两次评审](project-report-comparison.md)。`fromReportId` 为先保存的报告，`toReportId` 为后保存的报告 |
+| `GET /reports/compare/document` | 使用相同的两个参数下载 Markdown 对比文档 |
 
 列表按写入时分配的自增编号倒序排列，时间相同也有固定顺序。只读取摘要，包含报告编号、保存时间、模式、提供方、评分规则版本、评分状态、分数或区间。`status` 取自评分状态，`PARTIAL` 只有 `range`，`SCORED` 只有 `score`。
 
@@ -71,6 +73,8 @@ Cache-Control: no-store
 | `after` | 上一页的 `nextAfter`。保持筛选条件不变，`null` 表示已到末页 |
 
 例如 `GET /api/v1/projects/42/review/reports?mode=LIVE&status=PARTIAL&limit=1` 可找最近一份真实模型生成的待评报告。翻页时追加 `&after={nextAfter}`。切换筛选条件时从第一页开始，已翻过的页面不会因为新生成的报告而重复出现。
+
+要对比最近两份报告，取第一页的 `reports[1].reportId` 作为起点、`reports[0].reportId` 作为终点。[IDEA 示例](../dev-arena-server/project-report-comparison.http)第 11 至 13 步会取出两个编号、查看对比并导出。两份报告无需相邻，也可以分别来自本地评审和真实模型。
 
 ## 读懂快照
 

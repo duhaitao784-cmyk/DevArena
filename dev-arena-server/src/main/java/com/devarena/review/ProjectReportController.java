@@ -1,5 +1,6 @@
 package com.devarena.review;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.UUID;
 
@@ -11,6 +12,9 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -53,6 +57,31 @@ public class ProjectReportController {
             throw ApiException.invalid("报告详情不接受查询参数");
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(history.detail(projectId, id(reportId)));
+    }
+
+    @GetMapping("/compare")
+    public ResponseEntity<ProjectReportComparison> compare(@PathVariable @Positive long projectId,
+                                                           @RequestParam MultiValueMap<String, String> params) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(comparison(projectId, params));
+    }
+
+    @GetMapping("/compare/document")
+    public ResponseEntity<String> document(@PathVariable @Positive long projectId,
+                                           @RequestParam MultiValueMap<String, String> params) {
+        var comparison = comparison(projectId, params);
+        var attachment = ContentDisposition.attachment().filename("project-" + projectId + "-review-comparison.md").build();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(new MediaType("text", "markdown", StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_DISPOSITION, attachment.toString())
+                .body(ProjectComparisonDocument.render(comparison));
+    }
+
+    private ProjectReportComparison comparison(long projectId, MultiValueMap<String, String> params) {
+        if (!params.keySet().equals(Set.of("fromReportId", "toReportId"))
+                || params.values().stream().anyMatch(values -> values.size() != 1 || values.getFirst().isBlank())) {
+            throw ApiException.invalid("对比需要 fromReportId 和 toReportId，两个编号各提供一次");
+        }
+        return history.compare(projectId, id(params.getFirst("fromReportId")), id(params.getFirst("toReportId")));
     }
 
     private static UUID id(String value) {

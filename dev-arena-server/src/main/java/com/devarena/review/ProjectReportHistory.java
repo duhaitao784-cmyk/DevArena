@@ -86,6 +86,25 @@ public class ProjectReportHistory {
         if (row == null) {
             throw notFound();
         }
+        return restore(projectId, row);
+    }
+
+    public ProjectReportComparison compare(long projectId, UUID fromReportId, UUID toReportId) {
+        if (fromReportId.equals(toReportId)) {
+            throw ApiException.invalid("请选择两份不同的项目评审报告");
+        }
+        projects.get(projectId);
+        var rows = reports.pair(projectId, fromReportId.toString(), toReportId.toString());
+        if (rows.size() != 2) {
+            throw notFound();
+        }
+        if (!rows.getFirst().reportId().equals(fromReportId.toString())) {
+            throw ApiException.invalid("请把先保存的报告作为起点，后保存的报告作为终点");
+        }
+        return ProjectProgress.compare(restore(projectId, rows.getFirst()), restore(projectId, rows.getLast()));
+    }
+
+    private ProjectReport restore(long projectId, ProjectReportMapper.Stored row) {
         if (row.formatVersion() != FORMAT_VERSION || row.feedback() == null) {
             throw unreadable();
         }
@@ -93,7 +112,9 @@ public class ProjectReportHistory {
             var feedback = json.readValue(row.feedback(), ProjectFeedback.class);
             if (feedback == null || feedback.status() != ProjectFeedback.Status.GENERATED
                     || feedback.assessment() == null || feedback.assessment().projectId() != projectId
-                    || feedback.assessment().dimensions() == null || feedback.summary() == null) {
+                    || feedback.assessment().dimensions() == null || feedback.summary() == null
+                    || feedback.nextSteps().stream().anyMatch(step ->
+                            step.goal() == null || step.action() == null || step.verify() == null)) {
                 throw unreadable();
             }
             return new ProjectReport(row.reportId(), projectId, row.createdAt(), row.formatVersion(), feedback);
@@ -106,7 +127,7 @@ public class ProjectReportHistory {
         return new ApiException(HttpStatus.NOT_FOUND, "PROJECT_REPORT_NOT_FOUND", "当前项目中未找到该评审报告");
     }
 
-    private static ApiException unreadable() {
+    static ApiException unreadable() {
         return new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "PROJECT_REPORT_INVALID", "项目评审报告损坏或格式不受支持");
     }
 }

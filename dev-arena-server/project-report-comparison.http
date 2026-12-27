@@ -1,0 +1,180 @@
+# 以 demo,mysql 启动，按顺序运行。第 1 步会新建练习并采访甲方，使用真实模型时这一步可能收费。
+# 四次评审都用本地模式。无需启动学员应用。若仅对比已有报告，可直接执行第 11 至 13 步。
+# 使用已有项目时，请将第 11 至 13 步中的 {{pcProject}} 换成同一个实际项目编号。
+@host = http://127.0.0.1:8080
+@baseUrl = {{host}}/api/v1
+
+### 1. 采访王经理并提取预约窗口草稿
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{"scenarioId":"study-room","message":"最多可以提前几天预约？"}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.analysisStatus === "COMPLETED", "请用 demo,mysql 完成采访");
+    client.assert(r.extraction.createdCount === 1 && r.extraction.created[0].kind === "CONSTRAINT", "请核对采访原话");
+    client.global.set("pcProject", String(r.chat.projectId));
+    client.global.set("pcItem", String(r.extraction.created[0].id));
+    client.global.set("pcVersion", String(r.extraction.created[0].version));
+%}
+
+### 2. 保存草稿阶段的报告
+POST {{baseUrl}}/projects/{{pcProject}}/review/feedback
+Content-Type: application/json
+
+{}
+
+> {%
+    const id = response.headers.valueOf("X-Report-Id");
+    const r = response.body;
+    client.assert(response.status === 200 && !!id && r.mode === "DEMO", "请检查本地报告是否已保存");
+    client.assert(r.assessment.points.applicable === 85 && r.assessment.range.minimum === 5.88, "请核对适用分值与区间下限");
+    client.global.set("pcDraft", id);
+%}
+
+### 3. 确认原始需求
+POST {{baseUrl}}/projects/{{pcProject}}/requirements/{{pcItem}}/confirm
+Content-Type: application/json
+
+{"version":{{pcVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONFIRMED", "请核对草稿版本");
+    client.global.set("pcVersion", String(response.body.version));
+%}
+
+### 4. 保存确认后的报告
+POST {{baseUrl}}/projects/{{pcProject}}/review/feedback
+Content-Type: application/json
+
+{}
+
+> {%
+    const id = response.headers.valueOf("X-Report-Id");
+    const r = response.body;
+    client.assert(response.status === 200 && !!id && r.mode === "DEMO", "请检查本地报告是否已保存");
+    client.assert(r.assessment.points.applicable === 85 && r.assessment.range.minimum === 29.41, "请核对适用分值与区间下限");
+    client.global.set("pcConfirmed", id);
+%}
+
+### 5. 对比草稿与确认后的报告，区分原始分与百分制下限
+GET {{baseUrl}}/projects/{{pcProject}}/review/reports/compare?fromReportId={{pcDraft}}&toReportId={{pcConfirmed}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.basis === "PARTIAL_RANGES", "两份报告都有待评项");
+    client.assert(r.scoreDelta === null && r.minimumDelta === 23.53 && r.maximumDelta === 0, "只比较区间端点");
+    client.assert(r.delta.earned === 20 && r.delta.pending === -20, "审核和出处两项共增加 20 个原始分");
+    client.assert(r.progress.improved.join(",") === "REQUIREMENT_REVIEW,SOURCE_TRACE", "请核对进步的指标");
+    client.assert(r.nextSteps[0].metric === "REQUIREMENT_VERIFICATION", "下一步核对用例关联");
+%}
+
+### 6. 申请修改标题，让变更管理开始参与评分
+POST {{baseUrl}}/projects/{{pcProject}}/change-requests
+Content-Type: application/json
+
+{
+  "requirementId": {{pcItem}},
+  "version": {{pcVersion}},
+  "title": "按门店当地日期计算可提前预约的范围",
+  "reason": "在需求清单中直接写明日期口径。",
+  "impact": "保持原有边界，批准后重新核对关联用例。"
+}
+
+> {%
+    client.assert(response.status === 201 && response.body.status === "PENDING", "请检查当前生效版本");
+    client.global.set("pcRequest", String(response.body.id));
+%}
+
+### 7. 保存变更申请待审时的报告
+POST {{baseUrl}}/projects/{{pcProject}}/review/feedback
+Content-Type: application/json
+
+{}
+
+> {%
+    const id = response.headers.valueOf("X-Report-Id");
+    const r = response.body;
+    client.assert(response.status === 200 && !!id && r.mode === "DEMO", "请检查本地报告是否已保存");
+    client.assert(r.assessment.points.applicable === 100 && r.assessment.range.minimum === 25, "请核对适用分值与区间下限");
+    client.global.set("pcPending", id);
+%}
+
+### 8. 下限从 29.41 变为 25，变更管理开始参与计分
+GET {{baseUrl}}/projects/{{pcProject}}/review/reports/compare?fromReportId={{pcConfirmed}}&toReportId={{pcPending}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.basis === "SCOPE_CHANGED", "两次统计范围已变化");
+    client.assert(r.delta.applicable === 15 && r.delta.earned === 0, "原始得分未变");
+    client.assert(r.scoreDelta === null && r.minimumDelta === null && r.maximumDelta === null, "不同范围不计算百分制差值");
+    client.assert(r.progress.regressed.length === 0 && r.nextSteps[0].metric === "CHANGE_RESOLUTION", "应先处理申请");
+%}
+
+### 9. 驳回不必要的改名，原需求版本保持不变
+POST {{baseUrl}}/projects/{{pcProject}}/change-requests/{{pcRequest}}/reject
+Content-Type: application/json
+
+{"version":{{pcVersion}},"reason":"保留原有标题便于检索，日期口径已在需求说明中明确。"}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "REJECTED" && response.body.appliedVersion === null, "驳回不应产生新版本");
+%}
+
+### 10. 保存已处理变更的报告
+POST {{baseUrl}}/projects/{{pcProject}}/review/feedback
+Content-Type: application/json
+
+{}
+
+> {%
+    const id = response.headers.valueOf("X-Report-Id");
+    const r = response.body;
+    client.assert(response.status === 200 && !!id && r.mode === "DEMO", "请检查本地报告是否已保存");
+    client.assert(r.assessment.points.applicable === 100 && r.assessment.range.minimum === 40, "请核对适用分值与区间下限");
+    client.global.set("pcResolved", id);
+%}
+
+### 11. 读取最近两份摘要，按保存顺序选定起点和终点
+GET {{baseUrl}}/projects/{{pcProject}}/review/reports?limit=2
+
+> {%
+    const rows = response.body.reports;
+    client.assert(response.status === 200 && rows.length === 2, "本项目至少需要两份已保存的评审报告");
+    client.global.set("pcFrom", rows[1].reportId);
+    client.global.set("pcTo", rows[0].reportId);
+%}
+
+### 12. 只读对比。示例项目的变更管理增加 15 分
+GET {{baseUrl}}/projects/{{pcProject}}/review/reports/compare?fromReportId={{pcFrom}}&toReportId={{pcTo}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.from.reportId === client.global.get("pcFrom"), "请核对起点或查看错误码");
+    client.assert(r.to.reportId === client.global.get("pcTo") && r.dimensions.length === 4, "请核对终点及四个维度");
+    client.assert(response.headers.valueOf("Cache-Control") === "no-store" && !response.headers.valueOf("X-Execution-Id"), "对比不执行 Agent");
+    if (r.from.reportId === client.global.get("pcPending") && r.to.reportId === client.global.get("pcResolved")) {
+        client.assert(r.progress.improved.join(",") === "CHANGE_RESOLUTION", "处理申请应体现为进步");
+        client.assert(r.minimumDelta === 15 && r.dimensions[1].delta.earned === 15, "请核对变更处理分值");
+    }
+    client.global.set("pcSummary", r.summary);
+%}
+
+### 13. 导出同一对报告的 Markdown 文档
+GET {{baseUrl}}/projects/{{pcProject}}/review/reports/compare/document?fromReportId={{pcFrom}}&toReportId={{pcTo}}
+
+> {%
+    client.assert(response.status === 200 && response.headers.valueOf("Content-Type").includes("text/markdown"), "预期为 Markdown 文档");
+    client.assert(response.headers.valueOf("Content-Disposition").includes("attachment"), "应提供下载文件名");
+    client.assert(response.body.includes(client.global.get("pcSummary")) && response.body.includes("指标变化与依据"), "两种格式的结论应当一致");
+%}
+
+### 14. 核对完整练习只保存了四次评审，查询与导出均未触发新评审
+GET {{baseUrl}}/projects/{{pcProject}}/review/reports
+
+> {%
+    const rows = response.body.reports;
+    client.assert(response.status === 200 && rows.length === 4, "请在新练习中按顺序运行");
+    client.assert(rows[3].reportId === client.global.get("pcDraft") && rows[0].reportId === client.global.get("pcResolved"), "全部旧报告应保持不变");
+%}

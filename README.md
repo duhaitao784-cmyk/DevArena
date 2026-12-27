@@ -14,7 +14,9 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 [项目评审员](docs/project-feedback.md)会根据评分证据说明哪些做法值得保留、下一步优先处理什么，以及如何验证改进结果。分数仍由 Java 规则引擎计算。
 
-V1.0.4 会保存每次成功生成的[项目评审报告](docs/project-reports.md)。确认需求、发布新版本或归档后，仍能按编号回看当时的评分、评语和改进建议。
+每次成功评审都会保存一份[项目评审报告](docs/project-reports.md)。确认需求、发布新版本或归档后，仍能按编号回看当时的评分、评语和改进建议。
+
+V1.0.5 新增[评审对比与进步分析](docs/project-report-comparison.md)。选取同一项目的两份报告，即可查看正式成绩或待评区间的变化、进步和退步的指标、仍有失分或待评的项目，以及后一份报告给出的练习建议。支持导出 Markdown。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -74,9 +76,18 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 
 只想练习绑定、检查和解绑时，使用 [integration.http](dev-arena-server/integration.http)。`CONNECTED` 表示清单匹配。要接入自己的代码，请看[接入指南](docs/integration.md)和[自习室接口契约](docs/study-room.md)。这些请求均不调用模型。
 
+## 对比两次评审
+
+从 V1.0.4 升级时，用 JDK 21 重新构建后端，启用 `mysql` 重启。数据库沿用 V10，无需调整 `.env` 或重新生成报告。
+
+1. 运行 `GET /api/v1/projects/{projectId}/review/reports?limit=2`。列表按保存顺序倒排，`reports[1]` 是起点，`reports[0]` 是终点。
+2. 用两个 `reportId` 调用 `GET /api/v1/projects/{projectId}/review/reports/compare?fromReportId={起点}&toReportId={终点}`。如需下载 Markdown，将 `/compare` 改为 `/compare/document`，保留查询参数。
+
+在 IDEA 中可直接运行 [project-report-comparison.http](dev-arena-server/project-report-comparison.http)。用 `demo,mysql` 从第 1 步开始练习，或按文件说明用已有项目执行第 11 至 13 步。对比和导出不会调用模型或学员应用。
+
 ## 生成与回看项目评审报告
 
-从 V1.0.3 升级时，用 JDK 21 重新构建并启用 `mysql` 启动后端。Flyway 自动升级到 V10。旧版本只保存了执行指标，无法补回旧评语。新版本无需修改 `.env` 或重跑验收。
+使用 `mysql` 时，后端会自动完成[数据库迁移](docs/database.md)。V1.0.3 及更早版本未保存评语正文，无法还原当时的报告。
 
 向 `POST /api/v1/projects/{projectId}/review/feedback` 发送 `{}` 可在本地生成建议。保存成功时，响应头 `X-Report-Id` 与 `X-Execution-Id` 相同，`Location` 给出报告地址。`GET /api/v1/projects/{projectId}/review/reports/latest` 可直接回看最近一份。查看历史请用 `GET /api/v1/projects/{projectId}/review/reports`，不调用模型。
 
@@ -411,6 +422,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、通知延迟、演练历史、跨题复盘、清理警告、Markdown 导出、项目复盘、时间线分页、项目评分、评审证据与模型调用、报告保存与分页回查、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、通知延迟、演练历史、跨题复盘、清理警告、Markdown 导出、项目复盘、时间线分页、项目评分、评审证据与模型调用、报告保存与分页回查、跨报告对比与进步分析、数据约束和事务回滚。
 
 当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史、变更申请和 Agent 执行记录。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。
