@@ -6,6 +6,8 @@ V0.6.5 把[重复提交](incident-run.md)、[并发抢座](seat-race.md)和[通�
 
 ## 在 IDEA 中体验
 
+如果还要对照需求变更与正常验收的先后顺序，请用[项目时间线](project-review.md)。故障复盘按单轮验收统计，项目概览另列全程的报告数与清理警告。
+
 从 V0.6.4 升级只需重新构建并重启后端，继续使用 [MySQL V9](database.md)。已有演练报告可以直接查询。无需更改 `.env`、重建数据卷或升级学员示例。
 
 如果想从空项目体验完整流程，用 JDK 21 和 `demo,mysql` 或已配置的 `deepseek,mysql` 启动后端。在仓库根目录另开终端执行 `java .\dev-arena-examples\learner-app\LearnerApp.java`。后端默认使用 `8080`，学员应用使用 `8081`。其他端口见[通知配置](notification-delay.md)。
@@ -29,7 +31,7 @@ V0.6.5 把[重复提交](incident-run.md)、[并发抢座](seat-race.md)和[通�
 
 | GET 路径 | 用途 |
 | --- | --- |
-| `/api/v1/projects/{projectId}/incidents/review` | 当前项目复盘 |
+| `/api/v1/projects/{projectId}/incidents/review` | 当前验收基线下的故障演练复盘 |
 | `/api/v1/projects/{projectId}/incidents/review?asOfRunId={runId}` | 截至指定演练保存时的复盘，包含该次演练 |
 | `/api/v1/projects/{projectId}/incidents/review/document?asOfRunId={runId}` | 下载相同范围的 UTF-8 Markdown。省略参数时导出当前复盘 |
 | `/api/v1/projects/{projectId}/incidents/runs/{runId}` | 对照原始业务回执、时间窗口、预约和清理记录 |

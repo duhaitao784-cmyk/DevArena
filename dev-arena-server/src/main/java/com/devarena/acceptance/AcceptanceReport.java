@@ -35,6 +35,18 @@ public record AcceptanceReport(String runId, long projectId, int integrationVers
     static AcceptanceReport summarize(String runId, long projectId, int version, ApplicationManifest manifest,
                                       Instant startedAt, long start, String seatId, Slot slot,
                                       List<Check> checks, Cleanup cleanup) {
+        var result = count(checks, cleanup.status());
+        return new AcceptanceReport(runId, projectId, version, manifest.applicationVersion(), manifest.scenarioId(),
+                manifest.scenarioRevision(), StudyRoomSuite.VERSION, startedAt,
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start), result.status(), seatId, slot, checks.size(),
+                result.passed(), result.failed(), result.blocked(), result.skipped(), List.copyOf(checks), cleanup);
+    }
+
+    record Counts(Status status, int passed, int failed, int blocked, int skipped) {
+    }
+
+    /** 写入和复盘都以逐项回执为准，防止报告摘要与实际检查结果矛盾。 */
+    static Counts count(List<Check> checks, CleanupStatus cleanup) {
         int passed = 0, failed = 0, blocked = 0, skipped = 0;
         for (Check check : checks) {
             switch (check.status()) {
@@ -47,12 +59,9 @@ public record AcceptanceReport(String runId, long projectId, int integrationVers
         Status status = Status.PASSED;
         if (failed > 0) {
             status = Status.FAILED;
-        } else if (blocked > 0 || skipped > 0 || cleanup.status() == CleanupStatus.REVIEW_REQUIRED) {
+        } else if (blocked > 0 || skipped > 0 || cleanup == CleanupStatus.REVIEW_REQUIRED) {
             status = Status.BLOCKED;
         }
-        return new AcceptanceReport(runId, projectId, version, manifest.applicationVersion(), manifest.scenarioId(),
-                manifest.scenarioRevision(), StudyRoomSuite.VERSION, startedAt,
-                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start), status, seatId, slot, checks.size(),
-                passed, failed, blocked, skipped, List.copyOf(checks), cleanup);
+        return new Counts(status, passed, failed, blocked, skipped);
     }
 }

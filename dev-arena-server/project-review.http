@@ -1,0 +1,229 @@
+# 在 IDEA 用 demo,mysql 启动后端。从仓库根目录运行 java dev-arena-examples/learner-app/LearnerApp.java
+# 第 1 步创建独立项目，真实模型配置下采访可能计费。第 8、10 步会在学员应用创建并清理预约，请使用测试环境。
+# 第 12 至 16 步模拟需求标题变更，不改变实际的可预约天数。若写入结果不明，请先核实报告或申请单。
+@host = http://127.0.0.1:8080
+@baseUrl = {{host}}/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 采访王经理并提取预约窗口草稿
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{"scenarioId":"study-room","message":"最多可以提前几天预约？"}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.analysisStatus === "COMPLETED", "请用 demo,mysql 完成采访");
+    client.assert(r.extraction.createdCount === 1 && r.extraction.created[0].kind === "CONSTRAINT", "请核对采访原话");
+    client.global.set("prProject", String(r.chat.projectId));
+    client.global.set("prItem", String(r.extraction.created[0].id));
+    client.global.set("prVersion", String(r.extraction.created[0].version));
+%}
+
+### 2. 刚完成采访。有一条草稿，尚无验收依据
+GET {{baseUrl}}/projects/{{prProject}}/review
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.interviews.turns === 1 && r.interviews.analyzed === 1, "应有一轮完整问答");
+    client.assert(r.executions.executionCount === 1 && r.requirements.drafts === 1, "请检查执行记录和草稿");
+    client.assert(r.verification.state === "NOT_RUN" && r.verification.coverage.coverageRate === null, "未确认需求时不计算覆盖率");
+%}
+
+### 3. 确认原始需求
+POST {{baseUrl}}/projects/{{prProject}}/requirements/{{prItem}}/confirm
+Content-Type: application/json
+
+{"version":{{prVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONFIRMED", "请核对草稿版本");
+    client.global.set("prVersion", String(response.body.version));
+%}
+
+### 4. 核对当前套件和可验证的两个边界
+GET {{baseUrl}}/projects/{{prProject}}/requirements/{{prItem}}/acceptance-cases
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.mappingVersion === 0, "本版尚未关联用例");
+    client.assert(r.suggestedCaseIds.join(",") === "LAST_BOOKABLE_DAY,OUTSIDE_WINDOW", "请核对预约日期边界");
+    client.global.set("prSuite", r.suiteVersion);
+%}
+
+### 5. 为第 2 版关联验收用例
+PUT {{baseUrl}}/projects/{{prProject}}/requirements/{{prItem}}/acceptance-cases
+Content-Type: application/json
+
+{"requirementVersion":{{prVersion}},"suiteVersion":"{{prSuite}}","mappingVersion":0,"caseIds":["LAST_BOOKABLE_DAY","OUTSIDE_WINDOW"]}
+
+> {%
+    client.assert(response.status === 200 && response.body.caseIds.length === 2, "未保存关联");
+%}
+
+### 6. 绑定测试应用
+PUT {{baseUrl}}/projects/{{prProject}}/integration
+Content-Type: application/json
+
+{"baseUrl":"{{learnerUrl}}","version":0}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNCHECKED", "请使用刚创建的项目");
+    client.global.set("prIntegration", String(response.body.version));
+%}
+
+### 7. 检查连接
+POST {{baseUrl}}/projects/{{prProject}}/integration/check
+Content-Type: application/json
+
+{"version":{{prIntegration}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "请先启动学员应用");
+    client.global.set("prIntegration", String(response.body.version));
+%}
+
+### 8. 生成本轮验收报告
+POST {{baseUrl}}/projects/{{prProject}}/acceptance/run
+Content-Type: application/json
+
+{"version":{{prIntegration}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "PASSED", "请先检查验收和清理结果");
+    client.global.set("prBaseline", response.body.runId);
+%}
+
+### 9. 预检演练条件
+GET {{baseUrl}}/projects/{{prProject}}/incidents/preflight
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.latestRunId === client.global.get("prBaseline"), "验收编号已变化");
+    client.assert(r.incidents.some(i => i.id === "booking-01" && i.executionEnabled), "请核对预检原因");
+    client.global.set("prCatalog", String(r.catalogRevision));
+%}
+
+### 10. 只执行重复提交演练
+POST {{baseUrl}}/projects/{{prProject}}/incidents/booking-01/run
+Content-Type: application/json
+
+{"integrationVersion":{{prIntegration}},"catalogRevision":{{prCatalog}},"acceptanceRunId":"{{prBaseline}}"}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "PASSED" && response.body.triggered, "请核对实际回执");
+    client.global.set("prDrill", response.body.runId);
+%}
+
+### 11. 查看同一项目的需求、验收和演练。从此步起可以停掉学员应用
+GET {{baseUrl}}/projects/{{prProject}}/review
+
+> {%
+    const r = response.body, v = r.verification;
+    client.assert(response.status === 200 && v.state === "CURRENT" && v.acceptance.passed === 15, "应有 15 项通过");
+    client.assert(v.coverage.passed === 1 && v.incidents.passed === 1 && v.incidents.notRun === 2, "请分别核对需求和演练");
+    client.assert(v.incidents.acceptanceRunId === client.global.get("prBaseline") && v.incidents.asOfRunId === client.global.get("prDrill"), "演练必须属于本轮验收");
+%}
+
+### 12. 提交变更申请，明确标题中的日期口径
+POST {{baseUrl}}/projects/{{prProject}}/change-requests
+Content-Type: application/json
+
+{
+  "requirementId": {{prItem}},
+  "version": {{prVersion}},
+  "title": "按门店当地日期计算可提前预约的范围",
+  "reason": "在需求清单中直接写明日期口径。",
+  "impact": "保持原有边界，批准后重新核对关联用例。"
+}
+
+> {%
+    client.assert(response.status === 201 && response.body.status === "PENDING", "请检查当前生效版本");
+    client.global.set("prRequest", String(response.body.id));
+%}
+
+### 13. 申请待审时仍按第 2 版认定
+GET {{baseUrl}}/projects/{{prProject}}/review
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.changes.pending === 1 && r.verification.coverage.passed === 1, "未批准时应保留第 2 版结论");
+    client.assert(r.findings.some(f => f.code === "PENDING_CHANGES"), "请核对申请入口");
+%}
+
+### 14. 批准变更，形成第 3 版
+POST {{baseUrl}}/projects/{{prProject}}/change-requests/{{prRequest}}/approve
+Content-Type: application/json
+
+{"version":{{prVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.appliedVersion === 3, "应形成第 3 版");
+    client.global.set("prVersion", String(response.body.appliedVersion));
+%}
+
+### 15. 第 3 版没有直接继承旧版关联
+GET {{baseUrl}}/projects/{{prProject}}/review
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.changes.approved === 1 && r.verification.coverage.uncovered === 1, "新版本未关联用例");
+    client.assert(r.verification.acceptance.passed === 15 && r.verification.coverage.passed === 0, "旧验收不能验证新需求");
+%}
+
+### 16. 核对后为第 3 版重新关联两项边界检查
+PUT {{baseUrl}}/projects/{{prProject}}/requirements/{{prItem}}/acceptance-cases
+Content-Type: application/json
+
+{"requirementVersion":{{prVersion}},"suiteVersion":"{{prSuite}}","mappingVersion":0,"caseIds":["LAST_BOOKABLE_DAY","OUTSIDE_WINDOW"]}
+
+> {%
+    client.assert(response.status === 200 && response.body.requirementVersion === 3, "请核对关联版本");
+%}
+
+### 17. 已有用例，等待新一轮验收
+GET {{baseUrl}}/projects/{{prProject}}/review
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.verification.coverage.notRun === 1 && r.verification.coverage.coverageRate === 100, "覆盖率与实际执行结果要分别核对");
+    client.assert(r.findings.some(f => f.code === "RETEST_REQUIREMENTS"), "应提示重新验收");
+%}
+
+### 18. 时间线第一页。保存最后一个事件编号
+GET {{baseUrl}}/projects/{{prProject}}/review/events?limit=5
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.events.length === 5 && r.nextAfter === r.events[4].eventId, "请检查第一页");
+    client.global.set("prAfter", r.nextAfter);
+%}
+
+### 19. 从上一页末尾继续读取
+GET {{baseUrl}}/projects/{{prProject}}/review/events?limit=5&after={{prAfter}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.events.length === 5 && r.nextAfter === null, "独立演示应有 10 个事件");
+    client.assert(!r.events.some(e => e.eventId === client.global.get("prAfter")), "上一页末项不能重复");
+%}
+
+### 20. 切换筛选时移除 after。通过第 3 版找到对应申请
+GET {{baseUrl}}/projects/{{prProject}}/review/events?type=REQUIREMENT_VERSION
+
+> {%
+    const rows = response.body.events;
+    client.assert(response.status === 200 && rows.length === 3, "应有草稿、确认和变更三个版本");
+    const last = rows.find(e => e.details.version === 3);
+    client.assert(last && String(last.details.changeRequestId) === client.global.get("prRequest"), "应能找到审批记录");
+    client.global.set("prVersionSource", last.source);
+%}
+
+### 21. 用事件返回的站内路径回查当时的需求快照
+GET {{host}}{{prVersionSource}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.version === 3 && r.changeType === "UPDATED", "请核对第 3 版快照");
+    client.assert(String(r.changeRequestId) === client.global.get("prRequest"), "快照和时间线必须指向同一申请");
+%}

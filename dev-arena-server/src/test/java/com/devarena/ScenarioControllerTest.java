@@ -86,6 +86,8 @@ class ScenarioControllerTest {
         mvc.perform(get("/api/v1/projects/1/incidents/runs")).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/projects/1/incidents/review")).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/projects/1/incidents/review/document")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/projects/1/review")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/projects/1/review/events")).andExpect(status().isNotFound());
         mvc.perform(post("/dev-arena/v1/mock/notifications").contentType("application/json").content("{}"))
                 .andExpect(status().isNotFound());
     }

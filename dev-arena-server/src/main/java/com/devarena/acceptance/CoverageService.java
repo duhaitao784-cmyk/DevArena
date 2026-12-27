@@ -4,8 +4,8 @@ import java.util.UUID;
 
 import com.devarena.acceptance.CoverageReport.Reason;
 import com.devarena.common.exception.ApiException;
-import com.devarena.integration.mapper.IntegrationMapper;
 import com.devarena.integration.model.IntegrationRecord;
+import com.devarena.integration.service.IntegrationService;
 import com.devarena.project.entity.Project;
 import com.devarena.project.service.ProjectService;
 import org.springframework.context.annotation.Profile;
@@ -20,11 +20,11 @@ public class CoverageService {
 
     private final ProjectService projects;
     private final RequirementCaseService mappings;
-    private final IntegrationMapper integrations;
+    private final IntegrationService integrations;
     private final AcceptanceHistory history;
 
     public CoverageService(ProjectService projects, RequirementCaseService mappings,
-                           IntegrationMapper integrations, AcceptanceHistory history) {
+                           IntegrationService integrations, AcceptanceHistory history) {
         this.projects = projects;
         this.mappings = mappings;
         this.integrations = integrations;
@@ -33,19 +33,26 @@ public class CoverageService {
 
     /** 只看最后保存的一轮，不能跳过较新的失败、阻塞或版本变化去寻找旧的成功记录。 */
     public CoverageReport current(long projectId) {
+        return evidence(projectId).coverage();
+    }
+
+    /** 复盘也要区分整轮验收是否仍适用和单条需求是否已测，尤其是在没有已确认需求时。 */
+    public record Evidence(AcceptanceSummary latest, Reason mismatch, CoverageReport coverage) {
+    }
+
+    public Evidence evidence(long projectId) {
         var project = projects.get(projectId);
         RequirementCaseService.requireSuite(project);
         var current = mappings.snapshot(projectId);
         var latest = history.latest(projectId);
-        return CoverageReport.evaluate(projectId, StudyRoomSuite.VERSION, current, latest, mismatch(project, latest));
+        var mismatch = mismatch(project, latest);
+        return new Evidence(latest == null ? null : AcceptanceSummary.from(latest.report()), mismatch,
+                CoverageReport.evaluate(projectId, StudyRoomSuite.VERSION, current, latest, mismatch));
     }
 
     private Reason mismatch(Project project, AcceptanceHistory.Captured latest) {
         if (latest == null) {
             return Reason.NO_RUN;
-        }
-        if (latest.requirements() == null) {
-            return Reason.NO_SNAPSHOT;
         }
         var report = latest.report();
         if (!report.scenarioId().equals(project.getScenarioId())
@@ -55,12 +62,13 @@ public class CoverageService {
         if (!StudyRoomSuite.VERSION.equals(report.suiteVersion())) {
             return Reason.SUITE_CHANGED;
         }
-        var integration = integrations.find(project.getId());
-        if (integration == null || integration.status() != IntegrationRecord.Status.CONNECTED
-                || integration.version() != report.integrationVersion()) {
+        var integration = integrations.get(project.getId());
+        if (integration.status() != IntegrationRecord.Status.CONNECTED
+                || integration.version() != report.integrationVersion() || integration.manifest() == null
+                || !report.applicationVersion().equals(integration.manifest().applicationVersion())) {
             return Reason.INTEGRATION_CHANGED;
         }
-        return null;
+        return latest.requirements() == null ? Reason.NO_SNAPSHOT : null;
     }
 
     /** 历史仅依赖当轮保存的内容，允许解绑、归档和套件升级后回查。 */

@@ -95,10 +95,14 @@ public class ProjectService {
         return project;
     }
 
+    public boolean hasScenarioVersion(Project project) {
+        return scenarios.findById(project.getScenarioId())
+                .filter(current -> current.scenario().revision() == project.getScenarioRevision()).isPresent();
+    }
+
     /** 只读演练预检也需要核对版本，但允许查看已归档的项目。 */
     public void requireScenarioVersion(Project project) {
-        var current = scenarios.findById(project.getScenarioId());
-        if (current.isEmpty() || current.get().scenario().revision() != project.getScenarioRevision()) {
+        if (!hasScenarioVersion(project)) {
             throw new ApiException(HttpStatus.CONFLICT, "PROJECT_SCENARIO_UNAVAILABLE",
                     "项目原有的场景版本不可用，请恢复对应场景或新建项目");
         }

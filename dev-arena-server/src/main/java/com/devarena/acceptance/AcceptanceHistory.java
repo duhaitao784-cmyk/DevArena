@@ -140,6 +140,11 @@ public class AcceptanceHistory {
                     throw unreadable();
                 }
             }
+            var expected = new AcceptanceReport.Counts(summary.status(), summary.passed(), summary.failed(),
+                    summary.blocked(), summary.skipped());
+            if (!expected.equals(AcceptanceReport.count(evidence.checks(), summary.cleanupStatus()))) {
+                throw unreadable();
+            }
             return new Stored(payload.id(), evidence.restore(summary));
         } catch (JacksonException ex) {
             throw unreadable();
