@@ -2,6 +2,14 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V0.5.5 · 关联已确认需求与验收用例，追溯当前和历史覆盖情况（2026-12-27）
+
+- 自习室项目新增 `GET` 和 `PUT /api/v1/projects/{projectId}/requirements/{id}/acceptance-cases`。按标题给出候选，手动选择后保存。允许一条需求关联多个用例，也允许不同需求共用用例。保存前核对需求、套件和关联版本，支持清空和并发更新冲突提示。
+- 新增 `GET /api/v1/projects/{projectId}/acceptance/coverage`，统计已确认需求的用例覆盖率，逐条列出通过、失败、阻塞、待验收和未覆盖的原因及证据。只参考最新保存的一轮。确认新版本后需重新选择用例，更改关联或重新检查接入后需重新验收。
+- 验收开始前采集已确认需求及其关联，随报告一次保存。通过 `GET /api/v1/projects/{projectId}/acceptance/runs/{runId}/coverage` 回看当时的结果。归档、解绑和后续变更不影响原有快照。15 项检查和 `suiteVersion=0.5.3` 保持不变。
+- 提供[需求覆盖指南](docs/coverage.md)和 [15 步 IDEA 请求](dev-arena-server/coverage.http)。补充并发修改、变更审批、验收中途改关联、旧报告兼容、异常证据与回归失败测试。
+- 从 V0.5.4 升级时重新构建并以 `mysql` Profile 启动后端，Flyway 自动执行 [V8](dev-arena-server/src/main/resources/db/migration/V8__link_requirements_to_acceptance.sql)，新增 `requirement_acceptance` 表和 `acceptance_run.requirement_snapshot` 列。无需重建数据卷或修改 `.env`。旧报告仍可查看和对比，缺少当时的需求快照，需为现有已确认需求选择用例并重新验收才能获得新证据。
+
 ## V0.5.4 · 保存验收报告并对比历次修复与退化（2026-12-26）
 
 - 每轮检查和清理结束后，将通过、失败或阻塞的报告写入当前项目。保存当时的版本、用例预期、实际结果、耗时和清理回执。若写入结果无法确认，返回 HTTP 503 和本轮完整报告，不自动重跑。

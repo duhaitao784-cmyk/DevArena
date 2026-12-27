@@ -1,5 +1,6 @@
 package com.devarena.acceptance;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -36,10 +37,10 @@ public class AcceptanceHistory {
     }
 
     /** 只写一行。执行期间即使解绑或归档，也要保留原版本的阻塞结果和清理回执。 */
-    boolean append(AcceptanceReport report) {
+    boolean append(AcceptanceReport report, List<RequirementCases> requirements) {
         try {
             var evidence = new Evidence(report.seatId(), report.slot(), report.checks(), report.cleanup());
-            runs.insert(report, json.writeValueAsString(evidence));
+            runs.insert(report, json.writeValueAsString(evidence), json.writeValueAsString(requirements));
             return true;
         } catch (DataAccessException | JacksonException ex) {
             // 已经操作过学员应用，不能为了保存报告而重跑业务，也不能丢掉调用者需要的清理信息。
@@ -63,6 +64,45 @@ public class AcceptanceHistory {
         return read(projectId, runId).report();
     }
 
+    record Captured(AcceptanceReport report, List<RequirementCases> requirements) {
+    }
+
+    Captured latest(long projectId) {
+        var summary = runs.latest(projectId);
+        return summary == null ? null : captured(restore(summary).report());
+    }
+
+    Captured captured(long projectId, UUID runId) {
+        return captured(detail(projectId, runId));
+    }
+
+    private Captured captured(AcceptanceReport report) {
+        // 仅覆盖查询需要这份快照。旧报告的详情、对比仍使用原始证据。
+        var snapshot = runs.requirements(report.projectId(), report.runId());
+        if (snapshot == null) {
+            return new Captured(report, null);
+        }
+        try {
+            var rows = json.readValue(snapshot, RequirementCases[].class);
+            var ids = new HashSet<Long>();
+            for (var row : rows) {
+                if (row == null || !ids.add(row.requirementId())) {
+                    throw unreadable();
+                }
+            }
+            // 同一编号的重复结果不能互相覆盖，缺失的状态也不能被当成通过。
+            var checks = new HashSet<String>();
+            for (var check : report.checks()) {
+                if (check.id() == null || check.status() == null || !checks.add(check.id())) {
+                    throw unreadable();
+                }
+            }
+            return new Captured(report, List.of(rows));
+        } catch (JacksonException ex) {
+            throw unreadable();
+        }
+    }
+
     public AcceptanceComparison compare(long projectId, UUID fromRunId, UUID toRunId) {
         if (fromRunId.equals(toRunId)) {
             throw ApiException.invalid("请指定两次不同的验收");
@@ -81,14 +121,19 @@ public class AcceptanceHistory {
         if (summary == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "ACCEPTANCE_RUN_NOT_FOUND", "当前项目中未找到该次验收");
         }
-        var payload = runs.payload(projectId, runId.toString());
+        return restore(summary);
+    }
+
+    private Stored restore(AcceptanceSummary summary) {
+        var payload = runs.payload(summary.projectId(), summary.runId());
         if (payload == null) {
             throw unreadable();
         }
         try {
             var evidence = json.readValue(payload.evidence(), Evidence.class);
             if (evidence == null || evidence.cleanup() == null || evidence.cleanup().status() != summary.cleanupStatus()
-                    || evidence.slot() == null || evidence.checks() == null || evidence.checks().size() != summary.total()) {
+                    || evidence.slot() == null || evidence.checks() == null || evidence.checks().size() != summary.total()
+                    || evidence.checks().stream().anyMatch(check -> check == null)) {
                 throw unreadable();
             }
             return new Stored(payload.id(), evidence.restore(summary));

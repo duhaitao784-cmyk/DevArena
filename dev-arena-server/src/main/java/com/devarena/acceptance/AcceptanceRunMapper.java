@@ -22,13 +22,19 @@ public interface AcceptanceRunMapper {
     @Insert("""
             INSERT INTO acceptance_run (run_id, project_id, integration_version, application_version, scenario_id,
                 scenario_revision, suite_version, started_at, duration_ms, status, total,
-                passed, failed, blocked, skipped, cleanup_status, evidence)
+                passed, failed, blocked, skipped, cleanup_status, evidence, requirement_snapshot)
             VALUES (#{report.runId}, #{report.projectId}, #{report.integrationVersion}, #{report.applicationVersion},
                 #{report.scenarioId}, #{report.scenarioRevision}, #{report.suiteVersion}, #{report.startedAt},
                 #{report.durationMs}, #{report.status}, #{report.total}, #{report.passed}, #{report.failed},
-                #{report.blocked}, #{report.skipped}, #{report.cleanup.status}, #{evidence})
+                #{report.blocked}, #{report.skipped}, #{report.cleanup.status}, #{evidence}, #{requirements})
             """)
-    void insert(AcceptanceReport report, String evidence);
+    void insert(AcceptanceReport report, String evidence, String requirements);
+
+    @Select(SUMMARY + " ORDER BY id DESC LIMIT 1")
+    AcceptanceSummary latest(long projectId);
+
+    @Select("SELECT requirement_snapshot FROM acceptance_run WHERE project_id = #{projectId} AND run_id = #{runId}")
+    String requirements(long projectId, String runId);
 
     @Select("<script>" + SUMMARY + """
             <if test="status != null">AND status = #{status}</if>

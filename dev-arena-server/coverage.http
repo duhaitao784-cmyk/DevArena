@@ -1,0 +1,176 @@
+# 在 IDEA 使用 demo,mysql 启动后端，另开终端从仓库根目录运行 java dev-arena-examples/learner-app/LearnerApp.java
+# 第 1 步新建独立练习。第 1 至 3 步在真实模型模式下可能计费，断言按离线演示编写。
+# 第 11 步实际创建并取消测试预约。第 13 步仅清空本练习中的用例关联。
+@baseUrl = http://127.0.0.1:8080/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 向王经理确认预约日期范围
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{"scenarioId":"study-room","message":"最多可以提前几天预约？"}
+
+> {%
+    client.assert(response.status === 200 && !!response.body.projectId, "请启用 demo,mysql");
+    client.global.set("coverageProject", String(response.body.projectId));
+    client.global.set("coverageSession", response.body.sessionId);
+%}
+
+### 2. 追问取消时限能否商量
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{"sessionId":"{{coverageSession}}","message":"顾客需要提前多久取消预约？这个时间能商量吗？"}
+
+> {%
+    client.assert(response.status === 200 && response.body.sessionId === client.global.get("coverageSession"), "请在同一会话追问");
+%}
+
+### 3. 提取两条草稿。运行下一步前先核对 sourceQuote 和 kind
+POST {{baseUrl}}/projects/{{coverageProject}}/requirements/extract
+Content-Type: application/json
+
+{"sessionId":"{{coverageSession}}"}
+
+> {%
+    client.assert(response.status === 200 && response.body.createdCount === 2, "请用 demo,mysql 从第 1 步开始");
+    const windowRule = response.body.created.find(r => r.title === "可提前预约的日期范围");
+    const preference = response.body.created.find(r => r.title === "取消预约的提前通知时间");
+    client.assert(windowRule && windowRule.kind === "CONSTRAINT" && preference && preference.kind === "PREFERENCE", "请检查实际草稿");
+    client.global.set("coverageRule", String(windowRule.id));
+    client.global.set("coverageVersion", String(windowRule.version));
+    client.global.set("coveragePreference", String(preference.id));
+    client.global.set("coveragePreferenceVersion", String(preference.version));
+%}
+
+### 4. 确认预约窗口约束
+POST {{baseUrl}}/projects/{{coverageProject}}/requirements/{{coverageRule}}/confirm
+Content-Type: application/json
+
+{"version":{{coverageVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONFIRMED", "确认预约窗口失败");
+    client.global.set("coverageVersion", String(response.body.version));
+%}
+
+### 5. 按甲方偏好记录可协商的取消提前量，暂不分配用例
+POST {{baseUrl}}/projects/{{coverageProject}}/requirements/{{coveragePreference}}/confirm
+Content-Type: application/json
+
+{"version":{{coveragePreferenceVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.kind === "PREFERENCE", "应保留可协商的性质");
+%}
+
+### 6. 查看候选并核对。预约窗口要检查最后一天和超过一天两种情况
+GET {{baseUrl}}/projects/{{coverageProject}}/requirements/{{coverageRule}}/acceptance-cases
+
+> {%
+    client.assert(response.status === 200 && response.body.caseIds.length === 0, "候选不应自动计入覆盖");
+    client.assert(response.body.suggestedCaseIds.join(",") === "LAST_BOOKABLE_DAY,OUTSIDE_WINDOW", "请核对本版用例清单");
+    client.global.set("coverageSuite", response.body.suiteVersion);
+    client.global.set("coverageMapping", String(response.body.mappingVersion));
+%}
+
+### 7. 明确选择两个用例，保存返回的关联版本
+PUT {{baseUrl}}/projects/{{coverageProject}}/requirements/{{coverageRule}}/acceptance-cases
+Content-Type: application/json
+
+{
+  "requirementVersion": {{coverageVersion}},
+  "suiteVersion": "{{coverageSuite}}",
+  "mappingVersion": {{coverageMapping}},
+  "caseIds": ["LAST_BOOKABLE_DAY", "OUTSIDE_WINDOW"]
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.caseIds.length === 2, "保存关联失败，请先刷新三个版本");
+    client.global.set("coverageMapping", String(response.body.mappingVersion));
+%}
+
+### 8. 两条需求中一条待验收，一条未覆盖
+GET {{baseUrl}}/projects/{{coverageProject}}/acceptance/coverage
+
+> {%
+    const c = response.body;
+    client.assert(response.status === 200 && c.total === 2 && c.coverageRate === 50, "预期只有一条需求配了用例");
+    client.assert(c.notRun === 1 && c.uncovered === 1 && c.passed === 0, "分配用例后仍需执行验收");
+%}
+
+### 9. 绑定示例学员应用
+PUT {{baseUrl}}/projects/{{coverageProject}}/integration
+Content-Type: application/json
+
+{"baseUrl":"{{learnerUrl}}","version":0}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNCHECKED", "请核对学员应用的地址和端口");
+    client.global.set("coverageIntegration", String(response.body.version));
+%}
+
+### 10. 检查学员应用的能力清单
+POST {{baseUrl}}/projects/{{coverageProject}}/integration/check
+Content-Type: application/json
+
+{"version":{{coverageIntegration}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "请启动自习室示例应用");
+    client.global.set("coverageIntegration", String(response.body.version));
+%}
+
+### 11. 执行原有 15 项检查，记录本轮编号
+POST {{baseUrl}}/projects/{{coverageProject}}/acceptance/run
+Content-Type: application/json
+
+{"version":{{coverageIntegration}}}
+
+> {%
+    client.assert(response.status === 200, response.body.message || "请核对接入版本");
+    client.global.set("coverageRun", response.body.runId);
+    client.assert(response.body.passed === 15 && response.body.cleanup.status === "VERIFIED", "请查看实际检查结果和清理回执");
+%}
+
+### 12. 核对本轮证据。15 项检查通过，取消提前量仍未覆盖
+GET {{baseUrl}}/projects/{{coverageProject}}/acceptance/coverage
+
+> {%
+    const c = response.body;
+    client.assert(response.status === 200 && c.runId === client.global.get("coverageRun"), "请核对最新保存的报告");
+    client.assert(c.passed === 1 && c.uncovered === 1 && c.coverageRate === 50, "用例全部通过时仍可能有需求未覆盖");
+    const rule = c.requirements.find(r => String(r.requirementId) === client.global.get("coverageRule"));
+    client.assert(rule.status === "PASSED" && rule.checks.length === 2, "请核对预约日期的两项检查结果");
+%}
+
+### 13. 清空本练习中预约窗口的关联
+PUT {{baseUrl}}/projects/{{coverageProject}}/requirements/{{coverageRule}}/acceptance-cases
+Content-Type: application/json
+
+{
+  "requirementVersion": {{coverageVersion}},
+  "suiteVersion": "{{coverageSuite}}",
+  "mappingVersion": {{coverageMapping}},
+  "caseIds": []
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.caseIds.length === 0, "清空失败，请重新读取关联版本");
+    client.global.set("coverageMapping", String(response.body.mappingVersion));
+%}
+
+### 14. 当前两条需求均未分配用例
+GET {{baseUrl}}/projects/{{coverageProject}}/acceptance/coverage
+
+> {%
+    client.assert(response.status === 200 && response.body.uncovered === 2 && response.body.coverageRate === 0, "当前覆盖率应为 0");
+%}
+
+### 15. 回看第 11 步的历史快照，原来的通过结果和证据仍可查
+GET {{baseUrl}}/projects/{{coverageProject}}/acceptance/runs/{{coverageRun}}/coverage
+
+> {%
+    const c = response.body;
+    client.assert(response.status === 200 && c.passed === 1 && c.uncovered === 1 && c.coverageRate === 50, "历史结果应保留原来的关联");
+%}

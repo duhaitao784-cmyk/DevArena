@@ -22,14 +22,16 @@ public class AcceptanceService {
     private final IntegrationService integrations;
     private final StudyRoomService rooms;
     private final AcceptanceHistory history;
+    private final RequirementCaseService mappings;
     private final Clock clock;
 
     public AcceptanceService(ScenarioService scenarios, IntegrationService integrations, StudyRoomService rooms,
-                             AcceptanceHistory history, Clock clock) {
+                             AcceptanceHistory history, RequirementCaseService mappings, Clock clock) {
         this.scenarios = scenarios;
         this.integrations = integrations;
         this.rooms = rooms;
         this.history = history;
+        this.mappings = mappings;
         this.clock = clock;
     }
 
@@ -45,8 +47,9 @@ public class AcceptanceService {
             var manifest = integrations.requireStudyRoomSuite(projectId, version);
             var scenario = scenarios.findById(manifest.scenarioId()).orElseThrow(ChatException::scenarioNotFound);
             var plan = StudyRoomPlan.from(scenario, clock);
+            var snapshot = mappings.snapshot(projectId);
             var report = new StudyRoomRun(rooms, projectId, version, manifest, plan).execute();
-            return new Result(report, history.append(report));
+            return new Result(report, history.append(report, snapshot));
         } finally {
             running.remove(projectId);
         }

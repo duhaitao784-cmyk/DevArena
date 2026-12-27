@@ -170,11 +170,11 @@ public class RequirementService {
         return current;
     }
 
-    /** 变更申请服务先在同一事务内锁定项目，再核对已确认版本。 */
-    RequirementResponse confirmed(long projectId, long id, int version) {
+    /** 变更申请和用例关联在同一事务内先锁定项目，再核对已确认版本及其历史快照。 */
+    public RequirementResponse confirmed(long projectId, long id, int version) {
         var current = currentVersion(projectId, id, version);
         if (current.status() != Status.CONFIRMED) {
-            throw new ApiException(HttpStatus.CONFLICT, "REQUIREMENT_STATUS_CONFLICT", "只能申请变更已确认的需求");
+            throw new ApiException(HttpStatus.CONFLICT, "REQUIREMENT_STATUS_CONFLICT", "该操作只适用于已确认的需求");
         }
         var base = changes.version(projectId, id, version);
         if (base == null || !current.equals(readSnapshot(base.getSnapshot()))) {

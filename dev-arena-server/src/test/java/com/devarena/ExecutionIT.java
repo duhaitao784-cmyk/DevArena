@@ -75,7 +75,8 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
                        (SELECT COUNT(*) FROM requirement_change_request) requests,
                        (SELECT COUNT(*) FROM agent_execution) executions,
                        (SELECT COUNT(*) FROM project_integration) integrations,
-                       (SELECT COUNT(*) FROM acceptance_run) acceptance_runs
+                       (SELECT COUNT(*) FROM acceptance_run) acceptance_runs,
+                       (SELECT COUNT(*) FROM requirement_acceptance) mappings
                 """);
     }
 

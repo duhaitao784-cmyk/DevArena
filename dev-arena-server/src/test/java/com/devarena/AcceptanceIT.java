@@ -195,6 +195,21 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
     @Test
     void aWrongWindowBoundaryFailsEvenWhenAllOtherChecksAndCleanupPass() throws Exception {
         connect(app.url());
+        String root = "/api/v1/projects/" + project;
+        var chat = send(post("/api/v1/chat").content(json.writeValueAsBytes(
+                Map.of("projectId", project, "message", "最多可以提前几天预约？"))), 200);
+        var draft = send(post(root + "/requirements/extract").content(json.writeValueAsBytes(
+                Map.of("sessionId", chat.get("sessionId").asString()))), 200).at("/created/0");
+        String item = root + "/requirements/" + draft.get("id").asLong();
+        send(post(item + "/confirm").content("{\"version\":1}"), 200);
+        var offered = send(get(item + "/acceptance-cases"), 200);
+        send(put(item + "/acceptance-cases").content(json.writeValueAsBytes(Map.of(
+                "requirementVersion", 2, "suiteVersion", offered.get("suiteVersion"), "mappingVersion", 0,
+                "caseIds", offered.get("suggestedCaseIds")))), 200);
+        var passing = execute();
+        String current = root + "/acceptance/coverage";
+        var original = send(get(current), 200);
+        assertThat(original.get("passed").asInt()).isOne();
         var first = new AtomicBoolean(true);
         app.handle(exchange -> {
             if (exchange.getRequestURI().getPath().endsWith("/available") && first.getAndSet(false)) {
@@ -209,6 +224,13 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
         assertThat(step(report, "LAST_BOOKABLE_DAY").get("code").asString()).isEqualTo("OUTSIDE_BOOKING_WINDOW");
         assertThat(step(report, "REBOOK").get("status").asString()).isEqualTo("PASSED");
         assertThat(report.at("/cleanup/status").asString()).isEqualTo("VERIFIED");
+        var regression = send(get(current), 200);
+        assertThat(regression.get("runId")).isEqualTo(report.get("runId"));
+        assertThat(regression.get("failed").asInt()).isOne();
+        assertThat(regression.at("/requirements/0/status").asString()).isEqualTo("FAILED");
+        assertThat(regression.at("/requirements/0/checks/0")).isEqualTo(step(report, "LAST_BOOKABLE_DAY"));
+        assertThat(send(get(history + "/" + passing.get("runId").asString() + "/coverage"), 200))
+                .isEqualTo(original);
     }
 
     @Test
