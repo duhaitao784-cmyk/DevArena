@@ -1,0 +1,101 @@
+# V1.0.7 首轮重试。使用 demo,mysql，按顺序运行。重新从第 1 步开始会再建一次练习。
+@baseUrl = http://127.0.0.1:8080/api/v1
+
+### 1. 确认项目功能可用，在客户端为本次练习保留一个固定会话 ID
+GET {{baseUrl}}/projects?limit=1
+
+> {%
+    client.assert(response.status === 200, "请启用 mysql");
+    client.global.set("retrySessionId", "retry-" + Date.now());
+%}
+
+### 2. 首次提问，后端绑定项目并保存一轮问答
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{retrySessionId}}",
+  "firstTurnOnly": true,
+  "message": "你希望我们做一个什么系统？"
+}
+
+> {%
+    client.assert(response.status === 200, "首轮未提交");
+    client.assert(response.body.sessionId === client.global.get("retrySessionId"), "会话 ID 不一致");
+    client.assert(response.headers.valueOf("X-Session-Id") === response.body.sessionId, "缺少会话标识");
+    client.assert(response.headers.valueOf("X-Project-Id") === String(response.body.projectId), "缺少项目标识");
+    client.global.set("retryProjectId", String(response.body.projectId));
+%}
+
+### 3. 模拟客户端丢失成功响应，重发完全相同的首轮请求
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{retrySessionId}}",
+  "firstTurnOnly": true,
+  "message": "你希望我们做一个什么系统？"
+}
+
+> {%
+    client.assert(response.status === 409 && response.body.code === "FIRST_TURN_ALREADY_COMMITTED", "重复首轮未拦截");
+    client.assert(response.body.sessionId === client.global.get("retrySessionId"), "没有找回原会话");
+    client.assert(String(response.body.projectId) === client.global.get("retryProjectId"), "没有找回原项目");
+    client.global.set("retryExecutionId", response.headers.valueOf("X-Execution-Id"));
+%}
+
+### 4. 被拦截的请求留下执行记录，模型调用次数为 0
+GET {{baseUrl}}/projects/{{retryProjectId}}/executions/{{retryExecutionId}}
+
+> {%
+    const run = response.body.execution;
+    client.assert(response.status === 200 && run.errorCode === "FIRST_TURN_ALREADY_COMMITTED", "执行记录不匹配");
+    client.assert(run.modelCalls === 0 && run.status === "FAILED", "不应重复调用模型");
+%}
+
+### 5. 故意将 sessionId 拼成 sessionID，联合采访应直接返回 400
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{
+  "sessionID": "{{retrySessionId}}",
+  "projectId": {{retryProjectId}},
+  "message": "营业时间是什么时候？"
+}
+
+> {%
+    client.assert(response.status === 400 && response.body.code === "INVALID_REQUEST", "拼写错误未被拒绝");
+    client.assert(!response.body.sessionId, "校验失败不应返回会话标识");
+%}
+
+### 6. 查看原项目，仍然只有一个会话
+GET {{baseUrl}}/projects/{{retryProjectId}}/conversations
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 1, "多创建了会话");
+    client.assert(response.body[0].sessionId === client.global.get("retrySessionId"), "会话发生变化");
+%}
+
+### 7. 有意继续提问，保留原会话 ID 并省略 firstTurnOnly
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "sessionId": "{{retrySessionId}}",
+  "message": "营业时间是什么时候？"
+}
+
+> {%
+    client.assert(response.status === 200, "正常追问失败");
+    client.assert(String(response.body.projectId) === client.global.get("retryProjectId"), "追问新建了项目");
+%}
+
+### 8. 核对最终只有两轮完整问答
+GET {{baseUrl}}/projects/{{retryProjectId}}/conversations/{{retrySessionId}}/messages
+
+> {%
+    const rows = response.body;
+    client.assert(response.status === 200 && rows.length === 4, "问答条数错误");
+    client.assert(rows[0].content === "你希望我们做一个什么系统？" && rows[2].content === "营业时间是什么时候？", "问题顺序错误");
+    client.assert(rows[3].sequenceNo === 4 && rows[3].role === "ASSISTANT", "最后一轮未提交");
+%}

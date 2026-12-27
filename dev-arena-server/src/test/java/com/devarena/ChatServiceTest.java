@@ -55,9 +55,9 @@ class ChatServiceTest {
                 .thenReturn("你好");
         when(store.save(firstTurn, "问候", "你好"))
                 .thenThrow(new DataAccessResourceFailureException("write failed")).thenReturn(12L);
-        assertThatThrownBy(() -> service.interview(first, "问候", trace(Operation.INTERVIEW)))
+        assertThatThrownBy(() -> service.interview(first, "问候", false, trace(Operation.INTERVIEW)))
                 .isInstanceOf(DataAccessResourceFailureException.class);
-        assertThat(service.interview(first, "问候", trace(Operation.INTERVIEW)))
+        assertThat(service.interview(first, "问候", false, trace(Operation.INTERVIEW)))
                 .isEqualTo(new ChatService.InterviewReply("你好", 12L));
     }
 

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { events, request } from './examples.mjs';
 
-// 两个适配器都指向这个回环服务。仅处理评审示例和流式结束语义测试。
+// 两个适配器都指向这个回环服务，只处理评审示例和对话专项。
 export function createProvider() {
     const mock = { calls: 0, mode: 'review' };
     mock.server = createServer(async (req, res) => {
@@ -13,6 +13,10 @@ export function createProvider() {
             for await (const part of req) chunks.push(part);
             const data = JSON.parse(Buffer.concat(chunks).toString());
             mock.calls++;
+            if (mock.mode === 'unavailable') {
+                res.writeHead(500, { 'content-type': 'application/json' });
+                return res.end(JSON.stringify({ error: { message: 'LOCAL_PRIVATE_DETAIL' } }));
+            }
             const base = { id: 'local', created: 1, model: 'local' };
             if (data.stream) {
                 res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -110,4 +114,78 @@ export async function checkStreamEnd(origin, provider, mock) {
         assert.equal(mock.calls, before + 3);
     }
     return failures;
+}
+
+// 三个入口都从一次没有 ID 的失败开始。只使用返回的标识恢复，不能靠请求正文猜测归属。
+export async function checkFirstTurn(origin, provider, mock) {
+    const chat = '/api/v1/chat', stream = chat + '/stream';
+    const post = (path, data) => request(origin, path, 'POST', JSON.stringify(data), {
+        'Content-Type': 'application/json', Accept: path === stream ? 'text/event-stream' : 'application/json'
+    });
+    const failure = (result, path, expected) => {
+        if (path !== stream) {
+            assert.equal(result.status, expected);
+            return result.body;
+        }
+        assert.equal(result.status, 200);
+        const packets = events(result.body);
+        assert.deepEqual(packets.map(p => p.name), ['error']);
+        return packets[0].data;
+    };
+    const projects = async () => (await request(origin, '/api/v1/projects?limit=100')).body;
+    const question = { message: '目前是怎么登记预约的？', scenarioId: 'study-room' };
+    for (const path of [chat, stream, '/api/v1/workflows/interview']) {
+        const before = await projects();
+        const calls = mock.calls;
+        mock.mode = 'unavailable';
+        const typo = await post(path, { ...question, sessionID: 'typo', projectID: 12 });
+        assert.equal(typo.status, 400);
+        assert.equal(typo.body.code, 'INVALID_REQUEST');
+        for (const header of ['X-Session-Id', 'X-Project-Id', 'X-Execution-Id']) {
+            assert.equal(typo.headers.valueOf(header), null);
+        }
+        assert.deepEqual(await projects(), before);
+        assert.equal(mock.calls, calls);
+
+        const first = await post(path, question);
+        const error = failure(first, path, 502);
+        const { projectId, sessionId } = error;
+        assert(Number.isSafeInteger(projectId) && projectId > 0 && sessionId);
+        assert.deepEqual(error, {
+            code: 'MODEL_ERROR', message: error.message, sessionId, projectId, scenarioId: question.scenarioId
+        });
+        assert(error.message && !error.message.includes('LOCAL_PRIVATE_DETAIL'));
+        assert.equal(first.headers.valueOf('X-Session-Id'), sessionId);
+        assert.equal(first.headers.valueOf('X-Project-Id'), String(projectId));
+        const project = '/api/v1/projects/' + projectId;
+        const messages = async () => (await request(origin, project + '/conversations/' + sessionId + '/messages')).body;
+        const retry = { ...question, sessionId, firstTurnOnly: true };
+        assert.deepEqual(failure(await post(path, retry), path, 502), error);
+        assert.deepEqual(await messages(), []);
+        assert.equal(mock.calls, calls + 2);
+
+        mock.mode = 'complete';
+        const success = await post(stream, retry);
+        const packets = events(success.body);
+        assert.deepEqual(packets.map(p => p.name), ['delta', 'delta', 'done']);
+        assert(packets.every(p => p.data.sessionId === sessionId && p.data.projectId === projectId));
+        const saved = await messages();
+        assert.deepEqual(saved.map(m => m.content), [question.message, '前半段和后半段。']);
+
+        const duplicate = await post(path, retry);
+        const blocked = failure(duplicate, path, 409);
+        assert.equal(blocked.code, 'FIRST_TURN_ALREADY_COMMITTED');
+        assert.equal(blocked.sessionId, sessionId);
+        assert.equal(blocked.projectId, projectId);
+        const trace = await request(origin, project + '/executions/' + duplicate.headers.valueOf('X-Execution-Id'));
+        assert.equal(trace.body.execution.errorCode, blocked.code);
+        assert.equal(trace.body.execution.modelCalls, 0);
+        assert.equal(trace.body.steps.length, 1);
+        assert.deepEqual(await messages(), saved);
+        assert.equal((await projects()).length, before.length + 1);
+        assert.equal((await request(origin, project + '/conversations')).body.length, 1);
+        assert.equal(mock.calls, calls + 3);
+        console.log('通过', provider, path, '拼写校验、首轮恢复、重复拦截，1 个项目、1 个会话、2 条消息');
+    }
+    return 0;
 }

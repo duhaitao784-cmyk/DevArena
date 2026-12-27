@@ -99,6 +99,24 @@ class InterviewWorkflowIT extends MySqlIntegrationTestSupport {
     }
 
     @Test
+    void retryingACommittedFirstInterviewSkipsBothAgentsAndKeepsTheDraft() throws Exception {
+        var session = session();
+        var body = Map.of("sessionId", session.sessionId(), "firstTurnOnly", true, "message", QUESTION);
+        var result = postJson(INTERVIEW, body, 200);
+        assertThat(result.get("analysisStatus").asString()).isEqualTo("COMPLETED");
+        var project = "/api/v1/projects/" + session.projectId();
+        var drafts = read(project + "/requirements");
+        assertThat(drafts.size()).isOne();
+        var duplicate = postJson(INTERVIEW, body, 409);
+        assertThat(duplicate.get("code").asString()).isEqualTo("FIRST_TURN_ALREADY_COMMITTED");
+        assertThat(duplicate.get("sessionId").asString()).isEqualTo(session.sessionId());
+        assertThat(duplicate.get("projectId").asLong()).isEqualTo(session.projectId());
+        assertThat(conversations.messages(session.projectId(), session.sessionId(), 0, 10)).hasSize(2);
+        assertThat(conversations.get(session.projectId(), session.sessionId()).getExtractedThrough()).isEqualTo(2);
+        assertThat(read(project + "/requirements")).isEqualTo(drafts);
+    }
+
+    @Test
     void ordinaryChatAndRedirectDoNotTriggerAnalysisOrConsumePendingMessages() throws Exception {
         var session = session();
         var chat = postJson("/api/v1/chat", Map.of("sessionId", session.sessionId(), "message", QUESTION), 200);

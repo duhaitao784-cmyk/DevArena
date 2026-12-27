@@ -252,6 +252,79 @@ class ChatControllerTest {
     }
 
     @Test
+    void firstTurnOnlyProtectsTheInitialCommitAcrossChatAndStream() throws Exception {
+        String session = UUID.randomUUID().toString();
+        var first = Map.of("sessionId", session, "firstTurnOnly", true, "message", "你想做什么系统？");
+        var response = mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(first)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionId").value(session))
+                .andReturn().getResponse();
+        assertThat(response.getHeader("X-Session-Id")).isEqualTo(session);
+        assertThat(response.containsHeader("X-Project-Id")).isFalse();
+        var duplicate = mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(first)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("FIRST_TURN_ALREADY_COMMITTED"))
+                .andExpect(jsonPath("$.sessionId").value(session))
+                .andExpect(jsonPath("$.scenarioId").value("study-room"))
+                .andExpect(jsonPath("$.projectId").doesNotExist()).andReturn().getResponse();
+        mvc.perform(get("/api/v1/executions/{id}", duplicate.getHeader(ExecutionMonitor.HEADER)))
+                .andExpect(jsonPath("$.execution.status").value("FAILED"))
+                .andExpect(jsonPath("$.execution.modelCalls").value(0));
+        var stream = mvc.perform(post(CHAT + "/stream").accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(first)))
+                .andExpect(request().asyncStarted()).andReturn();
+        var events = mvc.perform(asyncDispatch(stream)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(events).containsOnlyOnce("event:error").contains("FIRST_TURN_ALREADY_COMMITTED", session)
+                .doesNotContain("event:delta", "event:done", "projectId");
+        mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(
+                        Map.of("sessionId", session, "message", "再说说上次遇到的情况", "firstTurnOnly", false))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionId").value(session));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"sessionId\":\"s\",\"firstTurnOnly\":null,\"message\":\"测试\"}",
+            "{\"sessionId\":null,\"firstTurnOnly\":true,\"message\":\"测试\"}",
+            "{\"sessionId\":\"s\",\"sessionId\":\"t\",\"message\":\"测试\"}",
+            "{\"message\":\"测试\",\"projectID\":null}",
+            "{\"message\":\"测试\"} {\"sessionId\":\"s\"}"
+    })
+    void ambiguousInputNeverOpensAStream(String body) throws Exception {
+        mvc.perform(post(CHAT + "/stream").accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(request().asyncNotStarted()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {CHAT, CHAT + "/stream"})
+    void rejectsMisspelledFieldsAndInvalidFirstTurnOptionsBeforeBinding(String path) throws Exception {
+        mvc.perform(post(path).param("sessionId", "misplaced")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"测试\"}"))
+                .andExpect(request().asyncNotStarted()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        for (var payload : new Object[] {
+                Map.of("sessionID", "typo"), Map.of("projectID", 17), Map.of("scenarioID", "tea-shop"),
+                Map.of("firstTurnOnIy", true), Map.of("firstTurnOnly", true),
+                Map.of("sessionId", "invalid", "firstTurnOnly", "true"),
+                Map.of("sessionId", "invalid", "firstTurnOnly", 0) }) {
+            var body = json.valueToTree(payload).asObject();
+            body.put("message", "你好");
+            var response = mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                            .accept(path.equals(CHAT) ? MediaType.APPLICATION_JSON : MediaType.TEXT_EVENT_STREAM)
+                            .content(json.writeValueAsBytes(body)))
+                    .andExpect(request().asyncNotStarted()).andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                    .andExpect(jsonPath("$.sessionId").doesNotExist()).andReturn().getResponse();
+            assertThat(response.containsHeader(ExecutionMonitor.HEADER)).isFalse();
+            assertThat(response.containsHeader("X-Session-Id")).isFalse();
+        }
+    }
+
+    @Test
     void rejectsOversizeMessagesBeforeOpeningStream() throws Exception {
         mvc.perform(post(CHAT + "/stream")
                         .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)

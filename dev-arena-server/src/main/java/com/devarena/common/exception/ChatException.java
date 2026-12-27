@@ -20,6 +20,11 @@ public class ChatException extends ApiException {
         return new ChatException(HttpStatus.CONFLICT, "SESSION_BUSY", "该会话正在回复，请稍后再试", null);
     }
 
+    public static ChatException firstTurnAlreadyCommitted() {
+        return new ChatException(HttpStatus.CONFLICT, "FIRST_TURN_ALREADY_COMMITTED",
+                "该会话已有完整问答，请核对历史，继续提问时移除 firstTurnOnly", null);
+    }
+
     public static ChatException scenarioNotFound() {
         return new ChatException(HttpStatus.NOT_FOUND, "SCENARIO_NOT_FOUND", "场景不存在", null);
     }

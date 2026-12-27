@@ -428,7 +428,12 @@ abstract class ChatProviderTest {
         var response = mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.code").value("MODEL_ERROR"))
+                .andExpect(jsonPath("$.scenarioId").isString())
+                .andExpect(jsonPath("$.projectId").doesNotExist())
                 .andReturn().getResponse();
+        var sessionId = json.readTree(response.getContentAsByteArray()).get("sessionId").asString();
+        assertThat(response.getHeader("X-Session-Id")).isNotBlank().isEqualTo(sessionId);
+        assertThat(response.containsHeader("X-Project-Id")).isFalse();
         assertThat(response.getContentAsString(StandardCharsets.UTF_8))
                 .doesNotContain("private-detail", MockChatProvider.API_KEY);
 
@@ -437,8 +442,10 @@ abstract class ChatProviderTest {
                 .andReturn();
         var events = mvc.perform(asyncDispatch(stream)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(events).containsOnlyOnce("event:error").contains("MODEL_ERROR")
-                .doesNotContain("event:done", "private-detail", MockChatProvider.API_KEY);
+        var streamId = stream.getResponse().getHeader("X-Session-Id");
+        assertThat(streamId).isNotBlank().isNotEqualTo(sessionId);
+        assertThat(events).containsOnlyOnce("event:error").contains("MODEL_ERROR", streamId, "scenarioId")
+                .doesNotContain("event:done", "projectId", "conversationId", "private-detail", MockChatProvider.API_KEY);
         for (var failed : List.of(response, stream.getResponse())) {
             var id = failed.getHeader(ExecutionMonitor.HEADER);
             assertThat(id).isNotBlank();

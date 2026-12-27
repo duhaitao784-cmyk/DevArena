@@ -2,6 +2,14 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V1.0.7 · 首轮重试保护与会话恢复（2026-12-27）
+
+- 为同步聊天、流式聊天和联合采访增加[首轮重试保护](docs/projects.md#first-turn)。首次和重试时传入固定 `sessionId` 和 `firstTurnOnly: true`。已有完整问答时返回 `FIRST_TURN_ALREADY_COMMITTED`，不重复调用模型、写入消息或提取需求。正常追问省略首轮选项。
+- 绑定成功后返回 `X-Session-Id` 响应头，MySQL 模式还返回 `X-Project-Id`。同步错误 JSON 和 SSE `error` 包含会话、场景及可用的项目标识，方便首次生成失败后恢复原练习。绑定前失败不返回这些标识。
+- 三个入口统一校验请求。拼错字段名、传入未知字段、将参数放在 URL 查询串或使用无效的首轮选项会返回 400 `INVALID_REQUEST`，不创建项目、会话和执行记录。
+- 新增 [8 步 IDEA 练习](dev-arena-server/chat-retry.http)和[首轮重试专项](docs/backend-acceptance.md#first-turn)，并补充 MySQL 集成测试。覆盖两种适配器、三个入口、并发提交、重启后恢复和需求提取进度。
+- 从 V1.0.6 升级时，用 JDK 21 重新构建并重启后端。数据库仍为 V10，无须修改 `.env`。客户端请移除额外字段和 URL 查询参数，按需启用首轮保护。两次都省略 `sessionId` 仍会新建两段会话，已有练习不自动合并。
+
 ## V1.0.6 · 流式回答完整性校验（2026-12-27）
 
 - 修复了 `POST /api/v1/chat/stream` 在上游只返回半句就结束时仍保存问答的问题。DeepSeek、OpenAI 和本地演示均在模型明确正常结束后才提交本轮问答。

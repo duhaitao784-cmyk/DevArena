@@ -1,16 +1,20 @@
 package com.devarena.orchestration.controller;
 
+import java.util.Map;
+
+import com.devarena.conversation.controller.ChatEndpoint;
 import com.devarena.conversation.dto.ChatRequest;
-import com.devarena.execution.ExecutionMonitor;
 import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.orchestration.InterviewOrchestrator;
-import com.devarena.orchestration.vo.InterviewResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -19,15 +23,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class WorkflowController {
 
     private final InterviewOrchestrator interviews;
-    private final ExecutionMonitor monitor;
+    private final ChatEndpoint endpoint;
 
-    public WorkflowController(InterviewOrchestrator interviews, ExecutionMonitor monitor) {
+    public WorkflowController(InterviewOrchestrator interviews, ChatEndpoint endpoint) {
         this.interviews = interviews;
-        this.monitor = monitor;
+        this.endpoint = endpoint;
     }
 
     @PostMapping("/interview")
-    public InterviewResponse interview(@Valid @RequestBody ChatRequest request, HttpServletResponse response) {
-        return monitor.run(Operation.INTERVIEW, response, trace -> interviews.interview(request, trace));
+    public ResponseEntity<?> interview(@Valid @RequestBody ChatRequest request,
+                                       @RequestParam @Size(max = 0) Map<String, String> query,
+                                       HttpServletResponse response) {
+        return endpoint.run(Operation.INTERVIEW, request, response, (session, trace) ->
+                interviews.interview(session, request.message(), request.firstTurnOnly(), trace));
     }
 }

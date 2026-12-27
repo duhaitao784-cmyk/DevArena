@@ -22,9 +22,9 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 ## 后端验收与联调
 
-V1.0.6 修复了[上游提前结束却保存半截回答](docs/backend-acceptance.md#sse)的问题。DeepSeek、OpenAI 和本地演示均在确认模型正常结束后保存问答。若模型没有给出有效结束信号，客户端会收到 `error`，错误码为 `MODEL_STREAM_INCOMPLETE`。
+V1.0.7 新增[首轮重试保护](docs/projects.md#first-turn)。客户端提前保留 `sessionId` 并发送 `firstTurnOnly: true`，即可在失败后找回原项目。首轮已经提交时，重发请求不会再次生成或保存回答。可用 `demo,mysql` 在 IDEA 中运行 [8 步重试练习](dev-arena-server/chat-retry.http)。
 
-[后端功能验收](docs/backend-acceptance.md)记录了 V1.0.5 基线和 V1.0.6 专项复测。接入 Web 工作台时，先看[接口索引](docs/backend-api.md)中的运行模式、错误处理与请求示例。各模块怎样协作、哪些操作需要单实例以及如何演进，见[架构复盘](docs/backend-architecture.md)。
+[后端功能验收](docs/backend-acceptance.md)记录了 V1.0.5 基线、[流式结束](docs/backend-acceptance.md#sse)和[首轮重试](docs/backend-acceptance.md#first-turn)复测结果。接入 Web 工作台时，先看[接口索引](docs/backend-api.md)中的运行模式、错误处理与请求示例。各模块怎样协作、哪些操作需要单实例以及如何演进，见[架构复盘](docs/backend-architecture.md)。
 
 ## 启动本地演示
 
@@ -374,18 +374,21 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 ## 对话接口
 
-两个端点均使用 `POST` 和 `Content-Type: application/json`。`projectId` 为 JSON 正整数，其余字段为字符串。
+两个端点及联合采访均使用 `POST` 和 `Content-Type: application/json`。参数只放在 JSON 请求体内。字段名区分大小写，未知字段、重复字段和 URL 查询参数都会在绑定前返回 400 `INVALID_REQUEST`。
 
 | 字段 | 必填 | 用途 |
 | --- | --- | --- |
 | `message` | 是 | 本轮消息，不能为空或全是空白，长度上限 4000 |
 | `projectId` | 否 | 仅限 MySQL 模式。指定已有项目，省略 `sessionId` 时在项目下新建会话 |
-| `sessionId` | 否 | 1 至 64 位英文字母、数字、短横线或下划线。省略时服务生成 UUID |
+| `sessionId` | 否 | 1 至 64 位英文字母、数字、短横线或下划线。普通聊天省略时由服务生成 UUID |
+| `firstTurnOnly` | 否 | JSON 布尔值，默认 `false`。为 `true` 时须提供固定的 `sessionId`，仅在会话尚无完整问答时接受提问 |
 | `scenarioId` | 否 | 从 `GET /api/v1/scenarios` 获取。已有项目或会话沿用原场景，单独新开练习时可选择场景 |
 
 首个合法请求在调用模型前绑定场景。追问时只需带上同一 `sessionId`，也可重复传入相同的 `scenarioId`。即使模型调用失败，绑定仍然有效。要换场景，请指定新场景并省略 `sessionId`，或使用新的会话 ID。
 
-启用 MySQL 后，未指定项目且会话 ID 尚未绑定时，后端会自动创建一个以场景名称命名的项目。建议首轮就指定并保留 `sessionId`，避免模型失败后重试时重复建项。同步响应和每个 `delta`、`done` 事件都会额外返回 `projectId`。
+启用 MySQL 后，未指定项目且会话 ID 尚未绑定时，后端会自动创建一个以场景名称命名的项目。绑定后，响应头包含 `X-Session-Id`，MySQL 模式还包含 `X-Project-Id`。同步聊天响应、流式 `delta` 和 `done`、绑定后的错误 JSON 与 `error` 事件都会带上 `sessionId`、`scenarioId` 以及可用的 `projectId`。
+
+**首次提交和重试**　建议提前生成并保存会话 ID，首次提问和重试都发送 `firstTurnOnly: true`。若首次未指定 ID，收到模型错误后可用返回的 `sessionId` 加上首轮保护重试。两次都省略 ID 表示新建两段独立会话。后续追问只保留原 `sessionId`，移除首轮选项。
 
 上游仅关闭 HTTP 响应、发送 `[DONE]` 或上报 Token 用量，都不足以确认正文完整。模型明确正常结束（如 `finish_reason=stop`）且问答保存成功后，后端才发送 `done`。本地规则直接返回的引导语仍跳过模型和消息保存。收到 `MODEL_STREAM_INCOMPLETE` 时，本轮问答未写入历史，已显示的 `delta` 应标为未完成。重试时沿用原 `sessionId`。
 
@@ -419,6 +422,7 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 | 请求的场景不存在 | 404 `SCENARIO_NOT_FOUND` | 建立流之前返回相同的 JSON 错误 |
 | 已有会话指定了另一个有效场景 | 409 `SESSION_SCENARIO_MISMATCH` | 建立流之前返回相同的 JSON 错误 |
 | 同一会话仍在回复 | 409 `SESSION_BUSY` | `error` 事件 |
+| 启用首轮保护，但会话已有完整问答 | 409 `FIRST_TURN_ALREADY_COMMITTED` | `error` 事件，同一错误码，回查历史 |
 | 流式回答缺少正常结束原因或结束信号冲突 | — | `error` 事件，`MODEL_STREAM_INCOMPLETE`，不发送 `done` |
 | 累计用量超限或输出被截断 | 429 `TOKEN_BUDGET_EXCEEDED` 或 `OUTPUT_TOKEN_LIMIT` | `error` 事件，不发送 `done` |
 | 模型调用失败 | 502 `MODEL_ERROR` | `error` 事件 |
@@ -431,7 +435,10 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-打包后可在仓库根目录执行 `node scripts/backend-audit/run.mjs --check-stream-end`。需要本机 Docker、`mysql:8.4` 镜像和 Node.js。专项会在临时数据库上对两个适配器分别检查 5 种异常，再验证同一会话能正常重试。脚本使用本机模拟服务，无须模型密钥。
+打包后可在仓库根目录运行两项专项复测。需要本机 Docker、`mysql:8.4` 镜像和 Node.js 22.16+。两种适配器均使用本机模拟服务和临时数据库，不需要模型密钥。
+
+- `node scripts/backend-audit/run.mjs --check-first-turn` 检查三个入口的字段校验、失败恢复与首轮重复提交。
+- `node scripts/backend-audit/run.mjs --check-stream-end` 检查 5 种流式结束异常及原会话重试。
 
 启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、通知延迟、演练历史、跨题复盘、清理警告、Markdown 导出、项目复盘、时间线分页、项目评分、评审证据与模型调用、报告保存与分页回查、跨报告对比与进步分析、数据约束和事务回滚。
 

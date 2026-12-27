@@ -34,6 +34,8 @@
 
 向 `POST /api/v1/workflows/interview` 发送 JSON。请求体与[普通聊天](projects.md)相同，`message` 必填，最多 4000 个字符。首次请求可以省略 `projectId` 和 `sessionId`，后端会创建练习。续聊时填写服务端返回的 `chat.sessionId` 即可。未启用 `mysql` 时该接口不存在。
 
+需支持[首轮失败重试](projects.md#first-turn)时，发送前先保存 `sessionId`，并在首次和重试时设置 `firstTurnOnly: true`。甲方调用失败时从错误响应顶层找回 `sessionId` 和 `projectId`。已提交首轮时再用该选项会返回 409 `FIRST_TURN_ALREADY_COMMITTED`，甲方和分析员都不会再次运行。分析失败时按下文单独补提取。
+
 ```json
 {
   "scenarioId": "study-room",

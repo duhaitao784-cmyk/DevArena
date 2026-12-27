@@ -50,6 +50,50 @@
 }
 ```
 
+<a id="first-turn"></a>
+
+## 首轮失败后怎样安全重试
+
+用 `demo,mysql` 启动后端，依次运行 [chat-retry.http](../dev-arena-server/chat-retry.http) 的 8 个请求。第 3 步模拟成功响应丢失，预期返回 409。第 5 步故意把 `sessionId` 拼错，预期返回 400。第 8 步应看到 4 条消息，分别属于首次提问和正常追问。
+
+**发送前保存会话 ID。** 可以用客户端生成的 UUID，也可以用新建会话接口返回的 `sessionId`。发送首轮请求时加上 `firstTurnOnly: true`。普通聊天、流式聊天、联合采访共用这项规则。
+
+```json
+{
+  "sessionId": "visit-retry-01",
+  "firstTurnOnly": true,
+  "scenarioId": "study-room",
+  "message": "现在的预约是怎么登记的？"
+}
+```
+
+**收到错误后先判断是否已绑定。** 绑定成功时响应头有 `X-Session-Id`，MySQL 模式还有 `X-Project-Id`。模型失败时，同步接口的错误 JSON 和流式 `error` 的数据会带回这些标识，即使没有收到过 `delta` 也能恢复。下面是一个示例。
+
+```json
+{
+  "code": "MODEL_ERROR",
+  "message": "模型调用失败，请检查模型配置或稍后再试",
+  "sessionId": "visit-retry-01",
+  "scenarioId": "study-room",
+  "projectId": 7
+}
+```
+
+| 观察到的结果 | 接下来怎么做 |
+| --- | --- |
+| 首轮模型失败，确认没有提交问答 | 沿用原 `sessionId`，带 `firstTurnOnly: true` 重试。若第一次由后端分配 ID，使用错误响应中的值 |
+| 断连或未收到完整响应 | 有项目和会话 ID 时先回查消息。只保留了会话 ID 时，可以带首轮保护重试。没有任何 ID 时先查项目、会话列表，避免盲目重发 |
+| `SESSION_BUSY` | 之前的请求可能仍在处理。等待后回查历史 |
+| `FIRST_TURN_ALREADY_COMMITTED` | 该会话已有完整问答。读取 `GET /api/v1/projects/{projectId}/conversations/{sessionId}/messages` 核对原文。后端不会重放旧回答，也不会再次调用模型 |
+| 联合采访返回 200 且 `analysisStatus=FAILED` 或 `PENDING` | 采访已经成功。按[联合采访指南](agents.md)单独补提取 |
+| 本地引导回复，执行为 `SKIPPED` | 没有写入消息。可换一个业务问题，继续使用首轮保护 |
+
+**后续追问**　保留同一 `sessionId`，省略 `firstTurnOnly` 或传 `false`。即使问题相同，也可以主动再问一轮。只有首轮受此选项保护。服务器不会按消息内容去重，两次都省略会话 ID 仍会新建两段会话。
+
+**输入要求**　参数只放在 JSON 正文中，字段名区分大小写。`firstTurnOnly` 只能是布尔值，启用时必须明确给出 `sessionId`。未知字段、重复字段和 URL 查询参数均在绑定前拒绝。普通聊天的可选 ID 值为 `null` 时仍按省略处理。校验未通过或存在项目、场景冲突时，不返回原会话标识。
+
+MySQL 模式从持久化消息判断首轮是否已提交，重启后仍生效。内存模式仅在本次运行期间生效。单实例中同一会话同时只允许一次生成。多实例并发时数据库阻止重复写入，但可能发生多次模型调用，重试也可能产生费用。
+
 ## 重启后如何继续
 
 1. 在项目列表中找到本次练习，查看它的会话列表，从中取出原来的 `sessionId`。保留了 ID 时可直接跳到第 3 步。
@@ -99,6 +143,7 @@
 | `SESSION_PROJECT_MISMATCH`、`SESSION_SCENARIO_MISMATCH` | 只携带原会话 ID 续聊，或者为另一个项目创建新会话 |
 | `PROJECT_ARCHIVED`、`PROJECT_SCENARIO_UNAVAILABLE` | 恢复项目或原来的场景版本 |
 | `SESSION_BUSY` | 等待当前回复结束，再查历史。多个进程基于同一段历史同时生成回答时，只保留先提交的一轮 |
+| `FIRST_TURN_ALREADY_COMMITTED` | 查看[首轮重试规则](#first-turn)。先核对消息，确认要继续采访时移除首轮选项 |
 | `MODEL_STREAM_INCOMPLETE` | 模型没有正常结束流式回答。已收到的片段仅供临时展示，本轮问答未保存。可用原 `sessionId` 重新提问 |
 | `INCOMPLETE_HISTORY` | 最近的消息序号或角色顺序不完整。检查数据库记录，避免把错误上下文发给模型 |
 | `DATABASE_UNAVAILABLE` | 检查 MySQL 健康状态和连接配置 |

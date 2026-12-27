@@ -1,9 +1,8 @@
 package com.devarena.orchestration;
 
 import com.devarena.common.exception.ApiException;
-import com.devarena.conversation.dto.ChatRequest;
+import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.service.ChatService;
-import com.devarena.conversation.service.ChatSessionService;
 import com.devarena.conversation.vo.ChatResponse;
 import com.devarena.execution.model.ExecutionTrace;
 import com.devarena.orchestration.vo.InterviewResponse;
@@ -19,19 +18,17 @@ import org.springframework.transaction.TransactionException;
 @Profile("mysql")
 public class InterviewOrchestrator {
 
-    private final ChatSessionService sessions;
     private final ChatService chat;
     private final RequirementExtractionService extraction;
 
-    public InterviewOrchestrator(ChatSessionService sessions, ChatService chat, RequirementExtractionService extraction) {
-        this.sessions = sessions;
+    public InterviewOrchestrator(ChatService chat, RequirementExtractionService extraction) {
         this.chat = chat;
         this.extraction = extraction;
     }
 
-    public InterviewResponse interview(ChatRequest request, ExecutionTrace trace) {
-        var session = sessions.resolve(request.sessionId(), request.scenarioId(), request.projectId());
-        var reply = chat.interview(session, request.message(), trace);
+    public InterviewResponse interview(ChatSession session, String message, boolean firstTurnOnly,
+                                       ExecutionTrace trace) {
+        var reply = chat.interview(session, message, firstTurnOnly, trace);
         var response = new ChatResponse(session, reply.content());
         Long through = reply.answerSequence();
         if (through == null) {

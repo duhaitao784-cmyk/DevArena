@@ -1,8 +1,8 @@
-# DevArena V1.0.5 后端架构复盘
+# DevArena 后端架构复盘
 
-基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · 2026-12-27 · [验收结论](backend-acceptance.md) · [接口索引](backend-api.md)
+V1.0.5 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · V1.0.7 复核 · 2026-12-27 · [验收结论](backend-acceptance.md) · [接口索引](backend-api.md)
 
-**建议保留模块化单体和单实例部署。** 当前最有价值的边界是让模型只解释已有事实，让业务服务决定哪些数据生效。V1.0.6 已修复[流式结束判定](backend-acceptance.md#sse)。后续先明确首次会话的重试规则，再逐步收窄评分、报告和工具对实现类的依赖。前端可以先接本地演示模式。
+**建议保留模块化单体和单实例部署。** 当前最有价值的边界是让模型只解释已有事实，让业务服务决定哪些数据生效。V1.0.6 已修复[流式结束判定](backend-acceptance.md#sse)，V1.0.7 已明确[首轮重试规则](backend-acceptance.md#first-turn)。后续可以逐步收窄评分、报告和工具对实现类的依赖。前端可以先接本地演示模式。
 
 ## 从一次采访到一份可回查的评审
 
@@ -31,10 +31,12 @@ flowchart TD
 
 ### 1. 一轮问答在哪个时刻生效
 
-1. [ChatController](../dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 和 [ChatSessionService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatSessionService.java) 先核对场景、项目和会话。MySQL 路径由 [ConversationService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ConversationService.java) 绑定。首次省略两个 ID 时，项目与会话一起提交，早于模型调用。此时模型仍可能失败。
+1. 同步聊天、流式聊天和联合采访共用 [ChatRequest](../dev-arena-server/src/main/java/com/devarena/conversation/dto/ChatRequest.java) 与 [ChatEndpoint](../dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatEndpoint.java)。先校验请求，再委托 [ChatSessionService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatSessionService.java) 核对场景、项目和会话。MySQL 模式通过 [ConversationService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ConversationService.java) 绑定项目与会话，提交后才调用模型。绑定成功后，响应头和错误正文带回可恢复的标识。
 2. [ChatService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 用进程内集合阻止同一会话重入。[ClientAgent](../dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 选择身份设定与当轮话题，使用最近 10 轮完整问答。角色引导可跳过模型和消息写入。[AgentActivity](../dev-arena-server/src/main/java/com/devarena/execution/model/AgentActivity.java) 和 [ExecutionBudget](../dev-arena-server/src/main/java/com/devarena/execution/model/ExecutionBudget.java) 共同核算调用次数、工具、时间及上游报告的用量。
-3. 同步返回完整回答，流式先发 `delta`。正常路径在模型返回后才进入 [MySqlChatStore](../dev-arena-server/src/main/java/com/devarena/conversation/service/MySqlChatStore.java) 的短事务，重新检查项目是否可写并成对追加两条消息。消息序号唯一约束阻止另一个进程把旧回答接到新历史之后。提交完成后再发 `done`。V1.0.6 起，`AgentActivity` 在模型流结束时先核对结束原因。缺失或异常时，`ChatService` 跳过写入，`ChatController` 发送 `error`。仅包含用量的末尾分片仍参与统计。
+3. 同步返回完整回答，流式先发 `delta`。正常路径在模型返回后才进入 [MySqlChatStore](../dev-arena-server/src/main/java/com/devarena/conversation/service/MySqlChatStore.java) 的短事务，重新检查项目是否可写并成对追加两条消息。消息序号唯一约束阻止另一个进程把旧回答接到新历史之后。提交完成后再发 `done`。V1.0.6 起，`AgentActivity` 在模型流结束时先核对结束原因。缺失或异常时，`ChatService` 跳过写入，`ChatEndpoint` 发送 `error`。仅包含用量的末尾分片仍参与统计。
 4. [ExecutionMonitor](../dev-arena-server/src/main/java/com/devarena/execution/ExecutionMonitor.java) 在业务结束后另存执行记录。保存失败只记告警。前端可用 `X-Execution-Id` 排查执行过程，消息和报告是否存在要查对应业务资源。
+
+**首轮保护在哪一层生效**　`firstTurnOnly` 是单次请求的选项，不保存在会话中。`ChatService` 占用会话后，检查同一份 `ChatTurn` 快照中的最后消息序号。序号非零时停止，执行记录里模型调用数为 0。序号为零时仍须在提交时防止其他实例抢先写入。重用现有会话唯一约束和消息序号，不需要新的幂等记录表。双实例并发仍可能各自调用模型，跨实例成本控制需单独处理。
 
 ### 2. 分析员失败为何能单独重试
 
@@ -57,11 +59,11 @@ flowchart TD
 
 ## 编译后的依赖关系
 
-工程有 203 个生产 Java 源文件，约 1.35 万行，另有 64 个测试 Java 源文件（含测试辅助类）。统计按 `com.devarena` 下的 16 个一级包分组，另有根包启动类。所有模块都在同一个 [Maven 工程](../dev-arena-server/pom.xml)中。
+V1.0.7 有 204 个生产 Java 源文件，共 13,656 行，另有 64 个测试 Java 源文件（含测试辅助类）。统计按 `com.devarena` 下的 16 个一级包分组，另有根包启动类。所有模块都在同一个 [Maven 工程](../dev-arena-server/pom.xml)中。
 
 | 模块 | 生产源文件 | 主要职责 | 变更时优先检查 |
 | --- | ---: | --- | --- |
-| `scenario`、`project`、`conversation` | 9 + 7 + 19 | 场景版本、练习生命周期、会话绑定与问答 | 归档、旧场景、历史窗口、并发提交 |
+| `scenario`、`project`、`conversation` | 9 + 7 + 20 | 场景版本、练习生命周期、会话绑定与问答 | 归档、旧场景、首轮重试、历史窗口、并发提交 |
 | `agent`、`orchestration`、`tool` | 17 + 4 + 2 | 三种角色、联合采访、工具授权与证据 | 角色能力、引用来源、分析失败补偿 |
 | `execution`、`evaluation` | 13 + 9 | 执行预算与追踪、固定用例回归 | 上游错误、取消、调用次数、评测与业务数据隔离 |
 | `requirement` | 29 | 草稿、版本、审核、变更申请 | 提取游标、原话去重、审批冲突 |
@@ -76,7 +78,7 @@ flowchart TD
     Select-String 'com\.devarena\..* -> com\.devarena\.'
 ```
 
-仅保留两端都在工程内的引用，内部类按 `$` 前的外部类合并，去掉自引用和重复边。得到 902 条有向类引用，按一级包折叠后剩 83 条跨包引用。其中 13 对包直接双向引用。沿引用路径计算相互可达的分组，最大一组包括 13 个包，只有 `common`、`config`、`evaluation` 在组外。
+仅保留两端都在工程内的引用，内部类按 `$` 前的外部类合并，去掉自引用和重复边。得到 908 条有向类引用，按一级包折叠后剩 83 条跨包引用。其中 13 对包直接双向引用。沿引用路径计算相互可达的分组，最大一组包括 13 个包，只有 `common`、`config`、`evaluation` 在组外。
 
 这些数据包含字段、方法签名、枚举和 SQL 映射类型，反射及外部调用不在范围内。按包合并会放大环路。按外部类单独计算后有 6 组多类互相可达，最大一组为 8 个类。两个 Profile 均成功启动，不能据此推断存在 Spring Bean 循环注入。
 

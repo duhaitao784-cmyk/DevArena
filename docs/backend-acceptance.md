@@ -2,7 +2,11 @@
 
 2026-12-27 · V1.0.5 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · [架构复盘](backend-architecture.md) · [接口索引与前端约定](backend-api.md)
 
-**V1.0.6 已通过[流式回答完整性专项复测](#sse)。** DeepSeek、OpenAI 两个适配器均会拒绝缺少有效结束原因的模型流。首轮重试和会话 ID 的问题仍需单独处理。
+**V1.0.7 已通过[首轮重试专项](#first-turn)。** 绑定后的模型错误会带回原会话和项目标识。使用固定 `sessionId` 和 `firstTurnOnly: true` 可以防止把首轮重试当成追问。未提供会话 ID 的独立请求仍会分别建会话。多实例并发可能重复调用模型。
+
+V1.0.7 在独立副本中用 `mysql-it` 执行 `clean verify`。443 项常规测试和 208 项 MySQL 集成测试全部通过，共 651 项，无失败、错误或跳过。另行回放 26 份示例的 322 个请求及 4 个补充读取，6 组首轮重试和 10 项流式异常检查全部符合预期。两个运行模式下的路由均未改变。
+
+V1.0.6 已通过[流式回答完整性专项复测](#sse)。DeepSeek、OpenAI 两个适配器均会拒绝缺少有效结束原因的模型流。
 
 V1.0.6 在干净副本中执行 `clean verify` 并启用 `mysql-it`。435 项常规测试和 203 项 MySQL 集成测试全部通过，合计 638 项，无失败、错误或跳过。另行回放了 25 份示例的 314 个请求和 4 个补充读取，全部符合预期。启动后的 79 条路由与基线一致。
 
@@ -75,13 +79,33 @@ V1.0.5 中，[AgentActivity](../dev-arena-server/src/main/java/com/devarena/exec
 - 两种适配器另各做了 15 项边界检查。有效 `stop` 后正常关闭连接，即使未发送 `[DONE]` 也能成功。`stop` 后追加正文、重复结束或过滤后再发 `stop` 均拒绝。只有 `stop` 却没有正文的回答仍返回 `MODEL_ERROR`。
 - 上游 500、连接中断和损坏分片均保留 `MODEL_ERROR`。客户端主动取消时记录为 `CANCELLED`，可在原会话重试。
 
-### P2　首轮失败重试或 ID 拼错时，可能意外创建新练习
+<a id="first-turn"></a>
 
-**复现一**　在 `deepseek,mysql` 下让本机模型对同一条消息连续返回两次 HTTP 500。请求省略 `projectId` 和 `sessionId`，后端两次均返回 502 `MODEL_ERROR`，错误体仅有 `code` 和 `message`。数据库新增 2 个项目、2 个会话、0 条消息和 2 条执行记录。换成固定 `sessionId` 连试两次，只增加 1 个项目和 1 个会话，模型恢复后可在原会话写入完整问答。
+### P2　首轮失败重试或 ID 拼错时，可能意外创建新练习（V1.0.7 已提供保护）
 
-**复现二**　已有项目时，把 `sessionId`、`projectId` 拼成 `sessionID`、`projectID`。[ChatRequest](../dev-arena-server/src/main/java/com/devarena/conversation/dto/ChatRequest.java) 接受了消息并按缺省值新建练习，返回 HTTP 200。在该轮测试中响应的项目编号从预期的 3 变成了 4。
+**旧版本复现一**　在 `deepseek,mysql` 下让本机模型对同一条消息连续返回两次 HTTP 500。请求省略 `projectId` 和 `sessionId`，后端两次均返回 502 `MODEL_ERROR`，错误体仅有 `code` 和 `message`。数据库新增 2 个项目、2 个会话、0 条消息和 2 条执行记录。换成固定 `sessionId` 连试两次，只增加 1 个项目和 1 个会话，模型恢复后可在原会话写入完整问答。
 
-**处理建议**　前端先创建并保存项目和会话，再发第一条消息。简化入口至少应复用同一 `sessionId`。连接结果未知时先查询历史，固定会话 ID 仍允许追加多轮问答。后端可在兼容性评估后拒绝聊天请求的未知字段，并在绑定完成后的失败响应中带回可恢复的标识。复测时要求拼写错误不产生业务写入，同一次首轮重试可以找回原练习。
+**旧版本复现二**　已有项目时，把 `sessionId`、`projectId` 拼成 `sessionID`、`projectID`。[ChatRequest](../dev-arena-server/src/main/java/com/devarena/conversation/dto/ChatRequest.java) 接受了消息并按缺省值新建练习，返回 HTTP 200。在该轮测试中响应的项目编号从预期的 3 变成了 4。
+
+#### V1.0.7 复测
+
+[首轮重试专项](../scripts/backend-audit/provider.mjs)对 DeepSeek、OpenAI 两套适配器各测同步聊天、SSE 和联合采访，共 6 组。每组从一条无 ID 的模型失败请求开始，用返回的 `sessionId` 和 `firstTurnOnly: true` 重试。第二次仍失败，第三次经流式接口成功。再从原入口重复提交，核对执行记录和历史。模拟服务运行于本机，无须使用真实模型密钥。
+
+| 验证项 | 实测结果 |
+| --- | --- |
+| 误传 `sessionID`、`projectID` 等字段或 URL 查询参数 | 400 `INVALID_REQUEST`，未建立 SSE。项目、会话、消息和执行记录数量不变，模型调用数为 0 |
+| 首轮失败后连续重试 | 每组只创建 1 个项目、1 个会话。两次失败后仍无消息。成功时保存 2 条消息 |
+| 主动取消、同步超时、流式超时和长度截断 | 两种适配器分别额外测试 4 种情况。未提交时消息数为 0，恢复重试后为 2，重复提交后仍为 2 |
+| 成功响应丢失后重发 | 同步和联合采访返回 409，已建立的 SSE 仅发送 `error`。错误码为 `FIRST_TURN_ALREADY_COMMITTED`。没有重复调用模型、追加消息或重复提取 |
+| 同一会话并发提交首轮 | 单实例中只有 1 次模型调用。另一请求得到 `SESSION_BUSY`。首轮完成后仍可正常追问 |
+| 项目或场景不匹配 | 绑定前拒绝，不返回原会话、项目或执行标识。绑定后生成期间项目被归档时，返回 `PROJECT_ARCHIVED` 和恢复标识，消息没有写入 |
+| 重启与跨实例恢复 | 在一个实例失败后换另一个实例重试，仍只有 1 个项目。后端重启并连接原数据库后能识别已提交的首轮 |
+
+**带数据升级**　用 [V1.0.6](https://github.com/duhaitao784-cmyk/DevArena/tree/9a06b6a48c5d0392511d9d502e1714a3fb4bb594) 的 JAR 分别生成一段已有完整问答的会话和一段模型失败的空会话，再用 V1.0.7 连接原临时库。Flyway 保持 V10，启动后项目、会话、消息和执行数量不变。已有首轮被保护，空会话可重试。两段会话分别追加完整问答后，原有消息未被改写。
+
+额外在共享 MySQL 的两个进程上同时发送受保护的首轮请求。模拟模型收到 2 次请求，最终一次成功、一次 409 `SESSION_BUSY`，只保存了一轮。单实例运行可以避免这次额外模型调用。详见[重试与使用边界](projects.md#first-turn)。
+
+用 [chat-retry.http](../dev-arena-server/chat-retry.http) 可离线演练成功响应丢失、字段拼错和后续正常追问。
 
 ### 联调与部署边界
 
@@ -127,9 +151,12 @@ node .\scripts\backend-audit\run.mjs
 
 # V1.0.6 流式异常专项，预期 10 项通过，退出码为 0
 node .\scripts\backend-audit\run.mjs --check-stream-end
+
+# V1.0.7 首轮重试专项，预期 6 组通过，退出码为 0
+node .\scripts\backend-audit\run.mjs --check-first-turn
 ```
 
 - 常规与集成结果分别在 `dev-arena-server/target/surefire-reports` 和 `failsafe-reports`。首次构建可能需要下载依赖或镜像。回放脚本只使用本机 `mysql:8.4`，若缺少可先执行 `docker pull mysql:8.4`。
 - [回放入口](../scripts/backend-audit/run.mjs)会单独启动临时 MySQL、回环地址上的 JAR 和模拟服务。默认回放还会启动仓库学员应用。自动选择端口，正常退出时关闭这些进程并移除临时容器。不读取项目 `.env`，不连接开发库，不需要模型密钥。请仅在可信检出上运行，脚本会执行仓库内的 HTTP Client 响应断言。
-- 25 份示例中有 236 个请求带响应脚本，其余由[回放器](../scripts/backend-audit/examples.mjs)检查状态、预期错误和关键业务结果。`project-feedback-live.http` 在回放中指向本机模拟模型，直接在 IDEA 执行该文件可能产生费用。
-- 迁移分段验证、并发双实例、故障注入和长记录读数为本次额外实验。默认脚本只重跑示例和 4 个补充读取，流式异常用独立参数复测。
+- 26 份示例中有 244 个请求带响应脚本，其余由[回放器](../scripts/backend-audit/examples.mjs)检查状态、预期错误和关键业务结果。`project-feedback-live.http` 在回放中指向本机模拟模型，直接在 IDEA 执行该文件可能产生费用。
+- 迁移分段验证、并发双实例、故障注入和长记录读数为本次额外实验。默认脚本只重跑示例和 4 个补充读取，首轮重试与流式异常分别用独立参数复测。

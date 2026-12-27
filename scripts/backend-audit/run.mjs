@@ -9,15 +9,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkDemoReads, replay } from './examples.mjs';
-import { checkStreamEnd, createProvider } from './provider.mjs';
+import { checkFirstTurn, checkStreamEnd, createProvider } from './provider.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-    console.log('node scripts/backend-audit/run.mjs [--check-stream-end]');
-    console.log('默认回放全部 .http 文件。加选项时检查两种模型的流式结束状态、用量、历史与重试。');
+    console.log('node scripts/backend-audit/run.mjs [--check-stream-end | --check-first-turn]');
+    console.log('默认回放全部 .http 文件。--check-stream-end 检查流式结束状态与用量。');
+    console.log('--check-first-turn 检查首轮失败恢复、重复提交和字段校验。两种专项都使用本机模拟模型。');
     process.exit(0);
 }
-assert(!args.length || args.length === 1 && args[0] === '--check-stream-end', '不支持的参数，使用 --help 查看');
+const checks = new Map([['--check-stream-end', checkStreamEnd], ['--check-first-turn', checkFirstTurn]]);
+assert(!args.length || args.length === 1 && checks.has(args[0]), '不支持的参数，使用 --help 查看');
 const root = resolve(import.meta.dirname, '../..');
 const directory = join(root, 'dev-arena-server');
 const target = join(directory, 'target');
@@ -111,7 +113,7 @@ async function audit() {
         let failures = 0;
         for (const name of ['deepseek', 'openai']) {
             const app = await serve(name + ',mysql');
-            failures += await checkStreamEnd(origin, name, mock);
+            failures += await checks.get(args[0])(origin, name, mock);
             await stop(app.child);
         }
         if (failures) process.exitCode = 1;
