@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/evaluations")
+@RequestMapping(value = "/api/v1/evaluations",
+        produces = {"application/json", "application/*+json"})
 public class EvaluationController {
 
     private final EvaluationService evaluations;

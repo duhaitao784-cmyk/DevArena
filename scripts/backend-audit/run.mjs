@@ -10,16 +10,19 @@ import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkDemoReads, replay } from './examples.mjs';
 import { checkFirstTurn, checkStreamEnd, createProvider } from './provider.mjs';
+import { checkWeb, checkWebChat } from './web.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-    console.log('node scripts/backend-audit/run.mjs [--check-stream-end | --check-first-turn]');
+    console.log('node scripts/backend-audit/run.mjs [--check-stream-end | --check-first-turn | --check-web]');
     console.log('默认回放全部 .http 文件。--check-stream-end 检查流式结束状态与用量。');
     console.log('--check-first-turn 检查首轮失败恢复、重复提交和字段校验。两种专项都使用本机模拟模型。');
+    console.log('--check-web 使用本地演示模式检查跨域、错误、流式聊天和文件下载。');
     process.exit(0);
 }
 const checks = new Map([['--check-stream-end', checkStreamEnd], ['--check-first-turn', checkFirstTurn]]);
-assert(!args.length || args.length === 1 && checks.has(args[0]), '不支持的参数，使用 --help 查看');
+assert(!args.length || args.length === 1 && (checks.has(args[0]) || args[0] === '--check-web'),
+    '不支持的参数，使用 --help 查看');
 const root = resolve(import.meta.dirname, '../..');
 const directory = join(root, 'dev-arena-server');
 const target = join(directory, 'target');
@@ -109,6 +112,16 @@ async function audit() {
         '--spring.ai.openai.base-url=' + provider + '/v1', '--devarena.evaluation.allow-live=false'
     ], /Started DevArenaApplication in/);
 
+    if (args[0] === '--check-web') {
+        const demo = await serve('demo');
+        await checkWeb(origin);
+        await stop(demo.child);
+        const app = await serve('demo,mysql');
+        await checkWebChat(origin);
+        await stop(app.child);
+        assert.equal(mock.calls, 0);
+        return;
+    }
     if (args.length) {
         let failures = 0;
         for (const name of ['deepseek', 'openai']) {

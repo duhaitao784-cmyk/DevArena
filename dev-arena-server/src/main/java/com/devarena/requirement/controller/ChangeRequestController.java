@@ -24,7 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @Profile("mysql")
-@RequestMapping("/api/v1/projects/{projectId}/change-requests")
+@RequestMapping(value = "/api/v1/projects/{projectId}/change-requests",
+        produces = {"application/json", "application/*+json"})
 public class ChangeRequestController {
 
     private final ChangeRequestService requests;

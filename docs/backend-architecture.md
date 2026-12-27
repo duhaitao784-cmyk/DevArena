@@ -1,8 +1,8 @@
 # DevArena 后端架构复盘
 
-V1.0.5 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · V1.0.7 复核 · 2026-12-27 · [验收结论](backend-acceptance.md) · [接口索引](backend-api.md)
+V1.0.5 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · V1.0.8 复核 · 2026-12-28 · [验收结论](backend-acceptance.md) · [接口索引](backend-api.md)
 
-**建议保留模块化单体和单实例部署。** 当前最有价值的边界是让模型只解释已有事实，让业务服务决定哪些数据生效。V1.0.6 已修复[流式结束判定](backend-acceptance.md#sse)，V1.0.7 已明确[首轮重试规则](backend-acceptance.md#first-turn)。后续可以逐步收窄评分、报告和工具对实现类的依赖。前端可以先接本地演示模式。
+**建议保留模块化单体和单实例部署。** 当前最有价值的边界是让模型只解释已有事实，让业务服务决定哪些数据生效。V1.0.6 已修复[流式结束判定](backend-acceptance.md#sse)，V1.0.7 已明确[首轮重试规则](backend-acceptance.md#first-turn)。后续可以逐步收窄评分、报告和工具对实现类的依赖。V1.0.8 已支持[本机网页直连](web-integration.md)。
 
 ## 从一次采访到一份可回查的评审
 
@@ -28,6 +28,12 @@ flowchart TD
     K --> M["保存评审快照"]
     M --> N["对比两份历史报告并导出"]
 ```
+
+### 请求进入业务逻辑之前
+
+[ApiCorsConfig](../dev-arena-server/src/main/java/com/devarena/config/ApiCorsConfig.java) 在 Spring MVC 匹配路由前处理 `/api/v1/**` 的跨域请求。预检到此结束。实际请求继续匹配，允许的网页即使遇到 404、405 或 406 也能读到错误。通知回调位于该路径之外。
+
+写接口通过 `produces` 声明返回类型。[WebConfig](../dev-arena-server/src/main/java/com/devarena/config/WebConfig.java) 从客户端提供的候选格式中排除权重为零或要求非 UTF-8 编码的项。这样在绑定会话、调用模型或保存数据前就能判断是否支持所需格式。[GlobalExceptionHandler](../dev-arena-server/src/main/java/com/devarena/common/exception/GlobalExceptionHandler.java) 为常见 HTTP 错误保留状态和提示头，返回 `code` 与 `message`。已经开流的错误仍通过 SSE 事件发送。
 
 ### 1. 一轮问答在哪个时刻生效
 
@@ -59,7 +65,7 @@ flowchart TD
 
 ## 编译后的依赖关系
 
-V1.0.7 有 204 个生产 Java 源文件，共 13,656 行，另有 64 个测试 Java 源文件（含测试辅助类）。统计按 `com.devarena` 下的 16 个一级包分组，另有根包启动类。所有模块都在同一个 [Maven 工程](../dev-arena-server/pom.xml)中。
+V1.0.8 有 205 个生产 Java 源文件，共 13,824 行，另有 66 个测试 Java 源文件（含测试辅助类）。统计按 `com.devarena` 下的 16 个一级包分组，另有根包启动类。所有模块都在同一个 [Maven 工程](../dev-arena-server/pom.xml)中。
 
 | 模块 | 生产源文件 | 主要职责 | 变更时优先检查 |
 | --- | ---: | --- | --- |
@@ -69,7 +75,7 @@ V1.0.7 有 204 个生产 Java 源文件，共 13,656 行，另有 64 个测试 J
 | `requirement` | 29 | 草稿、版本、审核、变更申请 | 提取游标、原话去重、审批冲突 |
 | `integration`、`acceptance`、`incident` | 19 + 18 + 23 | 本机应用协议、验收、演练及清理 | 业务拒绝、结果不明、基线失效 |
 | `review`、`scoring` | 16 + 6 | 复盘、时间线、评分与报告 | 快照兼容、时间边界、待评区间 |
-| `common`、`config` | 7 + 4 | 错误、序列化、持久化基础类型、模型装配 | 公共协议和 Profile 差异 |
+| `common`、`config` | 7 + 5 | 跨域策略、错误、序列化、持久化基础类型、模型装配 | HTTP 错误、响应格式及 Profile 差异 |
 
 在后端目录构建后，用 JDK 21 的 `jdeps` 读取类引用。
 
@@ -78,7 +84,7 @@ V1.0.7 有 204 个生产 Java 源文件，共 13,656 行，另有 64 个测试 J
     Select-String 'com\.devarena\..* -> com\.devarena\.'
 ```
 
-仅保留两端都在工程内的引用，内部类按 `$` 前的外部类合并，去掉自引用和重复边。得到 908 条有向类引用，按一级包折叠后剩 83 条跨包引用。其中 13 对包直接双向引用。沿引用路径计算相互可达的分组，最大一组包括 13 个包，只有 `common`、`config`、`evaluation` 在组外。
+仅保留两端都在工程内的引用，内部类按 `$` 前的外部类合并，去掉自引用和重复边。得到 910 条有向类引用，按一级包折叠后剩 85 条跨包引用。其中 13 对包直接双向引用。沿引用路径计算相互可达的分组，最大一组包括 13 个包，只有 `common`、`config`、`evaluation` 在组外。
 
 这些数据包含字段、方法签名、枚举和 SQL 映射类型，反射及外部调用不在范围内。按包合并会放大环路。按外部类单独计算后有 6 组多类互相可达，最大一组为 8 个类。两个 Profile 均成功启动，不能据此推断存在 Spring Bean 循环注入。
 
@@ -94,7 +100,7 @@ V1.0.7 有 204 个生产 Java 源文件，共 13,656 行，另有 64 个测试 J
 
 ## 部署和演进顺序
 
-1. **前端首次接入。** 使用 `demo,mysql` 单实例和同源代理。先交付“创建练习 → 采访 → 回查消息 → 提取草稿 → 核对原话”这条链路。把失败重试、SSE 中止、旧版本提交和 `200 + BLOCKED` 纳入联调验收。
+1. **前端首次接入。** 使用 `demo,mysql` 单实例，允许指定的本机页面直连，或使用同源代理。先交付“创建练习 → 采访 → 回查消息 → 提取草稿 → 核对原话”这条链路。把失败重试、SSE 中止、旧版本提交和 `200 + BLOCKED` 纳入联调验收。
 2. **开放真实模型前。** 保留两套适配器共用的[流式异常回归检查](backend-acceptance.md#sse)。模型额度按请求计算，需另行定义每个用户的累计限额。
 3. **多人使用前。** 当前配置只监听本机，项目按 ID 定位，模型角色的工具限制和项目关联校验不能代替用户身份与项目成员授权。先明确账户、项目归属、访问控制与日志保留策略。保持学员应用和回调在专用训练环境内。
 4. **多实例前。** 实测两个 JVM 同会话并发触发两次模拟上游调用，最终一个 200、一个 409，仅一轮写入。[ChatService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java)、[RequirementExtractionService](../dev-arena-server/src/main/java/com/devarena/requirement/service/RequirementExtractionService.java)、[ProjectReviewerAgent](../dev-arena-server/src/main/java/com/devarena/agent/reviewer/ProjectReviewerAgent.java) 和 [ProjectRunGuard](../dev-arena-server/src/main/java/com/devarena/acceptance/ProjectRunGuard.java) 的互斥状态都在进程内。若需横向扩展，先为高成本请求设计可查询的操作编号及有期限的执行权，安排通知回调路由，再做双实例和进程中断复测。

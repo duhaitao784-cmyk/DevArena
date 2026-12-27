@@ -20,7 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @Profile("mysql")
-@RequestMapping("/api/v1/projects/{projectId}/integration")
+@RequestMapping(value = "/api/v1/projects/{projectId}/integration",
+        produces = {"application/json", "application/*+json"})
 public class IntegrationController {
 
     private final IntegrationService integrations;

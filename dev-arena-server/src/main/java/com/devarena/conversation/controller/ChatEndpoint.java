@@ -13,6 +13,7 @@ import com.devarena.execution.model.ExecutionTrace;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.codec.ServerSentEvent;
@@ -61,6 +62,8 @@ public class ChatEndpoint {
     Flux<ServerSentEvent<Object>> stream(ChatRequest request, HttpServletResponse response,
                                          BiFunction<ChatSession, ExecutionTrace, Flux<String>> task) {
         var session = bind(request, response);
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store, no-transform");
+        response.setHeader("X-Accel-Buffering", "no");
         return monitor.stream(session, response, trace -> task.apply(session, trace))
                 .map(text -> event("delta", new ChatResponse(session, text)))
                 .concatWithValues(event("done", new ChatResponse(session, "")))

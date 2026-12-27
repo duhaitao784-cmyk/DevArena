@@ -23,7 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @Profile("mysql")
-@RequestMapping("/api/v1/projects/{projectId}")
+@RequestMapping(value = "/api/v1/projects/{projectId}",
+        produces = {"application/json", "application/*+json"})
 public class CoverageController {
 
     private static final String CASES = "/requirements/{requirementId}/acceptance-cases";

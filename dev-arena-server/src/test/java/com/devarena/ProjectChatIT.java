@@ -25,6 +25,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -47,6 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** 真 MySQL + 本机模拟的 DeepSeek HTTP 服务，覆盖模型实际收到的消息。 */
 @SpringBootTest(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room",
+        "DEVARENA_CORS_ALLOWED_ORIGINS=https://web.example.org",
         "spring.ai.retry.backoff.initial-interval=10ms"})
 @AutoConfigureMockMvc
 @ActiveProfiles({"deepseek", "mysql"})
@@ -204,6 +206,33 @@ class ProjectChatIT extends MySqlIntegrationTestSupport {
         postJson(CHAT, Map.of("sessionId", id, "message", "重新聊"), 200);
         assertThat(provider.lastRequest().get("messages").size()).isEqualTo(2);
         assertThat(read(path).size()).isEqualTo(2);
+    }
+
+    @Test
+    void rejectsUntrustedOriginsAndUnsupportedAcceptBeforeWritesOrModelCalls() throws Exception {
+        var before = counts();
+        int calls = provider.requestCount();
+        for (String path : List.of(PROJECTS, CHAT, CHAT + "/stream", INTERVIEW)) {
+            var body = path.equals(PROJECTS) ? Map.of("name", "跨域测试", "scenarioId", "study-room")
+                    : Map.of("message", "我想了解自习室的预约流程");
+            var bytes = json.writeValueAsBytes(body);
+            mvc.perform(post(path).header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                            .contentType(MediaType.APPLICATION_JSON).content(bytes))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CORS_REJECTED"));
+            String type = path.endsWith("/stream") ? "text/event-stream" : "application/json";
+            for (String accept : List.of("application/xml", type + ";charset=UTF-16")) {
+                var rejected = mvc.perform(post(path).header(HttpHeaders.ORIGIN, "https://web.example.org")
+                                .contentType(MediaType.APPLICATION_JSON).content(bytes).accept(accept))
+                        .andExpect(status().isNotAcceptable()).andExpect(jsonPath("$.code").value("NOT_ACCEPTABLE"))
+                        .andExpect(request().asyncNotStarted()).andReturn().getResponse();
+                assertThat(rejected.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+                        .isEqualTo("https://web.example.org");
+                assertThat(rejected.getHeaderNames())
+                        .doesNotContain("X-Session-Id", "X-Project-Id", ExecutionMonitor.HEADER);
+            }
+        }
+        assertThat(counts()).isEqualTo(before);
+        assertThat(provider.requestCount()).isEqualTo(calls);
     }
 
     @Test

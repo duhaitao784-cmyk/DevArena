@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @Profile("mysql")
-@RequestMapping("/api/v1/workflows")
+@RequestMapping(value = "/api/v1/workflows",
+        produces = {"application/json", "application/*+json"})
 public class WorkflowController {
 
     private final InterviewOrchestrator interviews;

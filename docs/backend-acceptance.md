@@ -1,6 +1,10 @@
 # DevArena 后端功能验收
 
-2026-12-27 · V1.0.5 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · [架构复盘](backend-architecture.md) · [接口索引与前端约定](backend-api.md)
+2026-12-27 · V1.0.5 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · 2026-12-28 V1.0.8 复核 · [架构复盘](backend-architecture.md) · [接口索引与前端约定](backend-api.md)
+
+**V1.0.8 已通过[浏览器联调](web-integration.md)专项。** 受信任的本机网页能直接读取 API 错误、流式回答和下载信息。
+
+V1.0.8 在独立副本中用 `mysql-it` 执行 `clean verify`。473 项常规测试和 209 项 MySQL 集成测试全部通过，合计 682 项，无失败、错误或跳过。另行回放了 26 份示例中的 322 个请求及 4 个补充读取。6 组首轮重试、10 项流式异常和 6 项客户端解析测试全部通过。两个运行模式下的路由保持不变。
 
 **V1.0.7 已通过[首轮重试专项](#first-turn)。** 绑定后的模型错误会带回原会话和项目标识。使用固定 `sessionId` 和 `firstTurnOnly: true` 可以防止把首轮重试当成追问。未提供会话 ID 的独立请求仍会分别建会话。多实例并发可能重复调用模型。
 
@@ -107,12 +111,21 @@ V1.0.5 中，[AgentActivity](../dev-arena-server/src/main/java/com/devarena/exec
 
 用 [chat-retry.http](../dev-arena-server/chat-retry.http) 可离线演练成功响应丢失、字段拼错和后续正常追问。
 
+### V1.0.8 浏览器联调复测
+
+在 [V1.0.7](https://github.com/duhaitao784-cmyk/DevArena/tree/4d3ae8ea6069293f9f27115e9fd073f3f46c51be) 上，浏览器的跨域预检返回 200 却没有允许来源。未知接口有时返回 HTML，流式接口方法错误时响应体可能为空。同步聊天要求 `Accept: application/xml` 时还复现了先保存回答、再返回 406 的情况。
+
+- **来源和错误。** 在独立端口验证默认来源、清空列表与自定义来源。项目根目录和后端目录启动时均能读取临时 `.env` 中的来源。允许的网页能读到常见 HTTP 错误的 JSON，405 保留 `Allow`，415 提供 `Accept`。回调不返回跨域许可。`--check-web` 覆盖预检、10 条错误用例、真实 HTTP 流、消息回查与下载响应头。
+- **逐条检查路由。** 在启用 MySQL 的临时实例上，对 `/api/v1` 下的 78 条路由分别验证允许的预检、未授权来源和错误方法。25 个写接口各用 XML、UTF-16、零权重和纯文本进行测试，100 次均返回 406 `NOT_ACCEPTABLE`。检查结束时，项目、会话、消息和执行记录仍为零。
+- **网页实际读取。** 用独立的 Edge 159 测试配置，在同一台机器的不同回环端口运行网页和后端，完成 19 项检查。允许的页面读到分段回答、会话和执行标识、重复提交错误、报告位置与下载文件名。另一个端口上的页面无法读取列表、提交聊天或开流。测试没有使用外部模型或代理。
+- **带数据升级。** 先在 V1.0.7 临时 MySQL 库中保存一轮问答，再启动 V1.0.8。Flyway 保持 V10。向建项、同步聊天、流式聊天和联合采访分别发送来源不允许、只接受 XML、只接受 UTF-16 的请求，12 次均未增加项目、会话、消息或执行记录。集成测试另行确认模拟模型请求次数不变。受保护的首轮重发返回 409，流式追问后原有两条消息保持不变，共有四条消息。
+
 ### 联调与部署边界
 
 | 实测条件 | 观察 | 处理建议 |
 | --- | --- | --- |
-| 从 `http://localhost:5173` 对 `/api/v1/chat` 发起 JSON POST 的 OPTIONS 预检 | 200，缺少 `Access-Control-Allow-Origin` | 开发期用同源代理。若改为跨域部署，验证允许的源、方法、响应头和流式转发。 |
-| 不启用 MySQL 时读项目，以及 GET 请求访问仅支持 POST 的聊天接口 | 404 和 405 均返回框架默认错误格式。非法 JSON 返回 400 `INVALID_REQUEST` | 前端解析错误时保留 HTTP 状态兜底。后续统一常见框架错误外形。 |
+| 从 `http://localhost:5173` 对 `/api/v1/chat` 发起跨域预检 | V1.0.8 返回 200 和匹配的 `Access-Control-Allow-Origin` | 页面换端口后更新 `DEVARENA_CORS_ALLOWED_ORIGINS`，或用同源代理。 |
+| 不启用 MySQL 时读项目，以及 GET 访问聊天接口 | V1.0.8 分别返回 404 `ENDPOINT_NOT_FOUND`、405 `METHOD_NOT_ALLOWED`。非法 JSON 仍返回 400 `INVALID_REQUEST` | 读取 `code` 与 `message`，网络异常和代理错误另行处理。 |
 | 同一实例、同会话仍在生成 | 并发同步请求 409 `SESSION_BUSY`，流式收到 `error`。仅 1 次模型调用。取消后可继续 | 同一会话在途时禁用重复提交，异常后保留草稿。 |
 | 两个实例共用 MySQL，同时对同一会话提问 | 模拟模型收到 2 次请求。最终 1 次成功、1 次 409，只增加 2 条消息。生成中归档时，迟到的写入被拒 | 目前保持单实例。多实例前补齐跨进程并发控制。 |
 | 同一实例、同项目同时执行两次验收 | 1 次通过、1 次 409 `ACCEPTANCE_IN_PROGRESS`。两项目共用示例端口时，5 对并行验收均通过并清理 | 示例应用按项目隔离。新接入应用也要验证同样的隔离能力。 |
@@ -154,9 +167,13 @@ node .\scripts\backend-audit\run.mjs --check-stream-end
 
 # V1.0.7 首轮重试专项，预期 6 组通过，退出码为 0
 node .\scripts\backend-audit\run.mjs --check-first-turn
+
+# V1.0.8 跨域、HTTP 错误和浏览器示例解析
+node .\scripts\backend-audit\run.mjs --check-web
+node --test .\dev-arena-examples\web-client\chat.test.mjs
 ```
 
 - 常规与集成结果分别在 `dev-arena-server/target/surefire-reports` 和 `failsafe-reports`。首次构建可能需要下载依赖或镜像。回放脚本只使用本机 `mysql:8.4`，若缺少可先执行 `docker pull mysql:8.4`。
 - [回放入口](../scripts/backend-audit/run.mjs)会单独启动临时 MySQL、回环地址上的 JAR 和模拟服务。默认回放还会启动仓库学员应用。自动选择端口，正常退出时关闭这些进程并移除临时容器。不读取项目 `.env`，不连接开发库，不需要模型密钥。请仅在可信检出上运行，脚本会执行仓库内的 HTTP Client 响应断言。
 - 26 份示例中有 244 个请求带响应脚本，其余由[回放器](../scripts/backend-audit/examples.mjs)检查状态、预期错误和关键业务结果。`project-feedback-live.http` 在回放中指向本机模拟模型，直接在 IDEA 执行该文件可能产生费用。
-- 迁移分段验证、并发双实例、故障注入和长记录读数为本次额外实验。默认脚本只重跑示例和 4 个补充读取，首轮重试与流式异常分别用独立参数复测。
+- 迁移分段、并发双实例、故障注入、长记录读数、带数据升级、逐条检查路由和 Edge 浏览器检查为额外实验。默认脚本只重跑示例和 4 个补充读取。`--check-web` 使用 Node.js 显式发送来源和预检头，真实浏览器仍需单独验证。

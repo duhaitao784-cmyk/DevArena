@@ -1,6 +1,6 @@
-# DevArena V1.0.7 后端接口索引
+# DevArena V1.0.8 后端接口索引
 
-供本机 Web 工作台联调使用。V1.0.7 保留现有路由，同步对话、流式对话和联合采访新增[首轮重试保护](projects.md#first-turn)。另见[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 Web 工作台联调使用。V1.0.8 保留现有路由，支持[跨域访问和流式聊天](web-integration.md)，统一了常见 HTTP 错误的 JSON 格式。另见[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
 从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、79 条路由，含 53 个 GET、21 个 POST、2 个 PUT、2 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 78 条。最后一条由学员应用回调，浏览器不应直接调用。
 
@@ -13,11 +13,11 @@
 
 | 场景 | 客户端处理 |
 | --- | --- |
-| 本机双端口 | 开发服务器将 `/api` 同源代理到 `http://127.0.0.1:8080`。保留流式响应、状态码以及 `X-Session-Id`、`X-Project-Id`、`X-Execution-Id`、`X-Report-Id`、`Location`。服务端口按实际配置修改。 |
+| 本机双端口 | 默认允许 `http://localhost:5173` 与 `http://127.0.0.1:5173` 直接访问 `http://127.0.0.1:8080/api/v1`。在后端 `.env` 用 `DEVARENA_CORS_ALLOWED_ORIGINS` 替换来源列表，留空关闭跨域。也可使用同源代理并保留状态、响应头和流式正文。 |
 | 创建练习 | 优先新建项目和会话并保存数字 `projectId` 和字符串 `sessionId`。直接聊天时先在客户端生成并保存会话 ID。请求字段只放在 JSON 正文中。字段名拼错或携带查询参数均返回 400 `INVALID_REQUEST`。 |
 | 首轮提交及重试 | 首次和重试都传同一 `sessionId`、`firstTurnOnly: true`。`SESSION_BUSY` 表示仍有竞争，`FIRST_TURN_ALREADY_COMMITTED` 表示会话已有完整问答。先回查历史。主动追问时移除首轮选项。 |
 | 找回绑定 | 绑定后从 `X-Session-Id` 和 MySQL 模式下的 `X-Project-Id` 取回标识。同步错误和 SSE `error` 中也有 `sessionId`、`scenarioId` 及可用的 `projectId`。绑定前失败不带这些信息。 |
-| 通过 POST 接收 SSE | 用 `fetch` 发送 JSON 和 `Accept: text/event-stream`。先判断状态和 Content-Type，再跨网络分块拼完整事件。`delta` 只更新临时文本，收到 `done` 后确认完成。收到 `error` 或断连时回查历史。 |
+| 通过 POST 接收 SSE | 用 [`fetch` 示例](../dev-arena-examples/web-client/chat.mjs) 发送 JSON 和 `Accept: text/event-stream`。先判断状态和 Content-Type，再跨网络分块拼完整事件。`delta` 只更新临时文本，收到 `done` 后确认完成。收到 `error` 或断连时回查历史。 |
 | 流式回答未完成 | `MODEL_STREAM_INCOMPLETE` 表示生成结束原因缺失、异常或冲突。`OUTPUT_TOKEN_LIMIT` 表示输出被截断。这两种情况都不提交本轮问答，不会再发 `done`。重试时沿用原 `sessionId`。 |
 | 采访和需求提取 | 一次提交选 `chat`、`chat/stream`、`workflows/interview` 之一。联合采访返回 200 后仍需判断 `analysisStatus`。`FAILED` 时保留已提交的回答，按会话补提取。`PENDING` 或 `hasMore=true` 时可继续分批处理，`SKIPPED` 时无须重发问题。 |
 | 分页 | 项目等列表使用 `offset/limit`。消息使用 `after=sequenceNo`。时间线和报告列表使用各自的 `nextAfter`，前者从旧到新，后者从新到旧。切换筛选清空游标。 |
@@ -25,7 +25,7 @@
 | 执行结果 | HTTP 200 仍可能表示 `BLOCKED`、`FAILED` 或 `SKIPPED`。验收和演练须同时查看 `cleanup.status`。`REVIEW_REQUIRED` 时先核对待清理项。 |
 | 评分和评语 | 仅 `SCORED` 显示正式分数。`PARTIAL` 用 `range.minimum` 至 `range.maximum`。保留无证据、待核查和不支持三种状态。`feedback` 用 `{}` 生成本地评语，`LIVE` 可能计费。读取报告和导出使用 GET。 |
 | 保存结果不明 | 对 `ACCEPTANCE_SAVE_FAILED`、`INCIDENT_SAVE_FAILED` 保留 `report.runId` 和报告，对 `PROJECT_REPORT_SAVE_FAILED` 保留 `reportId` 和 `feedback`。按编号查询后再决定是否重做，禁止自动重复提交。 |
-| 错误兜底 | 业务错误通常是 `code/message`。框架默认 404、405 可能只有 `timestamp/status/error/path`。按 HTTP 状态和响应类型兜底，有执行编号时一并展示。 |
+| 错误处理 | 常见 HTTP 错误和业务错误都提供 `code` 和 `message`，另有会话或报告信息时需保留。404 `ENDPOINT_NOT_FOUND` 表示路由不存在或未启用，业务资源缺失仍用各自的错误码。405 查看 `Allow`，406 检查 `Accept`，415 检查 `Content-Type`。网络拦截和代理异常时可能没有可读的 JSON。 |
 
 ## 场景与对话（7）
 

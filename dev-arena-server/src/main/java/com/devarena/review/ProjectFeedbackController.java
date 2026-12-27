@@ -50,7 +50,8 @@ public class ProjectFeedbackController {
         this.reports = reports;
     }
 
-    @PostMapping(path = "/api/v1/projects/{projectId}/review/feedback", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(path = "/api/v1/projects/{projectId}/review/feedback", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = {"application/json", "application/*+json"})
     public ProjectFeedback feedback(@PathVariable @Positive long projectId, @RequestBody byte[] body,
                                     @RequestParam MultiValueMap<String, String> params, HttpServletResponse response) {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");

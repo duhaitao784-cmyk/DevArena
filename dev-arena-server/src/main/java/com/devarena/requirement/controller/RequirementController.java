@@ -38,7 +38,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @Profile("mysql")
-@RequestMapping("/api/v1/projects/{projectId}/requirements")
+@RequestMapping(value = "/api/v1/projects/{projectId}/requirements",
+        produces = {"application/json", "application/*+json"})
 public class RequirementController {
 
     private final RequirementExtractionService extraction;
@@ -75,7 +76,7 @@ public class RequirementController {
         return requirements.list(projectId, status, offset, limit);
     }
 
-    @GetMapping("/document")
+    @GetMapping(value = "/document", produces = "text/markdown")
     public ResponseEntity<String> document(@PathVariable @Positive long projectId) {
         var attachment = ContentDisposition.attachment().filename("project-" + projectId + "-requirements.md").build();
         return ResponseEntity.ok()

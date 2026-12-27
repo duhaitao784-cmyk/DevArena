@@ -22,9 +22,11 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 ## 后端验收与联调
 
+V1.0.8 支持[浏览器直接调用后端](docs/web-integration.md)。本机网页使用 `http://localhost:5173` 或 `http://127.0.0.1:5173` 时无需改配置。用[流式聊天示例](dev-arena-examples/web-client/chat.mjs)可以逐段显示回答、读取会话编号和处理断线。使用其他端口时，在后端 `.env` 中设置 `DEVARENA_CORS_ALLOWED_ORIGINS` 并重启。
+
 V1.0.7 新增[首轮重试保护](docs/projects.md#first-turn)。客户端提前保留 `sessionId` 并发送 `firstTurnOnly: true`，即可在失败后找回原项目。首轮已经提交时，重发请求不会再次生成或保存回答。可用 `demo,mysql` 在 IDEA 中运行 [8 步重试练习](dev-arena-server/chat-retry.http)。
 
-[后端功能验收](docs/backend-acceptance.md)记录了 V1.0.5 基线、[流式结束](docs/backend-acceptance.md#sse)和[首轮重试](docs/backend-acceptance.md#first-turn)复测结果。接入 Web 工作台时，先看[接口索引](docs/backend-api.md)中的运行模式、错误处理与请求示例。各模块怎样协作、哪些操作需要单实例以及如何演进，见[架构复盘](docs/backend-architecture.md)。
+[后端功能验收](docs/backend-acceptance.md)记录了 V1.0.5 基线、[流式结束](docs/backend-acceptance.md#sse)、[首轮重试](docs/backend-acceptance.md#first-turn)与浏览器联调的复测结果。接入 Web 工作台时，先看[接口索引](docs/backend-api.md)中的运行模式、错误处理与请求示例。各模块怎样协作、哪些操作需要单实例以及如何演进，见[架构复盘](docs/backend-architecture.md)。
 
 ## 启动本地演示
 

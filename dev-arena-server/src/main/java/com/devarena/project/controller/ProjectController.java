@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @Profile("mysql")
-@RequestMapping("/api/v1/projects")
+@RequestMapping(value = "/api/v1/projects",
+        produces = {"application/json", "application/*+json"})
 public class ProjectController {
 
     private final ProjectService projects;

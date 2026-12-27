@@ -3,6 +3,8 @@ server:
   port: 8080
 
 devarena:
+  cors:
+    allowed-origins: ${DEVARENA_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
   integration:
     # 仅访问允许端口上的固定清单和业务路径。超时分别作用于每次 HTTP 请求。
     allowed-ports: ${DEVARENA_INTEGRATION_ALLOWED_PORTS:8081}

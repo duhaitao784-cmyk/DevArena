@@ -30,7 +30,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @Profile("mysql")
-@RequestMapping("/api/v1/projects/{projectId}/incidents")
+@RequestMapping(value = "/api/v1/projects/{projectId}/incidents",
+        produces = {"application/json", "application/*+json"})
 public class IncidentRunController {
 
     private final IncidentRunService service;
