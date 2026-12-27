@@ -6,7 +6,7 @@
 GET {{baseUrl}}/evaluations/cases
 
 > {%
-    client.assert(response.status === 200 && response.body.length === 25, "请确认已启动 V1.0.3 后端");
+    client.assert(response.status === 200 && response.body.length === 25, "请确认后端已加载 25 个固定用例");
     client.assert(response.body.every(item => !item.expected && !item.reply), "目录应仅包含公开字段");
 %}
 

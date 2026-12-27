@@ -6,7 +6,7 @@ V0.6.4 的 `booking-03` 会让自习室应用把预约通知发到 DevArena 内�
 
 ## 在 IDEA 中运行
 
-1. 启动 [MySQL](database.md)，用 JDK 21 运行后端。`demo,mysql` 和已经配置好的 `deepseek,mysql` 都可以。数据库沿用 V9，无需修改 `.env`。
+1. 启动 [MySQL](database.md)，用 JDK 21 运行后端。`demo,mysql` 和已经配置好的 `deepseek,mysql` 都可以。数据库自动升级，无需修改 `.env`。
 2. 在仓库根目录另开终端执行 `java .\dev-arena-examples\learner-app\LearnerApp.java`。自习室示例默认监听 `8081`，把通知发给本机 `8080` 上的后端。只接入可以创建和取消测试预约的训练应用。
 3. 打开 [notification-delay.http](../dev-arena-server/notification-delay.http)，按顺序运行。这个文件会创建独立的项目，无需先运行其他请求文件。
 

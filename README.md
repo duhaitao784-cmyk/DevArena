@@ -12,7 +12,9 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 [项目评分](docs/project-scoring.md)按需求分析、变更管理、功能实现和故障处理四个维度计算百分制成绩。每一项都可以回查依据。还有题目未做时，先看分数区间和剩余待评事项。
 
-V1.0.3 新增[项目评审员](docs/project-feedback.md)。它会根据评分证据说明哪些做法值得保留、下一步优先处理什么，以及如何验证改进结果。分数仍由 Java 规则引擎计算。
+[项目评审员](docs/project-feedback.md)会根据评分证据说明哪些做法值得保留、下一步优先处理什么，以及如何验证改进结果。分数仍由 Java 规则引擎计算。
+
+V1.0.4 会保存每次成功生成的[项目评审报告](docs/project-reports.md)。确认需求、发布新版本或归档后，仍能按编号回看当时的评分、评语和改进建议。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -54,7 +56,7 @@ Set-Location .\dev-arena-server
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --wait mysql
 ```
 
-后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建十一张业务表和一张迁移记录表。已有库会自动升至 V9，保留原有需求和历史记录。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
+后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建十二张业务表和一张迁移记录表。已有库会自动升至 V10，保留原有需求和历史记录。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
 
 ## 接入本机的学员应用
 
@@ -72,12 +74,15 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 
 只想练习绑定、检查和解绑时，使用 [integration.http](dev-arena-server/integration.http)。`CONNECTED` 表示清单匹配。要接入自己的代码，请看[接入指南](docs/integration.md)和[自习室接口契约](docs/study-room.md)。这些请求均不调用模型。
 
-## 获取项目评语
+## 生成与回看项目评审报告
 
-从 V1.0.2 升级只需重新构建并重启后端。启用 `mysql` 后，向 `POST /api/v1/projects/{projectId}/review/feedback` 发送 JSON 对象 `{}` 即可生成本地建议。用 `nextSteps[0].source` 回查依据，按 `verify` 核对改进结果。
+从 V1.0.3 升级时，用 JDK 21 重新构建并启用 `mysql` 启动后端。Flyway 自动升级到 V10。旧版本只保存了执行指标，无法补回旧评语。新版本无需修改 `.env` 或重跑验收。
 
+向 `POST /api/v1/projects/{projectId}/review/feedback` 发送 `{}` 可在本地生成建议。保存成功时，响应头 `X-Report-Id` 与 `X-Execution-Id` 相同，`Location` 给出报告地址。`GET /api/v1/projects/{projectId}/review/reports/latest` 可直接回看最近一份。查看历史请用 `GET /api/v1/projects/{projectId}/review/reports`，不调用模型。
+
+- 在 IDEA 使用 `demo,mysql` 运行 [project-reports.http](dev-arena-server/project-reports.http)。第 5、7 步分别保存需求确认前后的报告，第 11 步归档。可在第 12 步前重启后端，再回查第一份报告。
 - 在 IDEA 使用 `demo,mysql` 运行 [project-feedback.http](dev-arena-server/project-feedback.http)。第 7 步先审核草稿，第 11 步核对用例关联，第 14 步准备建立验收基线。无需启动学员应用。
-- 已配置 DeepSeek 时，使用 `deepseek,mysql` 启动，按需运行 [project-feedback-live.http](dev-arena-server/project-feedback-live.http)。第 2 步显式提交 `{"mode":"LIVE"}`，可能产生模型费用。第 3 步查看用量。当前只保留执行指标，评语随响应返回。
+- 已配置 DeepSeek 时，使用 `deepseek,mysql` 启动，按需运行 [project-feedback-live.http](dev-arena-server/project-feedback-live.http)。第 2 步显式提交 `{"mode":"LIVE"}`，可能产生模型费用。第 3 步查看用量。第 4 步回看已保存的评语，无需重新生成。
 
 ## 查看项目评分
 
@@ -406,6 +411,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、通知延迟、演练历史、跨题复盘、清理警告、Markdown 导出、项目复盘、时间线分页、项目评分、评审证据与模型调用、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、通知延迟、演练历史、跨题复盘、清理警告、Markdown 导出、项目复盘、时间线分页、项目评分、评审证据与模型调用、报告保存与分页回查、数据约束和事务回滚。
 
 当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史、变更申请和 Agent 执行记录。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。

@@ -74,7 +74,7 @@ public interface ProjectEventMapper {
 
     record Row(Type eventType, int priority, long sourceId, Instant occurredAt, String reference, Long sequenceNo,
                Long requirementId, Integer version, String action, String outcome, String cleanupStatus,
-               String acceptanceRunId, Long sourceMessageId) {
+               String acceptanceRunId, Long sourceMessageId, String reportId) {
     }
 
     // 每个来源最多贡献一页候选。游标和类型必须先于各自的 LIMIT 生效，否则容易漏掉后续页。
@@ -90,8 +90,15 @@ public interface ProjectEventMapper {
 
     String NEXT = BOUND + UNION + "(";
 
-    @Select("<script>(" + PROJECT + NEXT + EXECUTION + NEXT + TURN + NEXT + REQUEST + NEXT
+    // 先选出这一页，再核对是否确有报告。升级前的成功评审、跳过或失败的执行都不生成空链接。
+    @Select("<script>SELECT e.*, r.report_id FROM ((" + PROJECT + NEXT + EXECUTION + NEXT + TURN + NEXT + REQUEST + NEXT
             + VERSION + NEXT + DECISION + NEXT + ACCEPTANCE + NEXT + INCIDENT + BOUND
-            + " ORDER BY occurred_at, priority, source_id LIMIT #{limit}</script>")
+            + """
+             ORDER BY occurred_at, priority, source_id LIMIT #{limit}) e
+             LEFT JOIN project_review_report r ON e.event_type = 'AGENT_EXECUTION' AND e.action = 'REVIEW_PROJECT'
+                 AND r.project_id = #{projectId} AND r.report_id = e.reference
+             ORDER BY e.occurred_at, e.priority, e.source_id
+             </script>
+            """)
     List<Row> page(long projectId, Type type, Anchor after, int limit);
 }

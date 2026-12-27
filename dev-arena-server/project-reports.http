@@ -1,0 +1,162 @@
+# 用 demo,mysql 运行，创建并归档一个新的自习室练习。无需启动学员应用。
+# 第 4 步的采访在 deepseek 或 openai 模式下可能计费。两次项目评审都使用 DEMO。
+# 如果只是回看已有练习，可单独使用第 8、10、12 步并换成实际编号。
+@host = http://127.0.0.1:8080
+@baseUrl = {{host}}/api/v1
+
+### 1. 新建练习
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{"name":"自习室 · 回看确认需求前后的建议","scenarioId":"study-room"}
+
+> {%
+    client.assert(response.status === 201, "请启用 mysql");
+    client.global.set("rpProject", String(response.body.id));
+%}
+
+### 2. 还没有证据，评审跳过
+POST {{baseUrl}}/projects/{{rpProject}}/review/feedback
+Content-Type: application/json
+
+{}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "SKIPPED", "空项目应跳过");
+    client.assert(!response.headers.valueOf("X-Report-Id"), "跳过的评审没有报告编号");
+%}
+
+### 3. 确认历史列表仍为空
+GET {{baseUrl}}/projects/{{rpProject}}/review/reports
+
+> {%
+    client.assert(response.status === 200 && response.body.reports.length === 0, "跳过不占历史记录");
+    client.assert(response.body.nextAfter === null, "没有下一页");
+%}
+
+### 4. 请王经理说明可提前预约的天数，生成一条草稿
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{"projectId":{{rpProject}},"message":"最多可以提前几天预约？"}
+
+> {%
+    client.assert(response.status === 200 && response.body.extraction.createdCount === 1, "请使用 demo,mysql");
+    const item = response.body.extraction.created[0];
+    client.global.set("rpItem", String(item.id));
+    client.global.set("rpVersion", String(item.version));
+%}
+
+### 5. 保存草稿阶段的评审，取得报告地址
+POST {{baseUrl}}/projects/{{rpProject}}/review/feedback
+Content-Type: application/json
+
+{}
+
+> {%
+    const r = response.body;
+    const id = response.headers.valueOf("X-Report-Id");
+    const address = response.headers.valueOf("Location");
+    client.assert(response.status === 200 && r.status === "GENERATED" && r.mode === "DEMO", "本地评审未成功");
+    client.assert(!!id && id === response.headers.valueOf("X-Execution-Id"), "报告与执行共用编号");
+    client.assert(address === "/api/v1/projects/" + client.global.get("rpProject") + "/review/reports/" + id, "请检查报告地址");
+    client.assert(r.assessment.range.minimum === 5.88 && r.nextSteps[0].metric === "REQUIREMENT_REVIEW", "应先审核草稿");
+    client.global.set("rpFirst", id);
+    client.global.set("rpFirstAddress", address);
+    client.global.set("rpOriginal", JSON.stringify(r));
+%}
+
+### 6. 确认需求
+POST {{baseUrl}}/projects/{{rpProject}}/requirements/{{rpItem}}/confirm
+Content-Type: application/json
+
+{"version":{{rpVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONFIRMED", "请核对需求版本");
+%}
+
+### 7. 再评审一次，下一步改为关联验收用例
+POST {{baseUrl}}/projects/{{rpProject}}/review/feedback
+Content-Type: application/json
+
+{"mode":"DEMO"}
+
+> {%
+    const r = response.body;
+    const id = response.headers.valueOf("X-Report-Id");
+    client.assert(response.status === 200 && !!id && id !== client.global.get("rpFirst"), "每次成功生成都新增一份报告");
+    client.assert(r.assessment.points.earned === 25 && r.nextSteps[0].metric === "REQUIREMENT_VERIFICATION", "建议应随证据变化");
+    client.global.set("rpSecond", id);
+%}
+
+### 8. 筛选本地的待评报告，每次只取一条摘要
+GET {{baseUrl}}/projects/{{rpProject}}/review/reports?mode=DEMO&status=PARTIAL&limit=1
+
+> {%
+    const page = response.body;
+    client.assert(response.status === 200 && page.reports.length === 1, "请检查报告列表");
+    const row = page.reports[0];
+    client.assert(row.reportId === client.global.get("rpSecond") && row.mode === "DEMO", "应先返回后保存的报告");
+    client.assert(row.score === null && row.range.minimum === 29.41 && !row.feedback, "列表只返回摘要");
+    client.assert(page.nextAfter === row.reportId, "请使用响应给出的游标");
+    client.global.set("rpCursor", page.nextAfter);
+%}
+
+### 9. 用上一页的游标查看更早的报告
+GET {{baseUrl}}/projects/{{rpProject}}/review/reports?mode=DEMO&status=PARTIAL&limit=1&after={{rpCursor}}
+
+> {%
+    const page = response.body;
+    client.assert(response.status === 200 && page.reports[0].reportId === client.global.get("rpFirst"), "应查到第一份报告");
+    client.assert(page.reports[0].range.minimum === 5.88 && page.nextAfter === null, "应已到达末页");
+%}
+
+### 10. 直接打开最近保存的完整报告
+GET {{baseUrl}}/projects/{{rpProject}}/review/reports/latest
+
+> {%
+    const report = response.body;
+    client.assert(response.status === 200 && report.reportId === client.global.get("rpSecond"), "最新报告编号不符");
+    client.assert(report.formatVersion === 1 && report.feedback.assessment.points.earned === 25, "应看到确认后的成绩");
+    client.assert(response.headers.valueOf("Cache-Control") === "no-store", "不要缓存完整评语");
+%}
+
+### 11. 归档本次练习
+PATCH {{baseUrl}}/projects/{{rpProject}}
+Content-Type: application/json
+
+{"status":"ARCHIVED"}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "ARCHIVED", "项目未归档");
+%}
+
+### 12. 可以先重启后端，再按第 5 步返回的 Location 读取原始评语
+GET {{host}}{{rpFirstAddress}}
+
+> {%
+    const report = response.body;
+    client.assert(response.status === 200 && report.reportId === client.global.get("rpFirst"), "未找到草稿阶段的报告");
+    client.assert(JSON.stringify(report.feedback) === client.global.get("rpOriginal"), "当时的评分和建议应保持不变");
+%}
+
+### 13. 用同一个编号查看执行指标
+GET {{baseUrl}}/projects/{{rpProject}}/executions/{{rpFirst}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.execution.operation === "REVIEW_PROJECT", "应对应同一次评审");
+    client.assert(r.execution.modelCalls === 0 && !r.feedback, "执行记录只保留指标");
+%}
+
+### 14. 沿时间线找到两份报告，跳过的那次只有执行详情
+GET {{baseUrl}}/projects/{{rpProject}}/review/events?type=AGENT_EXECUTION
+
+> {%
+    const reviews = response.body.events.filter(e => e.details.operation === "REVIEW_PROJECT");
+    client.assert(response.status === 200 && reviews.length === 3, "回查历史不应触发新评审");
+    client.assert(!reviews[0].details.reportSource, "跳过的记录没有报告链接");
+    client.assert(reviews[1].details.reportSource === client.global.get("rpFirstAddress"), "第一份报告地址不符");
+    client.assert(reviews[2].details.reportSource.endsWith("/" + client.global.get("rpSecond")), "第二份报告地址不符");
+%}

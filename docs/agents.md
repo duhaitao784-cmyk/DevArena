@@ -28,7 +28,7 @@
 
 用 `GET /api/v1/agents/{id}/tools` 查看该角色可以使用的工具。AI 甲方和项目评审员的列表为空，需求分析员仅在[需求问答](tools.md)中可以查询需求及版本历史。
 
-评审员不参与联合采访。通过 `POST /api/v1/projects/{projectId}/review/feedback` 单独发起项目评审。它读取汇总的评分依据，默认在本地生成建议，提交 `{"mode":"LIVE"}` 才会按配置请求真实模型。
+评审员不参与联合采访。通过 `POST /api/v1/projects/{projectId}/review/feedback` 单独发起项目评审。它读取汇总的评分依据，默认在本地生成建议，提交 `{"mode":"LIVE"}` 才会按配置请求真实模型。成功生成的评分和评语会保存为[项目评审报告](project-reports.md)，回看报告无需再调用评审员。
 
 ## 发送一轮联合采访
 

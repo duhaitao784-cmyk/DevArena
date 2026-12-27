@@ -80,6 +80,9 @@ Content-Type: application/json
     client.assert(r.nextSteps[0].priority === 1 && !!r.nextSteps[0].verify, "建议应有优先级和验证方法");
     client.global.set("fbSource", r.nextSteps[0].source);
     client.global.set("fbExecution", response.headers.valueOf("X-Execution-Id"));
+    const report = response.headers.valueOf("X-Report-Id");
+    client.assert(!!report && report === client.global.get("fbExecution"), "请核对保存的评审报告编号");
+    client.assert(response.headers.valueOf("Location").endsWith("/review/reports/" + report), "请核对报告入口");
 %}
 
 ### 8. 查询执行详情，确认本次没有调用模型和工具

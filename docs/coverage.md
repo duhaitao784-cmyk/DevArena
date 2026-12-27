@@ -6,7 +6,7 @@
 
 ## 在 IDEA 里复现
 
-1. 按[数据库指南](database.md)启动 MySQL。用 JDK 21 和 `demo,mysql` 启动后端。已有库会自动升到 V9。演示使用离线采访及提取，真实模型模式下这两项可能计费。
+1. 按[数据库指南](database.md)启动 MySQL。用 JDK 21 和 `demo,mysql` 启动后端。启动时会自动升级已有数据库。演示使用离线采访及提取，真实模型模式下这两项可能计费。
 2. 在仓库根目录另开终端执行 `java .\dev-arena-examples\learner-app\LearnerApp.java`。默认端口为 8081。验收会创建并取消测试预约，请使用训练环境。
 3. 按顺序运行 [coverage.http](../dev-arena-server/coverage.http)。第 1 至 5 步创建新项目、采访、核对原话并确认两条需求。第 6 步展示候选用例，第 7 步明确保存预约窗口的两项关联。第 9 至 11 步绑定应用、检查清单并运行一次验收。
 

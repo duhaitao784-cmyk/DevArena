@@ -18,7 +18,7 @@
 
 ### 在 IDEA 中复现
 
-从 V0.6.5 升级时，使用 JDK 21 重新构建并重启后端即可。数据库仍为 [V9](database.md)，无需改动 `.env`、升级学员应用或重跑已有报告。
+从 V0.6.5 升级时，使用 JDK 21 重新构建并重启后端即可。启用 `mysql` 后 [Flyway 自动升级数据库](database.md)，无需改动 `.env`、升级学员应用或重跑已有报告。
 
 要从零开始体验，请使用 `demo,mysql` 和[本机自习室示例](study-room.md)，顺序运行 [project-review.http](../dev-arena-server/project-review.http)。第 1 步会新建独立项目，在真实模型模式下可能产生费用。第 8、10 步分别执行验收和重复提交演练，会产生测试预约与清理请求。请只接入训练应用。第 10 步结束后可以关停学员应用。
 
@@ -69,7 +69,7 @@
 | `type` | `source` 指向的记录 |
 | --- | --- |
 | `PROJECT_CREATED` | 项目详情。事件时间是创建时间，详情中的名称和归档状态以当前值为准 |
-| `AGENT_EXECUTION` | 执行详情，包括操作、步骤、用量与结果 |
+| `AGENT_EXECUTION` | 执行详情，包括操作、步骤、用量与结果。有已保存的[项目评审报告](project-reports.md)时，`details.reportSource` 给出报告地址。回看报告不会新增事件 |
 | `INTERVIEW_TURN` | 对应的两条问答。`details.answerMessageId` 用于核对需求和变更引用 |
 | `REQUIREMENT_VERSION` | 变更后的版本快照。`originalMessageId` 保留初次采访出处，`changeRequestId` 标记批准该版的申请 |
 | `CHANGE_REQUESTED` | 提交时所依据的需求版本，事件状态始终为 `PENDING` |

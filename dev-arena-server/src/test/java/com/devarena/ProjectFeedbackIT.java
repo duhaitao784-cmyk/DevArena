@@ -58,6 +58,7 @@ class ProjectFeedbackIT extends ProjectReviewTestSupport {
         assertThat(skipped.get("summary").asString()).contains("采访");
         assertThat(skipped.get("nextSteps").size()).isZero();
         assertTrace("SKIPPED");
+        assertThat(read(review + "/reports").get("reports").size()).isZero();
         assertThat(read(review + "/score")).isEqualTo(before);
         long tea = projects.create(new CreateProjectRequest("茶饮练习", "tea-shop")).getId();
         var unsupported = generate("/api/v1/projects/" + tea + "/review/feedback", "{}");
@@ -167,6 +168,7 @@ class ProjectFeedbackIT extends ProjectReviewTestSupport {
         executionId = result.getHeader(ExecutionMonitor.HEADER);
         assertThat(json.readTree(result.getContentAsByteArray()).get("code").asString()).isEqualTo("LIVE_REVIEW_DISABLED");
         assertTrace("FAILED");
+        assertThat(read(review + "/reports").get("reports").size()).isZero();
         assertThat(demo().get("status").asString()).isEqualTo("GENERATED");
     }
 }

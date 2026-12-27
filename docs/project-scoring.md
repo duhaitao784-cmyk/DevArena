@@ -6,7 +6,7 @@
 
 ## 查询自己的项目
 
-从 V1.0.1 升级时，使用 JDK 21 重新构建并重启后端即可。数据库沿用 [V9](database.md)，无需变更 `.env`、更新学员应用或重跑已有报告。
+从 V1.0.1 升级时，使用 JDK 21 重新构建并重启后端即可。启用 `mysql` 后 [Flyway 自动升级数据库](database.md)，无需变更 `.env`、更新学员应用或重跑已有报告。
 
 | GET 路径 | 使用条件 | 返回内容 |
 | --- | --- | --- |
@@ -105,6 +105,6 @@ $result.findings | Format-Table code, message, source
 
 [规则文件](../dev-arena-server/src/main/resources/scoring/project-rules.json)与后端一起打包。[规则加载器](../dev-arena-server/src/main/java/com/devarena/scoring/ScoringRules.java)在启动时校验版本格式、维度和指标的完整性、归属、分值及总分。调整权重时同步更新规则版本、测试和示例，重新构建后生效。
 
-[评分接口](../dev-arena-server/src/main/java/com/devarena/scoring/ProjectScoreController.java)获取同一份[项目复盘](project-review.md)，[评分依据](../dev-arena-server/src/main/java/com/devarena/scoring/ScoreEvidence.java)将已保存的计数对应到七个指标，[评分引擎](../dev-arena-server/src/main/java/com/devarena/scoring/ProjectScoreEngine.java)计算分项、总分和区间。`verification` 保留本次验证摘要和编号。可按编号查看原报告，需求列表等入口会反映查询时的最新状态。当前不保存历史分数。
+[评分接口](../dev-arena-server/src/main/java/com/devarena/scoring/ProjectScoreController.java)获取同一份[项目复盘](project-review.md)，[评分依据](../dev-arena-server/src/main/java/com/devarena/scoring/ScoreEvidence.java)将已保存的计数对应到七个指标，[评分引擎](../dev-arena-server/src/main/java/com/devarena/scoring/ProjectScoreEngine.java)计算分项、总分和区间。`verification` 保留本次验证摘要和编号。可按编号查看原报告，需求列表等入口会反映查询时的最新状态。单独查询评分不会保存分数。每次成功生成[项目评审报告](project-reports.md)时，会随评语保留该次完整评分，供后续回查。
 
 [规则测试](../dev-arena-server/src/test/java/com/devarena/scoring/ScoringRulesTest.java)和[计分测试](../dev-arena-server/src/test/java/com/devarena/scoring/ProjectScoreEngineTest.java)无需 Docker。[项目评分集成测试](../dev-arena-server/src/test/java/com/devarena/ProjectScoreIT.java)使用临时 MySQL 和真实自习室示例。启动 Docker 后，在后端目录执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 可运行全部测试。

@@ -1,4 +1,5 @@
 # 第 2 步使用真实模型，每次发送都可能计费。仅在 deepseek,mysql 或 openai,mysql 下手动运行。
+# 只回看已经保存的评语时，直接执行第 4 步，或在独立的 GET 请求中把编号换成已有报告的 reportId。
 # fbProject 来自 project-feedback.http 第 3 步。也可以把下一行变量值改成已有自习室项目的数字编号。
 @projectId = {{fbProject}}
 @baseUrl = http://127.0.0.1:8080/api/v1
@@ -24,6 +25,7 @@ Content-Type: application/json
     client.assert(response.status === 200 && r.status === "GENERATED" && r.mode === "LIVE", "请先核对状态、错误码及模型配置");
     client.assert(["deepseek","openai"].includes(r.provider) && !!id, "应由已配置的真实模型生成");
     client.assert(r.nextSteps.length > 0 && !!r.nextSteps[0].source, "建议应指向项目内的依据");
+    client.assert(response.headers.valueOf("X-Report-Id") === id, "请先检查报告是否已保存");
 %}
 
 ### 3. 查用量和错误码。此步不调用模型
@@ -33,4 +35,14 @@ GET {{baseUrl}}/projects/{{projectId}}/executions/{{fbLiveExecution}}
     const r = response.body;
     client.assert(response.status === 200 && r.execution.operation === "REVIEW_PROJECT", "请核对本次执行编号");
     client.assert(r.execution.modelCalls <= 1 && r.execution.toolCalls === 0, "评审不应调用工具或自动重试");
+%}
+
+### 4. 按执行编号回看已保存的报告。重复执行此步不调用模型
+GET {{baseUrl}}/projects/{{projectId}}/review/reports/{{fbLiveExecution}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.reportId === client.global.get("fbLiveExecution"), "请核对项目和报告编号");
+    client.assert(r.feedback.mode === "LIVE" && r.feedback.status === "GENERATED", "查看当时保存的真实评审");
+    client.assert(r.feedback.summary && r.feedback.nextSteps.length > 0, "评语和建议应当完整");
 %}

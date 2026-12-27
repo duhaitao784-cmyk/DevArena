@@ -4,7 +4,7 @@
 
 ## 在 IDEA 中跑一次
 
-1. 用 JDK 21 启动后端，启用 [MySQL](database.md)。`demo,mysql` 或已配置的 `deepseek,mysql` 均可，演练不会调用模型。已有 V8 数据库会自动升级到 V9。
+1. 用 JDK 21 启动后端，启用 [MySQL](database.md)。`demo,mysql` 或已配置的 `deepseek,mysql` 均可，演练不会调用模型。启动时会自动升级已有数据库。
 2. 在仓库根目录另开终端，执行 `java .\dev-arena-examples\learner-app\LearnerApp.java`。默认使用本机端口 `8081`。请只接入可创建和取消测试预约的训练应用。
 3. 打开 [incident-run.http](../dev-arena-server/incident-run.http)，按顺序运行 10 个请求。这份脚本会新建独立项目，无需提前运行其他请求文件。
 

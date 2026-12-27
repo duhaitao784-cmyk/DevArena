@@ -6,7 +6,7 @@ V0.6.3 的 `booking-02` 会向本机训练应用并发发送独立的预约请�
 
 ## 在 IDEA 中体验
 
-1. 启动 [MySQL](database.md) 和后端，用 JDK 21 和 `demo,mysql` 即可。已配置的 `deepseek,mysql` 也能运行。演练不调用模型。从 V0.6.2 升级只需重新构建并重启后端，数据库保持 V9。
+1. 启动 [MySQL](database.md) 和后端，用 JDK 21 和 `demo,mysql` 即可。已配置的 `deepseek,mysql` 也能运行。演练不调用模型。从 V0.6.2 升级只需重新构建并重启后端，数据库自动升级。
 2. 在仓库根目录另开终端，执行 `java .\dev-arena-examples\learner-app\LearnerApp.java`。示例默认监听本机 `8081`。请只接入允许创建和取消测试预约的训练应用。
 3. 在 IDEA 中按顺序运行 [seat-race.http](../dev-arena-server/seat-race.http)。脚本可以独立使用，无需先运行其他请求文件。
 

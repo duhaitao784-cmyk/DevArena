@@ -115,6 +115,18 @@ class ProjectFeedbackLiveIT extends MySqlIntegrationTestSupport {
         assertThat(result.get("assessment")).isEqualTo(score);
         assertThat(result.get("summary").asString()).isEqualTo("先把已有问答整理成可供核实的需求。");
         assertThat(result.at("/nextSteps/0/action").asString()).contains("保留原始引文");
+        String id = response.getHeader("X-Report-Id");
+        assertThat(id).isEqualTo(response.getHeader(ExecutionMonitor.HEADER));
+        var stored = read(response.getHeader("Location"));
+        assertThat(stored.get("feedback")).isEqualTo(result);
+        // 待分析问答的 source 包含 /messages 路径，不应保存模型请求的 messages 数组或访谈原文。
+        assertThat(stored.toString()).doesNotContain("私有", "青竹", "\"messages\":", "thinking", MockChatProvider.API_KEY);
+        var reports = read(base + "/review/reports?mode=LIVE").get("reports");
+        assertThat(reports.size()).isOne();
+        assertThat(reports.at("/0/reportId").asString()).isEqualTo(id);
+        assertThat(reports.at("/0/provider").asString()).isEqualTo("deepseek");
+        assertThat(reports.toString()).doesNotContain("保留原始引文");
+        assertThat(read(base + "/review/reports?mode=DEMO").get("reports").size()).isOne();
         for (var key : List.of("priority", "source", "evidence", "metric", "goal")) {
             assertThat(result.at("/nextSteps/0/" + key)).isEqualTo(local.at("/nextSteps/0/" + key));
         }
@@ -155,6 +167,7 @@ class ProjectFeedbackLiveIT extends MySqlIntegrationTestSupport {
         provider.replyWith(null);
         assertFailure(502, "MODEL_ERROR");
         assertThat(provider.requestCount()).isEqualTo(initialCalls + 8);
+        assertThat(read(base + "/review/reports").get("reports").size()).isZero();
         assertThat(logs.getAll()).doesNotContain("private-review-result", "private-detail", MockChatProvider.API_KEY);
         assertThat(read(base + "/review/score")).isEqualTo(score);
         provider.replyWith(ANSWER);
@@ -164,6 +177,8 @@ class ProjectFeedbackLiveIT extends MySqlIntegrationTestSupport {
 
     private void assertFailure(int status, String code) throws Exception {
         var result = live(status);
+        assertThat(result.getHeader("X-Report-Id")).isNull();
+        assertThat(result.getHeader("Location")).isNull();
         var text = result.getContentAsString(StandardCharsets.UTF_8);
         var detail = trace(result);
         assertThat(text).contains(code).doesNotContain("private-review-result", "private-detail",
@@ -207,9 +222,44 @@ class ProjectFeedbackLiveIT extends MySqlIntegrationTestSupport {
             } finally {
                 finish.countDown();
             }
-            var result = json.readTree(first.get(5, TimeUnit.SECONDS).getContentAsByteArray());
+            var response = first.get(5, TimeUnit.SECONDS);
+            var result = json.readTree(response.getContentAsByteArray());
             assertThat(result.get("assessment")).isEqualTo(initial);
             assertThat(result.at("/assessment/points/earned").asInt()).isZero();
+            assertThat(read(response.getHeader("Location")).get("feedback")).isEqualTo(result);
+            assertThat(read(base + "/review/reports/latest").get("feedback")).isEqualTo(result);
+            assertThat(read(base + "/review/reports").get("reports").size()).isEqualTo(2);
+            assertThat(provider.requestCount()).isEqualTo(initialCalls + 1);
         }
+    }
+
+    @Test
+    void storageFailureReturnsTheValidatedReviewAndItsIdWithoutChargingAgain(CapturedOutput logs) throws Exception {
+        jdbc.execute("ALTER TABLE project_review_report ADD CONSTRAINT refuse_report CHECK (project_id <> " + project + ")");
+        try {
+            int start = logs.getAll().length();
+            var response = live(503);
+            var failure = json.readTree(response.getContentAsByteArray());
+            assertThat(response.getHeader("Location")).isNull();
+            assertThat(response.getHeader("X-Report-Id")).isNull();
+            assertThat(failure.get("code").asString()).isEqualTo("PROJECT_REPORT_SAVE_FAILED");
+            assertThat(failure.get("reportId").asString()).isEqualTo(response.getHeader(ExecutionMonitor.HEADER));
+            assertThat(failure.at("/feedback/nextSteps/0/action").asString()).contains("保留原始引文");
+            assertThat(failure.at("/feedback/assessment")).isEqualTo(read(base + "/review/score"));
+            assertThat(failure.toString()).doesNotContain("refuse_report", "INSERT INTO", "私有", MockChatProvider.API_KEY);
+            assertThat(read(base + "/review/reports").get("reports").size()).isZero();
+            var trace = trace(response);
+            assertThat(trace.at("/execution/status").asString()).isEqualTo("FAILED");
+            assertThat(trace.at("/execution/errorCode").asString()).isEqualTo("PROJECT_REPORT_SAVE_FAILED");
+            assertThat(trace.at("/execution/modelCalls").asInt()).isOne();
+            assertThat(provider.requestCount()).isEqualTo(initialCalls + 1);
+            assertThat(logs.getAll().substring(start)).contains(failure.get("reportId").asString())
+                    .doesNotContain("保留原始引文", "私有预约答复", "refuse_report", MockChatProvider.API_KEY);
+        } finally {
+            jdbc.execute("ALTER TABLE project_review_report DROP CONSTRAINT refuse_report");
+        }
+        generate("{}", 200);
+        assertThat(read(base + "/review/reports").get("reports").size()).isOne();
+        assertThat(provider.requestCount()).isEqualTo(initialCalls + 1);
     }
 }

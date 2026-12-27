@@ -6,7 +6,7 @@
 
 ## 从已有项目开始
 
-从 V1.0.2 升级时，使用 JDK 21 重新构建并重启后端即可。数据库仍为 [V9](database.md)。无需新建表、修改现有密钥、升级学员应用或重新执行已有验收。启用 `mysql` 后，从[项目清单](projects.md)取得项目编号。已归档的项目也可以评审。
+从 V1.0.3 升级时，使用 JDK 21 重新构建后端，启用 `mysql` 重启。Flyway 会[自动升级至 V10](database.md)。无需改动 `.env`、升级学员应用或重新执行已有验收。可以从[项目清单](projects.md)取得编号，已归档的项目也可以评审。
 
 以项目 `42` 为例，在 IDEA 的 HTTP 客户端执行下面的请求。即使当前已启用 DeepSeek，空对象也只在本地生成建议。
 
@@ -18,6 +18,8 @@ Content-Type: application/json
 ```
 
 仅接受一个 JSON 对象，可留空或只提供 `mode` 字段。评审依据始终由后端从路径指定的项目读取，不能提交自定义成绩、提示词、工具、模型地址或项目编号。请求不接受查询参数。
+
+成功生成时会自动保存一份[评审报告](project-reports.md)。HTTP 200 响应体保持原有结构。`X-Report-Id` 是报告编号，`Location` 是可直接 GET 的报告路径。跳过时这两个响应头都不会出现。
 
 | 请求体 | 行为 | 模型调用 |
 | --- | --- | --- |
@@ -41,8 +43,8 @@ Content-Type: application/json
 
 1. 保持 MySQL 运行。在 IDEA 切换到已有的 `deepseek,mysql` 配置并重启后端。已配置 `DEEPSEEK_API_KEY` 时无需再填密钥。也可以使用已配置的 `openai,mysql`。
 2. 打开 [project-feedback-live.http](../dev-arena-server/project-feedback-live.http)。它沿用本地练习创建的 `fbProject`，也可以把 `@projectId` 的值改成实际项目编号。先执行第 1 步查看当前成绩和待核对项。
-3. **第 2 步会请求真实模型。** 检查 `status=GENERATED`、`mode=LIVE`、`provider=deepseek` 以及响应头 `X-Execution-Id`。第 3 步核对本次实际调用次数、耗时和 Token。未上报用量时统计为 `null`。
-4. 只想回查评分或执行记录时使用 GET。重复提交评审会重新计算，真实模式可能再次计费。请求超时后先查执行记录，再决定是否重试。
+3. **第 2 步会请求真实模型。** 检查 `status=GENERATED`、`mode=LIVE`、`provider=deepseek` 以及响应头 `X-Execution-Id`。第 3 步核对本次实际调用次数、耗时和 Token。未上报用量时统计为 `null`。第 4 步按相同编号 GET 已保存的评语，重复查看不调用模型。
+4. 只想回查评分、评语或执行记录时使用 GET。重复提交评审会重新计算，真实模式可能再次计费。请求超时后先查报告列表和执行记录，再决定是否重试。
 
 `DEVARENA_EVALUATION_ALLOW_LIVE` 控制[固定用例评测](evaluations.md)能否连接真实模型。项目评审以当前模型配置和本次显式的 `LIVE` 请求为准，无需开启该开关。平台目前供单用户本地练习，请保持仅监听本机。
 
@@ -86,7 +88,8 @@ Content-Type: application/json
 2. [项目评审员](../dev-arena-server/src/main/java/com/devarena/agent/reviewer/ProjectReviewerAgent.java)通过现有角色注册表调用。[评审计划](../dev-arena-server/src/main/java/com/devarena/agent/reviewer/ReviewPlan.java)选定证据、优先级和目标，生成本地评语或跳过原因。
 3. 在真实模式下，Spring AI 只发送[评审提示词](../dev-arena-server/src/main/resources/prompts/project-reviewer.txt)和限定字段的 JSON。内容包括规则版本、评分状态、分数或区间、汇总分值、各指标的计数说明、覆盖情况和选定目标。项目名称、项目和会话编号、原始问答、需求正文、引文、接入地址、业务回执以及报告编号均不随评审发送。评审员不继承甲方聊天记忆，也不能使用查询工具。
 4. [模型输入和输出校验](../dev-arena-server/src/main/java/com/devarena/agent/reviewer/ReviewerExchange.java)核对 JSON 结构、字段、指标及其顺序。模型只提供中文概述、优点说明、操作和验证方法。分值、依据、优先级、目标和查询路径均由后端给出。校验能发现格式或引用错误，仍需对照证据核实自然语言建议。
-5. [执行监控](executions.md)记录 `REVIEW_PROJECT`，可通过 `GET /api/v1/projects/{projectId}/executions?operation=REVIEW_PROJECT` 或[事件时间线](project-review.md)查询。评审会增加执行记录，保留状态、角色、耗时、调用、用量和错误码，不写入提示词、模型回复、聊天消息或历史评语。成功的本地评审为 `SUCCEEDED`，主动跳过为 `SKIPPED`。
+5. [报告服务](../dev-arena-server/src/main/java/com/devarena/review/ProjectReportHistory.java)将 `GENERATED` 响应一次写入 `project_review_report`，包括当时的 `assessment`、评语和建议。历史查询直接读取快照。跳过、生成失败和固定用例评测不会生成项目报告。
+6. [执行监控](executions.md)独立记录 `REVIEW_PROJECT` 的角色、耗时、调用、用量、状态和错误码。成功为 `SUCCEEDED`，跳过为 `SKIPPED`。通过 `GET /api/v1/projects/{projectId}/executions?operation=REVIEW_PROJECT` 或[事件时间线](project-review.md)核对。执行记录里不复制评语、提示词或模型原始响应。
 
 ## 排查问题
 
@@ -99,5 +102,6 @@ Content-Type: application/json
 | 429 或 504 | 核对[执行预算](budgets.md)、截断信号及模型超时。服务端不会自动追加请求 |
 | 500 `ACCEPTANCE_REPORT_INVALID` | 保存的验收证据不一致，先核对原报告。不会把有问题的证据交给模型 |
 | 502 `MODEL_ERROR` 或 `INVALID_REVIEW_RESPONSE` | 上游请求失败、输出结构或引用有误。查执行记录及原始评分，系统不会把本地模板冒充真实评审 |
+| 503 `PROJECT_REPORT_SAVE_FAILED` | 已生成评语但保存结果不确定。先保留响应中的 `feedback`，按 `reportId` 查报告，避免再次请求真实模型 |
 
-后端目录中执行 `.\mvnw.cmd test` 可运行[规则测试](../dev-arena-server/src/test/java/com/devarena/agent/reviewer/ReviewPlanTest.java)、[输出校验](../dev-arena-server/src/test/java/com/devarena/agent/reviewer/ReviewerExchangeTest.java)及[模型协议测试](../dev-arena-server/src/test/java/com/devarena/ChatProviderTest.java)。启动 Docker 后执行 `.\mvnw.cmd "-Pmysql-it" clean verify`，还会运行[项目流程测试](../dev-arena-server/src/test/java/com/devarena/ProjectFeedbackIT.java)及[真实模式集成测试](../dev-arena-server/src/test/java/com/devarena/ProjectFeedbackLiveIT.java)。自动化测试用本机模拟服务，不需要付费密钥。
+后端目录中执行 `.\mvnw.cmd test` 可运行[规则测试](../dev-arena-server/src/test/java/com/devarena/agent/reviewer/ReviewPlanTest.java)、[输出校验](../dev-arena-server/src/test/java/com/devarena/agent/reviewer/ReviewerExchangeTest.java)及[模型协议测试](../dev-arena-server/src/test/java/com/devarena/ChatProviderTest.java)。启动 Docker 后执行 `.\mvnw.cmd "-Pmysql-it" clean verify`，还会运行[项目流程测试](../dev-arena-server/src/test/java/com/devarena/ProjectFeedbackIT.java)、[报告回查测试](../dev-arena-server/src/test/java/com/devarena/ProjectReportIT.java)及[真实模式集成测试](../dev-arena-server/src/test/java/com/devarena/ProjectFeedbackLiveIT.java)。自动化测试用本机模拟服务，不需要付费密钥。

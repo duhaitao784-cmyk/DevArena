@@ -62,7 +62,7 @@ GET /api/v1/projects/1/executions/summary?operation=ASK_REQUIREMENTS
 
 例如，分析员拿到格式错误的回复时，模型调用本身会显示 `SUCCEEDED`，分析步骤会显示 `FAILED` 和 `INVALID_EXTRACTION`，联合采访整体是 `PARTIAL`。与错误码不同，具体的模型错误正文不写入执行记录。
 
-查询 `GET /api/v1/projects/{projectId}/executions?operation=REVIEW_PROJECT` 可查看评审记录。`DEMO` 评审成功也标为 `SUCCEEDED`，模型调用次数为零。真实模式下，即使模型正常返回，引用指标或格式有误也会记录 `INVALID_REVIEW_RESPONSE`。评审正文不进入执行记录。
+查询 `GET /api/v1/projects/{projectId}/executions?operation=REVIEW_PROJECT` 可查看评审记录。`DEMO` 评审成功也标为 `SUCCEEDED`，模型调用次数为零。真实模式下，即使模型正常返回，引用指标或格式有误也会记录 `INVALID_REVIEW_RESPONSE`。评审正文不进入执行记录。它与[评审报告](project-reports.md)分开保存。评审成功保存时，可用同一编号访问 `GET /api/v1/projects/{projectId}/review/reports/{executionId}`。V1.0.3 及以前的执行与跳过的评审没有报告。若错误码为 `PROJECT_REPORT_SAVE_FAILED`，请先保留响应中的 `feedback` 并核对报告编号，避免重复计费。
 
 ## 正确理解指标
 

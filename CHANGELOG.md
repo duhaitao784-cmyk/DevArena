@@ -2,6 +2,15 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V1.0.4 · 项目评审报告持久化与历史回查（2026-12-27）
+
+- 新增[项目评审报告](docs/project-reports.md)。本地和真实模式每次成功生成评审时，都会保存当时的完整评分、规则版本、验证摘要、评语和改进建议。跳过、生成失败和固定用例评测不创建项目报告。
+- 保留 `POST /api/v1/projects/{projectId}/review/feedback` 原有成功响应体。报告保存成功后返回 `X-Report-Id` 和 `Location`。报告编号与执行编号相同，可从[项目时间线](docs/project-review.md)的 `details.reportSource` 打开报告。
+- 通过 `GET /api/v1/projects/{projectId}/review/reports` 按保存顺序倒序翻页，支持按模式和评分状态筛选。追加 `/latest` 或 `/{reportId}` 可查看完整快照。需求变更、项目归档或重启后仍可回查，无需重新评分、调用模型或访问学员应用。
+- 详情读取时校验快照格式与内容。评语生成后无法确认写入时，返回 `503 PROJECT_REPORT_SAVE_FAILED`、报告编号和已生成的评审，便于先核对保存结果，避免重复计费。
+- 提供 [14 步 IDEA 练习](dev-arena-server/project-reports.http)，并为[真实评审示例](dev-arena-server/project-feedback-live.http)增加回查步骤。补充项目隔离、分页、并发评审、快照损坏和写入失败测试。
+- 从 V1.0.3 升级时，使用 JDK 21 重新构建后端，启用 `mysql` 重启。[Flyway V10](dev-arena-server/src/main/resources/db/migration/V10__store_project_review_reports.sql) 自动创建 `project_review_report` 表。无需修改 `.env`、重建数据卷或重跑验收。原有执行记录保留，升级前未保存的评语无法补录。
+
 ## V1.0.3 · AI 项目评审员与改进建议（2026-12-27）
 
 - 新增[项目评审员](docs/project-feedback.md) `project-reviewer`。启用 `mysql` 后，通过 `POST /api/v1/projects/{projectId}/review/feedback` 获取评审概述、最多两项有依据的优点和三项按优先级排列的改进建议，每项附验证方法和记录入口。

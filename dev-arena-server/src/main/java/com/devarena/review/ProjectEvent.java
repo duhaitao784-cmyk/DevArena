@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 import com.devarena.review.ProjectEventMapper.Row;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 /** source 为同一项目内可直接 GET 的原始记录。每个事件只附带定位与核对所需的字段。 */
 public record ProjectEvent(String eventId, Type type, Instant occurredAt, String title, String status,
@@ -20,7 +21,8 @@ public record ProjectEvent(String eventId, Type type, Instant occurredAt, String
     public sealed interface Details {
     }
 
-    public record Execution(String executionId, String operation) implements Details {
+    public record Execution(String executionId, String operation,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) String reportSource) implements Details {
     }
 
     public record Turn(String sessionId, long questionSequence, long answerSequence, long answerMessageId) implements Details {
@@ -55,7 +57,8 @@ public record ProjectEvent(String eventId, Type type, Instant occurredAt, String
                     "创建训练项目", null, base, null);
             case AGENT_EXECUTION -> new ProjectEvent(id, row.eventType(), row.occurredAt(),
                     "执行 Agent 任务 " + row.action(), row.outcome(), base + "/executions/" + ref,
-                    new Execution(ref, row.action()));
+                    new Execution(ref, row.action(),
+                            row.reportId() == null ? null : ProjectReport.path(projectId, row.reportId())));
             case INTERVIEW_TURN -> new ProjectEvent(id, row.eventType(), row.occurredAt(),
                     "保存第 " + row.sequenceNo() / 2 + " 轮甲方问答", null,
                     messages(projectId, ref, row.sequenceNo()),

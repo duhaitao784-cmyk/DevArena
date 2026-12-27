@@ -77,7 +77,8 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
                        (SELECT COUNT(*) FROM project_integration) integrations,
                        (SELECT COUNT(*) FROM acceptance_run) acceptance_runs,
                        (SELECT COUNT(*) FROM requirement_acceptance) mappings,
-                       (SELECT COUNT(*) FROM incident_run) incident_runs
+                       (SELECT COUNT(*) FROM incident_run) incident_runs,
+                       (SELECT COUNT(*) FROM project_review_report) review_reports
                 """);
     }
 
