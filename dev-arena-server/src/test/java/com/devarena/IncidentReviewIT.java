@@ -1,12 +1,8 @@
 package com.devarena;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import com.devarena.project.dto.CreateProjectRequest;
 import com.devarena.project.dto.UpdateProjectRequest;
@@ -38,10 +34,7 @@ class IncidentReviewIT extends StudyRoomRunTestSupport {
     }
 
     private String drill(String topic, String expected) throws Exception {
-        var report = send(post(incidents + "/" + topic + "/run").content(json.writeValueAsBytes(Map.of(
-                "integrationVersion", 2, "catalogRevision", 1, "acceptanceRunId", baseline))), 200);
-        assertThat(report.get("code").asString()).as(report.toString()).isEqualTo(expected);
-        return report.get("runId").asString();
+        return expectDrillResult(baseline, topic, expected);
     }
 
     private JsonNode current() throws Exception {
@@ -103,22 +96,7 @@ class IncidentReviewIT extends StudyRoomRunTestSupport {
         String second;
         String third;
         try (var learner = SampleLearner.start("2030-06-01T07:31", port)) {
-            var pair = new CountDownLatch(2);
-            app.handle(exchange -> {
-                if (exchange.getRequestURI().getPath().endsWith("/reservations") && pair.getCount() > 0) {
-                    pair.countDown();
-                    try {
-                        if (!pair.await(3, TimeUnit.SECONDS)) {
-                            throw new IOException("抢座请求未同时到达");
-                        }
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                        throw new IOException(ex);
-                    }
-                }
-                forward(exchange, exchange.getRequestBody().readAllBytes(), learner,
-                        exchange.getRequestHeaders().getFirst(TOKEN_HEADER)).send(exchange);
-            });
+            forwardRaceAndNotification(learner);
             second = drill("booking-02", "RACE_VERIFIED");
             third = drill("booking-03", "NOTIFICATION_DELAY_VERIFIED");
         }

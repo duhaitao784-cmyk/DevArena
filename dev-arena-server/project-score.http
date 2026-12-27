@@ -1,0 +1,234 @@
+# 第 1 步只看规则。第 2 步起请用 demo,mysql 启动后端。使用真实模型时采访可能计费且答案可能不同。
+# 从仓库根目录执行 java dev-arena-examples/learner-app/LearnerApp.java。后端改用 8090 时请改 host，且在 java 后加 "-Dlearner.notificationPort=8090"。
+# 第 2 步新建独立项目。第 9、11、13、14 步实际创建并清理测试预约，只接入训练应用。写入结果未知时请先核对记录。
+# 查询已有项目只需执行 GET /api/v1/projects/{项目编号}/review/score，无需重做以下练习。
+@host = http://127.0.0.1:8080
+@baseUrl = {{host}}/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 查看本版规则。单独使用 demo 也能执行这一步
+GET {{baseUrl}}/scoring/rules
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.version === "1.0.2" && r.maxScore === 100, "请先核对生效的规则版本");
+    client.assert(r.dimensions.map(d => d.points).join(",") === "25,15,35,25", "请核对本版四个维度的分值");
+    client.global.set("psRules", r.version);
+%}
+
+### 2. 采访王经理并提取预约窗口草稿
+POST {{baseUrl}}/workflows/interview
+Content-Type: application/json
+
+{"scenarioId":"study-room","message":"最多可以提前几天预约？"}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.analysisStatus === "COMPLETED", "请用 demo,mysql 完成采访");
+    client.assert(r.extraction.createdCount === 1 && r.extraction.created[0].kind === "CONSTRAINT", "请核对采访原话");
+    client.global.set("psProject", String(r.chat.projectId));
+    client.global.set("psItem", String(r.extraction.created[0].id));
+    client.global.set("psVersion", String(r.extraction.created[0].version));
+%}
+
+### 3. 查看第一轮得分。只完成了采访分析
+GET {{baseUrl}}/projects/{{psProject}}/review/score
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.rulesVersion === client.global.get("psRules"), "请核对规则版本");
+    client.assert(r.status === "PARTIAL" && r.score === null && r.range.minimum === 5.88, "证据不足时只展示区间");
+    client.assert(r.points.earned === 5 && r.points.pending === 80 && r.points.excluded === 15, "无变更时只折算 85 分");
+%}
+
+### 4. 确认原始需求
+POST {{baseUrl}}/projects/{{psProject}}/requirements/{{psItem}}/confirm
+Content-Type: application/json
+
+{"version":{{psVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONFIRMED", "请核对草稿版本");
+    client.global.set("psVersion", String(response.body.version));
+%}
+
+### 5. 核对当前套件和可验证的两个边界
+GET {{baseUrl}}/projects/{{psProject}}/requirements/{{psItem}}/acceptance-cases
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.mappingVersion === 0, "本版尚未关联用例");
+    client.assert(r.suggestedCaseIds.join(",") === "LAST_BOOKABLE_DAY,OUTSIDE_WINDOW", "请核对预约日期边界");
+    client.global.set("psSuite", r.suiteVersion);
+%}
+
+### 6. 为第 2 版关联验收用例
+PUT {{baseUrl}}/projects/{{psProject}}/requirements/{{psItem}}/acceptance-cases
+Content-Type: application/json
+
+{"requirementVersion":{{psVersion}},"suiteVersion":"{{psSuite}}","mappingVersion":0,"caseIds":["LAST_BOOKABLE_DAY","OUTSIDE_WINDOW"]}
+
+> {%
+    client.assert(response.status === 200 && response.body.caseIds.length === 2, "未保存关联");
+%}
+
+### 7. 绑定测试应用
+PUT {{baseUrl}}/projects/{{psProject}}/integration
+Content-Type: application/json
+
+{"baseUrl":"{{learnerUrl}}","version":0}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNCHECKED", "请使用刚创建的项目");
+    client.global.set("psIntegration", String(response.body.version));
+%}
+
+### 8. 检查连接
+POST {{baseUrl}}/projects/{{psProject}}/integration/check
+Content-Type: application/json
+
+{"version":{{psIntegration}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "请先启动学员应用");
+    client.global.set("psIntegration", String(response.body.version));
+%}
+
+### 9. 生成本轮验收报告
+POST {{baseUrl}}/projects/{{psProject}}/acceptance/run
+Content-Type: application/json
+
+{"version":{{psIntegration}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "PASSED", "请先检查验收和清理结果");
+    client.global.set("psBaseline", response.body.runId);
+%}
+
+### 10. 预检演练条件
+GET {{baseUrl}}/projects/{{psProject}}/incidents/preflight
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.latestRunId === client.global.get("psBaseline"), "验收编号已变化");
+    client.assert(r.incidents.some(i => i.id === "booking-01" && i.executionEnabled), "请核对预检原因");
+    client.global.set("psCatalog", String(r.catalogRevision));
+%}
+
+### 11. 只执行重复提交演练
+POST {{baseUrl}}/projects/{{psProject}}/incidents/booking-01/run
+Content-Type: application/json
+
+{"integrationVersion":{{psIntegration}},"catalogRevision":{{psCatalog}},"acceptanceRunId":"{{psBaseline}}"}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "PASSED" && response.body.triggered, "请核对实际回执");
+    client.global.set("psDrill", response.body.runId);
+%}
+
+### 12. 查看演练进度。还有两题待评，不能直接给满分
+GET {{baseUrl}}/projects/{{psProject}}/review/score
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PARTIAL" && r.score === null, "尚有两题未执行");
+    client.assert(r.range.minimum === 80.39 && r.range.maximum === 100 && r.points.pending === 16.67, "请核对 68.33 / 85");
+    client.assert(r.verification.incidents.asOfRunId === client.global.get("psDrill"), "请核对本次演练编号");
+    client.global.set("psSource", r.dimensions[3].items[0].source);
+%}
+
+### 13. 并发抢座，仍使用同一次验收
+POST {{baseUrl}}/projects/{{psProject}}/incidents/booking-02/run
+Content-Type: application/json
+
+{
+  "integrationVersion": {{psIntegration}},
+  "catalogRevision": {{psCatalog}},
+  "acceptanceRunId": "{{psBaseline}}"
+}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PASSED" && r.code === "RACE_VERIFIED", r.message || "请先核对演练报告");
+    client.assert(r.triggered && r.cleanup.status === "VERIFIED", "请先核对本轮触发和清理证据");
+%}
+
+### 14. 通知延迟，默认等待约 3 秒
+POST {{baseUrl}}/projects/{{psProject}}/incidents/booking-03/run
+Content-Type: application/json
+
+{
+  "integrationVersion": {{psIntegration}},
+  "catalogRevision": {{psCatalog}},
+  "acceptanceRunId": "{{psBaseline}}"
+}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PASSED" && r.code === "NOTIFICATION_DELAY_VERIFIED", r.message || "请先核对演练报告");
+    client.assert(r.triggered && r.cleanup.status === "VERIFIED", "请先核对本轮触发和清理证据");
+%}
+
+### 15. 三题均通过。此后可以关闭学员应用
+GET {{baseUrl}}/projects/{{psProject}}/review/score
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "SCORED" && r.score === 100 && r.range === null, "请核对四个维度");
+    client.assert(r.points.earned === 85 && r.points.applicable === 85 && r.points.excluded === 15, "未发生变更时适用分为 85");
+    client.assert(r.verification.incidents.passed === 3 && r.verification.incidents.acceptanceRunId === client.global.get("psBaseline"), "须在同一基线下通过三题");
+%}
+
+### 16. 根据第 12 步返回的来源查看当时的演练记录
+GET {{host}}{{psSource}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.asOfRunId === client.global.get("psDrill") && r.passed === 1, "当时只执行了重复提交一题");
+%}
+
+### 17. 申请修改标题，让变更管理开始参与评分
+POST {{baseUrl}}/projects/{{psProject}}/change-requests
+Content-Type: application/json
+
+{
+  "requirementId": {{psItem}},
+  "version": {{psVersion}},
+  "title": "按门店当地日期计算可提前预约的范围",
+  "reason": "在需求清单中直接写明日期口径。",
+  "impact": "保持原有边界，批准后重新核对关联用例。"
+}
+
+> {%
+    client.assert(response.status === 201 && response.body.status === "PENDING", "请检查当前生效版本");
+    client.global.set("psRequest", String(response.body.id));
+%}
+
+### 18. 申请待审，适用分从 85 变为 100
+GET {{baseUrl}}/projects/{{psProject}}/review/score
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PARTIAL" && r.score === null, "申请待审时暂不出总分");
+    client.assert(r.points.excluded === 0 && r.points.pending === 15 && r.range.minimum === 85 && r.range.maximum === 100, "请核对变更管理分值");
+%}
+
+### 19. 驳回不必要的改名，原需求版本保持不变
+POST {{baseUrl}}/projects/{{psProject}}/change-requests/{{psRequest}}/reject
+Content-Type: application/json
+
+{"version":{{psVersion}},"reason":"保留原有标题便于检索，日期口径已在需求说明中明确。"}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "REJECTED" && response.body.appliedVersion === null, "驳回不应产生新版本");
+%}
+
+### 20. 已处理变更且原验收依然有效，按 100 分折算
+GET {{baseUrl}}/projects/{{psProject}}/review/score
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "SCORED" && r.score === 100, "请核对当前项目证据");
+    client.assert(r.points.applicable === 100 && r.points.earned === 100 && r.dimensions[1].points.earned === 15, "驳回同样算已处理");
+    client.assert(r.verification.coverage.passed === 1 && r.verification.incidents.passed === 3, "原需求仍适用原有验收");
+%}

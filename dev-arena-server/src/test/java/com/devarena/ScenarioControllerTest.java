@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -48,6 +49,20 @@ class ScenarioControllerTest {
 
     @Autowired
     ClientPromptBuilder prompts;
+
+    @Test
+    void scoringRulesArePublicInDemoButProjectScoresNeedMysql() throws Exception {
+        mvc.perform(get("/api/v1/scoring/rules")).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.version").value("1.0.2"))
+                .andExpect(jsonPath("$.maxScore").value(100))
+                .andExpect(jsonPath("$.dimensions.length()").value(4))
+                .andExpect(jsonPath("$.dimensions[0].points").value(25))
+                .andExpect(jsonPath("$.dimensions[2].rules[0].id").value("ACCEPTANCE_CHECKS"))
+                .andExpect(jsonPath("$.policy").isNotEmpty());
+        mvc.perform(get("/api/v1/scoring/rules").param("version", "old")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/projects/1/review/score")).andExpect(status().isNotFound());
+    }
 
     @Test
     void exposesOnlyTheIncidentBriefAndKeepsTheDirectorPlanOutOfTheInterview() throws Exception {

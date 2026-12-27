@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import com.devarena.integration.service.NotificationSimulator;
 import com.devarena.project.dto.CreateProjectRequest;
@@ -136,6 +138,13 @@ abstract class StudyRoomRunTestSupport extends MySqlIntegrationTestSupport {
         return report;
     }
 
+    String expectDrillResult(String baseline, String topic, String expected) throws Exception {
+        var report = send(post(incidents + "/" + topic + "/run").content(json.writeValueAsBytes(Map.of(
+                "integrationVersion", 2, "catalogRevision", 1, "acceptanceRunId", baseline))), 200);
+        assertThat(report.get("code").asString()).as(report.toString()).isEqualTo(expected);
+        return report.get("runId").asString();
+    }
+
     void error(MockHttpServletRequestBuilder request, String code) throws Exception {
         assertThat(send(request, 409).get("code").asString()).isEqualTo(code);
     }
@@ -151,6 +160,26 @@ abstract class StudyRoomRunTestSupport extends MySqlIntegrationTestSupport {
         void send(HttpExchange exchange) throws IOException {
             MockLearnerApp.send(exchange, status, "application/json", body);
         }
+    }
+
+    /** 等待两次抢座请求同时到达，再将抢座和通知演练转给支持回调的学员应用。 */
+    void forwardRaceAndNotification(SampleLearner learner) {
+        var pair = new CountDownLatch(2);
+        app.handle(exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/reservations") && pair.getCount() > 0) {
+                pair.countDown();
+                try {
+                    if (!pair.await(3, TimeUnit.SECONDS)) {
+                        throw new IOException("抢座请求未同时到达");
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(ex);
+                }
+            }
+            forward(exchange, exchange.getRequestBody().readAllBytes(), learner,
+                    exchange.getRequestHeaders().getFirst(NotificationSimulator.TOKEN_HEADER)).send(exchange);
+        });
     }
 
     /** 故障用例仍执行真实业务，只在测试指定的步骤改写回执。 */

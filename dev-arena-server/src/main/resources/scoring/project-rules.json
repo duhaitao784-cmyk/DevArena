@@ -1,0 +1,71 @@
+{
+  "version": "1.0.2",
+  "dimensions": [
+    {
+      "id": "REQUIREMENTS",
+      "title": "需求分析",
+      "rules": [
+        {
+          "id": "TURN_ANALYSIS",
+          "title": "采访分析进度",
+          "points": 5,
+          "description": "按完整问答中已完成分析的比例计分。待分析的问答保留待评分值。"
+        },
+        {
+          "id": "REQUIREMENT_REVIEW",
+          "title": "需求审核进度",
+          "points": 10,
+          "description": "每条需求只看当前状态。确认和驳回均算已审核，草稿待评。"
+        },
+        {
+          "id": "SOURCE_TRACE",
+          "title": "已确认需求的原始出处",
+          "points": 10,
+          "description": "按已确认需求中同时保留原始消息编号和引文的比例计分。未保留出处的条目不得此项分。"
+        }
+      ]
+    },
+    {
+      "id": "CHANGES",
+      "title": "变更管理",
+      "rules": [
+        {
+          "id": "CHANGE_RESOLUTION",
+          "title": "变更申请处理进度",
+          "points": 15,
+          "description": "批准和驳回均算已处理，待审申请保留待评分值。未发生变更申请时整项不适用。"
+        }
+      ]
+    },
+    {
+      "id": "IMPLEMENTATION",
+      "title": "功能实现",
+      "rules": [
+        {
+          "id": "ACCEPTANCE_CHECKS",
+          "title": "自动验收结果",
+          "points": 20,
+          "description": "仅采用与当前项目匹配的最新验收。按检查项计算通过比例，失败失分，阻塞和跳过待评。"
+        },
+        {
+          "id": "REQUIREMENT_VERIFICATION",
+          "title": "当前需求版本验证",
+          "points": 15,
+          "description": "每条已确认需求占一份。当前版本与关联用例均匹配且验证通过才得分。明确失败失分，未覆盖、未执行和阻塞待评。"
+        }
+      ]
+    },
+    {
+      "id": "INCIDENTS",
+      "title": "故障处理",
+      "rules": [
+        {
+          "id": "INCIDENT_RESULTS",
+          "title": "故障演练结果",
+          "points": 25,
+          "description": "同一验收基线和演练目录下每题只取最近一次结果。通过得分，失败失分，未执行和阻塞待评。重复执行不增加题数。"
+        }
+      ]
+    }
+  ]
+}
