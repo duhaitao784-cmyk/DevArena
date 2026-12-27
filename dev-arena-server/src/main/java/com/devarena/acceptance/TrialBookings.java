@@ -20,7 +20,7 @@ import com.devarena.integration.service.StudyRoomService.UnconfirmedCreation;
 import org.springframework.dao.DataAccessException;
 
 /** 每轮一份。仅将本轮收到 201 且通过协议校验的预约纳入清理范围。 */
-final class TrialBookings {
+public final class TrialBookings {
 
     private final StudyRoomService rooms;
     private final long project;
@@ -29,13 +29,13 @@ final class TrialBookings {
     private final Set<Reservation> cancelAttempted = new HashSet<>();
     private final List<Pending> pending = new ArrayList<>();
 
-    TrialBookings(StudyRoomService rooms, long project, int version) {
+    public TrialBookings(StudyRoomService rooms, long project, int version) {
         this.rooms = rooms;
         this.project = project;
         this.version = version;
     }
 
-    Creation create(Create request) {
+    public Creation create(Create request) {
         try {
             var result = rooms.create(project, version, request);
             if (result.created()) {
@@ -57,7 +57,7 @@ final class TrialBookings {
                 new Slot(request.date(), request.startTime(), request.endTime()), code));
     }
 
-    Reservation query(Reservation row) {
+    public Reservation query(Reservation row) {
         return rooms.get(project, version, row.reservationId(), row.customerId());
     }
 
@@ -71,7 +71,7 @@ final class TrialBookings {
                 row.seatId(), row.date(), row.startTime(), row.endTime(), Status.CANCELLED);
     }
 
-    Cleanup cleanup(Slot candidate, String seat) {
+    public Cleanup cleanup(Slot candidate, String seat) {
         int verified = 0;
         for (var row : created) {
             String reason;

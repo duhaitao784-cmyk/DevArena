@@ -16,10 +16,10 @@ import static com.devarena.scenario.model.BusinessRule.RuleKind.CONSTRAINT;
 import static com.devarena.scenario.model.BusinessRule.RuleKind.FACT;
 
 /** 只从场景读取营业事实和预约窗口约束，不对可协商的取消提前量或未决的迟到政策判分。 */
-record StudyRoomPlan(Slot lastDay, Slot beyondWindow, Slot closed, Slot candidate, Slot original,
-                     Slot overlap, Slot adjacent) {
+public record StudyRoomPlan(Slot lastDay, Slot beyondWindow, Slot closed, Slot candidate, Slot original,
+                            Slot overlap, Slot adjacent) {
 
-    static StudyRoomPlan from(ScenarioDefinition scenario, Clock clock) {
+    public static StudyRoomPlan from(ScenarioDefinition scenario, Clock clock) {
         try {
             var zone = ZoneId.of(text(scenario.scenario().context().get("timeZone")));
             var today = LocalDate.now(clock.withZone(zone));

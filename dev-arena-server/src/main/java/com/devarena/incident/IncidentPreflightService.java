@@ -16,13 +16,16 @@ public class IncidentPreflightService {
     private final ProjectService projects;
     private final IntegrationService integrations;
     private final AcceptanceHistory history;
+    private final IncidentExecutors executors;
 
     public IncidentPreflightService(ScenarioService scenarios, ProjectService projects,
-                                    IntegrationService integrations, AcceptanceHistory history) {
+                                    IntegrationService integrations, AcceptanceHistory history,
+                                    IncidentExecutors executors) {
         this.scenarios = scenarios;
         this.projects = projects;
         this.integrations = integrations;
         this.history = history;
+        this.executors = executors;
     }
 
     @Transactional(readOnly = true)
@@ -32,6 +35,6 @@ public class IncidentPreflightService {
         var catalog = scenarios.findIncidentCatalog(project.getScenarioId()).orElse(null);
         var integration = integrations.get(projectId);
         var latest = catalog == null ? null : history.latestReport(projectId).orElse(null);
-        return IncidentPreflight.assess(project, catalog, integration, latest);
+        return IncidentPreflight.assess(project, catalog, integration, latest, executors);
     }
 }

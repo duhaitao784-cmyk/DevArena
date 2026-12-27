@@ -6,7 +6,7 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 还可以[按已确认需求查看验收结果](docs/coverage.md)。例如，把“可提前预约的日期范围”关联到预约窗口末日和超出窗口两项检查，就能追溯这条需求在哪一轮通过、失败或被阻塞。未分配用例的需求单独列出。
 
-V0.6.1 新增[故障演练目录与项目预检](docs/incidents.md)。自习室提供重复提交、同时抢座和预约通知延迟三道题。可以查看题面，并用最近一轮正常验收判断每题的前置条件。本版不注入故障。
+V0.6.2 可以实际运行[重复提交演练](docs/incident-run.md)。顾客连续两次提交相同的预约，学员应用会创建几笔？平台核对每次回执、预约状态和座位占用，清理测试预约后单独保存演练报告。其余两题可在[演练目录与项目预检](docs/incidents.md)中查看。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -48,7 +48,7 @@ Set-Location .\dev-arena-server
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --wait mysql
 ```
 
-后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建十张业务表和一张迁移记录表。已有库会自动升至 V8，保留原有需求和历史记录。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
+后端首次启动会在 `127.0.0.1:13306` 的 `devarena` 库内创建十一张业务表和一张迁移记录表。已有库会自动升至 V9，保留原有需求和历史记录。可按[数据库指南](docs/database.md)连接 IDEA、核对表结构和运行集成测试。
 
 ## 接入本机的学员应用
 
@@ -66,11 +66,15 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 
 只想练习绑定、检查和解绑时，使用 [integration.http](dev-arena-server/integration.http)。`CONNECTED` 表示清单匹配。要接入自己的代码，请看[接入指南](docs/integration.md)和[自习室接口契约](docs/study-room.md)。这些请求均不调用模型。
 
+## 运行重复提交演练
+
+启动 MySQL、后端和本机自习室示例应用后，在 IDEA 独立运行 [incident-run.http](dev-arena-server/incident-run.http)。第 1 至 5 步创建项目、接入、正常验收并预检。第 6 步真实提交两次预约。正常示例先返回 `201`，再以 `200` 返回同一笔预约。看到 `status=PASSED`、`cleanup.status=VERIFIED` 和 `seatCheck=AVAILABLE` 表示回执一致，已核实取消和座位恢复。第 7 至 10 步可回查预约、演练历史和原验收记录。全程不调用模型。
+
 ## 查看故障演练的准备情况
 
 在 IDEA 按顺序运行 [incidents.http](dev-arena-server/incidents.http)。第 1 至 3 步只需后端即可查看题目。第 4 至 11 步使用 MySQL 和示例学员应用，通过一次正常验收观察预检状态。示例应用正常时，两项就绪，通知延迟仍需额外的模拟服务。第 12、13 步可选，用于验证接入版本变化后旧报告失效。
 
-已有项目可直接查询 `GET /api/v1/projects/{projectId}/incidents/preflight`。预检只读项目内保存的接入记录和最新验收结果，不调用学员应用或大模型。`READY` 仅表示前置条件已满足。
+已有项目可直接查询 `GET /api/v1/projects/{projectId}/incidents/preflight`。预检只读项目内保存的接入记录和最新验收结果，不调用学员应用或大模型。`READY` 仅表示前置条件已满足。 要运行某题，请确认这道题的 `executionEnabled=true`。当前仅支持 `booking-01`，请参阅[执行与报告指南](docs/incident-run.md)。
 
 ## 体验重启后续聊
 
@@ -359,6 +363,6 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
 
-启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、数据约束和事务回滚。
+启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、演练历史、数据约束和事务回滚。
 
 当前版本只供本地单用户练习，尚未引入登录和用户权限。启用 MySQL 后会保留成功的采访记录、需求、审核历史、变更申请和 Agent 执行记录。关闭 MySQL 模式时会话只保存在进程内，项目和需求接口不启用。

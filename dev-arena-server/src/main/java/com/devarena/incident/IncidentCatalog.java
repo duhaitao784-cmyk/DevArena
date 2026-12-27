@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.devarena.acceptance.StudyRoomSuite;
+import com.devarena.common.exception.ApiException;
 import com.devarena.scenario.model.Scenario;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
@@ -17,6 +18,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
 
 /** 演练定义与采访上下文分开保存。计划只描述预定义动作，不能携带脚本或调用地址。 */
 public record IncidentCatalog(
@@ -29,6 +31,15 @@ public record IncidentCatalog(
 
     public IncidentCatalog {
         incidents = incidents == null ? List.of() : List.copyOf(incidents);
+    }
+
+    Incident require(String incidentId) {
+        return incidents.stream().filter(item -> item.id().equals(incidentId))
+                .findFirst().orElseThrow(IncidentCatalog::notFound);
+    }
+
+    static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "当前场景没有该故障演练");
     }
 
     public record Incident(

@@ -42,12 +42,12 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         }
     }
 
-    public record Entry(String id, String title, Status status, Reason reason, String message,
+    public record Entry(String id, String title, Status status, Reason reason, String message, boolean executionEnabled,
                         List<String> missingCapabilities, List<String> unpassedCaseIds) {
     }
 
     static IncidentPreflight assess(Project project, IncidentCatalog catalog, IntegrationResponse integration,
-                                     AcceptanceReport latest) {
+                                     AcceptanceReport latest, IncidentExecutors executors) {
         if (catalog == null) {
             return new IncidentPreflight(project.getId(), project.getScenarioId(), project.getScenarioRevision(),
                     null, integration.version(), null, false, 0, 0, 0, 0, List.of());
@@ -59,11 +59,13 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         Set<String> passed = latest == null ? Set.of() : latest.checks().stream()
                 .filter(check -> check.status() == AcceptanceReport.Status.PASSED)
                 .map(AcceptanceReport.Check::id).collect(Collectors.toSet());
-        var entries = catalog.incidents().stream().map(incident -> check(incident, reason, missing, passed)).toList();
+        var entries = catalog.incidents().stream()
+                .map(incident -> check(incident, reason, missing, passed, executors)).toList();
         int ready = (int) entries.stream().filter(row -> row.status() == Status.READY).count();
         int unsupported = (int) entries.stream().filter(row -> row.status() == Status.UNSUPPORTED).count();
         return new IncidentPreflight(project.getId(), project.getScenarioId(), project.getScenarioRevision(),
-                catalog.revision(), integration.version(), latest == null ? null : latest.runId(), false,
+                catalog.revision(), integration.version(), latest == null ? null : latest.runId(),
+                entries.stream().anyMatch(Entry::executionEnabled),
                 entries.size(), ready, entries.size() - ready - unsupported, unsupported, entries);
     }
 
@@ -103,7 +105,8 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         return Reason.PREREQUISITES_MET;
     }
 
-    private static Entry check(Incident incident, Reason common, List<String> missing, Set<String> passed) {
+    private static Entry check(Incident incident, Reason common, List<String> missing, Set<String> passed,
+                               IncidentExecutors executors) {
         Reason reason = common;
         List<String> unpassed = List.of();
         // 当前清单只声明四个预约动作。它不能证明应用已经接入平台控制的模拟通知服务。
@@ -116,6 +119,7 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
             }
         }
         return new Entry(incident.id(), incident.brief().title(), reason.status, reason, reason.message,
+                reason.status == Status.READY && executors.supports(incident.plan().action()),
                 reason == Reason.MISSING_CAPABILITIES ? missing : List.of(), unpassed);
     }
 }

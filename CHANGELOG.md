@@ -2,6 +2,15 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V0.6.2 · 执行自习室重复提交演练并保存预约与清理证据（2026-12-27）
+
+- 新增[重复提交演练](docs/incident-run.md)。启用 `mysql` 后，可通过 `POST /api/v1/projects/{projectId}/incidents/booking-01/run` 实际向已绑定的自习室应用重复提交相同预约。平台保留首次回执，模拟顾客未看到结果，核对后续回执、预约状态和座位占用。
+- 题目目录和项目预检逐题标明 `executionEnabled`。开始前重新核对接入版本、演练目录版本和最新验收编号。单个后端实例内，同一项目的验收和演练互斥。当前仅开放重复提交，同时抢座和通知延迟仍不能执行。
+- 报告区分通过、失败和阻塞，记录是否核实重试送达。真实写入结果未知时停止提交，保留请求号供复核。结束时只清理本轮明确创建的预约，核实取消结果和座位恢复。清理未确认时不能判为通过。
+- 新增 `GET /api/v1/projects/{projectId}/incidents/runs` 和 `GET /api/v1/projects/{projectId}/incidents/runs/{runId}`，支持按题目、状态分页查看历史及回查完整报告。演练与正常验收分别保存，保留对原验收的引用。保存结果不确定时返回 HTTP 503 和完整报告，避免盲目重试。
+- 提供 [10 步 IDEA 请求](dev-arena-server/incident-run.http)，同步更新[预检示例](dev-arena-server/incidents.http)和[数据库指南](docs/database.md)。补充两次和三次提交、回执异常、超时、清理失败、并发互斥、历史隔离及保存失败测试。
+- 从 V0.6.1 升级时重新构建并以 `mysql` Profile 启动后端。Flyway 自动执行 [V9](dev-arena-server/src/main/resources/db/migration/V9__record_incident_runs.sql)，为 `acceptance_run` 增加联合唯一索引并创建 `incident_run`。已有符合预检条件的验收报告可直接使用，无需重建数据卷、修改 `.env` 或升级示例学员应用。
+
 ## V0.6.1 · 定义自习室故障演练场景并检查项目准备情况（2026-12-27）
 
 - 新增可选的 [incidents.yml](dev-arena-scenarios/study-room/incidents.yml)，提供重复提交、同时抢座和预约通知延迟三道题。演练目录单独维护版本。启动时核对业务场景、验收套件、前置用例、动作参数和必需证据。

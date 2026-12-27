@@ -1,14 +1,5 @@
 package com.devarena;
 
-import java.io.IOException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -21,27 +12,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.devarena.project.dto.CreateProjectRequest;
 import com.devarena.project.dto.UpdateProjectRequest;
 import com.devarena.project.entity.Project;
-import com.devarena.project.service.ProjectService;
-import com.sun.net.httpserver.HttpExchange;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataAccessException;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,61 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
-@ActiveProfiles({"demo", "mysql"})
-@AutoConfigureMockMvc
-class AcceptanceIT extends MySqlIntegrationTestSupport {
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestTime {
-        @Bean
-        @Primary
-        Clock fixedClock() {
-            return Clock.fixed(Instant.parse("2030-05-31T23:31:00Z"), ZoneOffset.UTC);
-        }
-    }
-
-    private static final HttpClient HTTP = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
-    private static SampleLearner sample;
-    private static MockLearnerApp app;
-
-    @DynamicPropertySource
-    static void applications(DynamicPropertyRegistry properties) throws Exception {
-        sample = SampleLearner.start("2030-06-01T07:31");
-        app = new MockLearnerApp();
-        properties.add("devarena.integration.allowed-ports", () -> app.port() + "," + sample.manifest().getPort());
-        properties.add("devarena.integration.timeout-ms", () -> 5000);
-    }
-
-    @AfterAll
-    static void stop() throws Exception {
-        HTTP.shutdownNow();
-        if (app != null) {
-            app.close();
-        }
-        if (sample != null) {
-            sample.close();
-        }
-    }
-
-    @Autowired MockMvc mvc;
-    @Autowired ObjectMapper json;
-    @Autowired ProjectService projects;
-    @Autowired JdbcTemplate jdbc;
-
-    private long project;
-    private String integration;
-    private String run;
-    private String history;
-
-    @BeforeEach
-    void setup() {
-        project = projects.create(new CreateProjectRequest("自习室验收", "study-room")).getId();
-        integration = "/api/v1/projects/" + project + "/integration";
-        run = "/api/v1/projects/" + project + "/acceptance/run";
-        history = "/api/v1/projects/" + project + "/acceptance/runs";
-        app.handle(exchange -> forward(exchange).send(exchange));
-    }
+class AcceptanceIT extends StudyRoomRunTestSupport {
 
     @Test
     void runsAllCasesAgainstTheRealSampleTwiceWithoutChangingManualBookingsOrProjectData() throws Exception {
@@ -187,7 +106,10 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
         assertThat(ready.get("latestRunId")).isEqualTo(first.get("runId"));
         assertThat(ready.get("ready").asInt()).isEqualTo(2);
         assertThat(ready.get("unsupported").asInt()).isOne();
-        assertThat(ready.get("executionEnabled").asBoolean()).isFalse();
+        assertThat(ready.get("executionEnabled").asBoolean()).isTrue();
+        assertThat(ready.at("/incidents/0/executionEnabled").asBoolean()).isTrue();
+        assertThat(ready.at("/incidents/1/executionEnabled").asBoolean()).isFalse();
+        assertThat(ready.at("/incidents/2/executionEnabled").asBoolean()).isFalse();
         assertThat(ready.at("/incidents/0/status").asString()).isEqualTo("READY");
         assertThat(ready.at("/incidents/1/status").asString()).isEqualTo("READY");
         assertThat(ready.at("/incidents/2/status").asString()).isEqualTo("UNSUPPORTED");
@@ -533,6 +455,9 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
             try {
                 assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
                 error(request(), "ACCEPTANCE_IN_PROGRESS");
+                error(post(incidents + "/booking-01/run").content("""
+                        {"integrationVersion":2,"catalogRevision":1,"acceptanceRunId":"00000000-0000-0000-0000-000000000001"}
+                        """), "ACCEPTANCE_IN_PROGRESS");
                 send(delete(integration).param("version", "2"), 200);
             } finally {
                 release.countDown();
@@ -695,78 +620,8 @@ class AcceptanceIT extends MySqlIntegrationTestSupport {
                 .findFirst().orElseThrow();
     }
 
-    private JsonNode seats() throws Exception {
-        return send(get(integration + "/study-room/seats/available").param("date", "2030-06-02")
-                .param("startTime", "09:00").param("endTime", "11:00").param("version", "2"), 200);
-    }
-
-    private JsonNode connect(String url) throws Exception {
-        send(put(integration).content(json.writeValueAsBytes(Map.of("version", 0, "baseUrl", url))), 200);
-        var snapshot = send(post(integration + "/check").content("{\"version\":1}"), 200);
-        assertThat(snapshot.get("status").asString()).isEqualTo("CONNECTED");
-        return snapshot;
-    }
-
-    private MockHttpServletRequestBuilder request() {
-        return post(run).content("{\"version\":2}");
-    }
-
-    private JsonNode execute() throws Exception {
-        var report = send(request(), 200);
-        var restored = send(get(history + "/" + report.get("runId").asString()), 200);
-        assertThat(restored).isEqualTo(report);
-        assertThat(report.get("total").asInt()).isEqualTo(15);
-        int total = 0;
-        for (var field : List.of("passed", "failed", "blocked", "skipped")) {
-            int count = report.get(field).asInt();
-            assertThat(report.get("checks").valueStream()
-                    .filter(check -> check.get("status").asString().equalsIgnoreCase(field)).count()).isEqualTo(count);
-            total += count;
-        }
-        assertThat(total).isEqualTo(15);
-        return report;
-    }
-
-    private void error(MockHttpServletRequestBuilder request, String code) throws Exception {
-        assertThat(send(request, 409).get("code").asString()).isEqualTo(code);
-    }
-
     private JsonNode compare(JsonNode from, JsonNode to, int status) throws Exception {
         return send(get(history + "/compare").param("fromRunId", from.get("runId").asString())
                 .param("toRunId", to.get("runId").asString()), status);
-    }
-
-    private JsonNode send(MockHttpServletRequestBuilder request, int expected) throws Exception {
-        var response = mvc.perform(request.contentType(MediaType.APPLICATION_JSON)).andExpect(status().is(expected))
-                .andReturn().getResponse();
-        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).doesNotContain("private-details");
-        return json.readTree(response.getContentAsByteArray());
-    }
-
-    private record Reply(int status, String body) {
-        void send(HttpExchange exchange) throws IOException {
-            MockLearnerApp.send(exchange, status, "application/json", body);
-        }
-    }
-
-    /** 故障用例仍执行真实业务，只在测试指定的步骤改写回执。 */
-    private Reply forward(HttpExchange exchange) throws IOException {
-        var uri = exchange.getRequestURI();
-        var request = HttpRequest.newBuilder(sample.manifest().resolve(uri)).timeout(Duration.ofSeconds(4));
-        String id = exchange.getRequestHeaders().getFirst("X-DevArena-Project-Id");
-        if (id != null) {
-            request.header("X-DevArena-Project-Id", id);
-        }
-        if ("POST".equals(exchange.getRequestMethod())) {
-            request.header("Content-Type", "application/x-www-form-urlencoded")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(exchange.getRequestBody().readAllBytes()));
-        }
-        try {
-            var reply = HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            return new Reply(reply.statusCode(), reply.body());
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new IOException(ex);
-        }
     }
 }

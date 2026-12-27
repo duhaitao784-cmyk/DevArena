@@ -25,6 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -65,10 +66,13 @@ class ScenarioControllerTest {
         for (int i = 0; i < catalog.incidents().size(); i++) {
             var incident = catalog.incidents().get(i);
             var summary = menu.get("incidents").get(i);
-            assertThat(summary.propertyNames()).containsExactlyInAnyOrder("id", "title", "difficulty", "symptom");
+            assertThat(summary.propertyNames()).containsExactlyInAnyOrder("id", "title", "difficulty", "symptom",
+                    "executionEnabled");
+            assertThat(summary.get("executionEnabled").asBoolean()).isFalse();
             var detail = query(path + "/" + incident.id());
             assertThat(detail.propertyNames()).containsExactlyInAnyOrder("id", "scenarioId", "scenarioRevision",
-                    "catalogRevision", "brief");
+                    "catalogRevision", "brief", "executionEnabled");
+            assertThat(detail.get("executionEnabled").asBoolean()).isFalse();
             assertThat(detail.get("brief").propertyNames())
                     .containsExactlyInAnyOrder("title", "difficulty", "symptom", "task");
             assertThat(detail.at("/brief/title")).isEqualTo(summary.get("title"));
@@ -78,6 +82,8 @@ class ScenarioControllerTest {
             assertThat(json.writeValueAsString(incident)).doesNotContain("baselineCaseIds", "plan", "evidence");
         }
         mvc.perform(get("/api/v1/projects/1/incidents/preflight")).andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/projects/1/incidents/booking-01/run")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/projects/1/incidents/runs")).andExpect(status().isNotFound());
     }
 
     @Test
