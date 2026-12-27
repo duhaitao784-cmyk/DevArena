@@ -23,7 +23,6 @@ import com.devarena.common.exception.ApiException;
 import com.devarena.integration.IntegrationProperties;
 import com.devarena.integration.model.IntegrationContract;
 import com.devarena.integration.model.StudyRoomAction;
-import com.devarena.integration.model.StudyRoomAction;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -76,15 +75,21 @@ public class LearnerHttpClient implements AutoCloseable {
     }
 
     Reply manifest(int port) {
-        return exchange(request(port, IntegrationContract.MANIFEST_PATH, null, null), true);
+        return exchange(request(port, IntegrationContract.MANIFEST_PATH, null, null).build(), true);
     }
 
     Reply studyRoom(int port, long projectId, StudyRoomAction action, String reservationId, Map<String, String> fields) {
-        return exchange(studyRoomRequest(port, projectId, action, reservationId, fields), false);
+        return exchange(studyRoomRequest(port, projectId, action, reservationId, fields).build(), false);
     }
 
-    private HttpRequest studyRoomRequest(int port, long projectId, StudyRoomAction action, String reservationId,
-                                         Map<String, String> fields) {
+    Reply createWithNotification(int port, long projectId, Map<String, String> fields, String token) {
+        var request = studyRoomRequest(port, projectId, StudyRoomAction.CREATE_RESERVATION, null, fields)
+                .header(NotificationSimulator.TOKEN_HEADER, token).build();
+        return exchange(request, false);
+    }
+
+    private HttpRequest.Builder studyRoomRequest(int port, long projectId, StudyRoomAction action, String reservationId,
+                                                 Map<String, String> fields) {
         String path = action.path(reservationId);
         String data = fields.entrySet().stream()
                 .map(entry -> entry.getKey() + "=" + URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8))
@@ -93,7 +98,7 @@ public class LearnerHttpClient implements AutoCloseable {
                 : request(port, path, projectId, data);
     }
 
-    private HttpRequest request(int port, String path, Long projectId, String form) {
+    private HttpRequest.Builder request(int port, String path, Long projectId, String form) {
         if (!properties.allowedPorts().contains(port)) {
             throw new ApiException(HttpStatus.CONFLICT, "INTEGRATION_PORT_NOT_ALLOWED",
                     "原端口已不在允许列表，请重新绑定学员应用");
@@ -107,7 +112,7 @@ public class LearnerHttpClient implements AutoCloseable {
             request.header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                     .POST(HttpRequest.BodyPublishers.ofString(form));
         }
-        return request.build();
+        return request;
     }
 
     private Reply exchange(HttpRequest request, boolean manifest) {
@@ -122,7 +127,7 @@ public class LearnerHttpClient implements AutoCloseable {
     /** 只并发创建预约。所有请求构造完成后才启动，共享同一截止时间，按参与者顺序收集。 */
     List<TimedReply> createTogether(int port, long projectId, List<Map<String, String>> forms) {
         var requests = forms.stream().map(form ->
-                studyRoomRequest(port, projectId, StudyRoomAction.CREATE_RESERVATION, null, form)).toList();
+                studyRoomRequest(port, projectId, StudyRoomAction.CREATE_RESERVATION, null, form).build()).toList();
         long origin = System.nanoTime();
         long budget = TimeUnit.MILLISECONDS.toNanos(properties.timeoutMs());
         var gate = new CyclicBarrier(requests.size());

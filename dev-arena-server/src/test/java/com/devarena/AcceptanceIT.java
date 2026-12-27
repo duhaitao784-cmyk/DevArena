@@ -104,15 +104,15 @@ class AcceptanceIT extends StudyRoomRunTestSupport {
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
         var ready = json.readTree(response.getContentAsByteArray());
         assertThat(ready.get("latestRunId")).isEqualTo(first.get("runId"));
-        assertThat(ready.get("ready").asInt()).isEqualTo(2);
-        assertThat(ready.get("unsupported").asInt()).isOne();
+        assertThat(ready.get("ready").asInt()).isEqualTo(3);
+        assertThat(ready.get("unsupported").asInt()).isZero();
         assertThat(ready.get("executionEnabled").asBoolean()).isTrue();
         assertThat(ready.at("/incidents/0/executionEnabled").asBoolean()).isTrue();
         assertThat(ready.at("/incidents/1/executionEnabled").asBoolean()).isTrue();
-        assertThat(ready.at("/incidents/2/executionEnabled").asBoolean()).isFalse();
+        assertThat(ready.at("/incidents/2/executionEnabled").asBoolean()).isTrue();
         assertThat(ready.at("/incidents/0/status").asString()).isEqualTo("READY");
         assertThat(ready.at("/incidents/1/status").asString()).isEqualTo("READY");
-        assertThat(ready.at("/incidents/2/status").asString()).isEqualTo("UNSUPPORTED");
+        assertThat(ready.at("/incidents/2/status").asString()).isEqualTo("READY");
         assertThat(ready.toString()).doesNotContain("expected", "evidence", "plan", "applicationVersion",
                 "RETRY_CREATE", "RACE_SEAT", "DELAY_NOTIFICATION", "seatId", app.url());
         assertThat(send(get(url), 200)).isEqualTo(ready);
@@ -149,7 +149,7 @@ class AcceptanceIT extends StudyRoomRunTestSupport {
         int calls = app.calls();
         // 缺少需求快照的早期报告仍有逐项验收证据，但场景、套件和应用版本必须一致。
         jdbc.update("UPDATE acceptance_run SET requirement_snapshot = NULL WHERE run_id = ?", id);
-        assertThat(send(get(url), 200).get("ready").asInt()).isEqualTo(2);
+        assertThat(send(get(url), 200).get("ready").asInt()).isEqualTo(3);
         for (String change : List.of("application_version = 'different'", "suite_version = 'different'",
                 "scenario_revision = 1")) {
             jdbc.update("UPDATE acceptance_run SET " + change + " WHERE run_id = ?", id);
@@ -158,16 +158,16 @@ class AcceptanceIT extends StudyRoomRunTestSupport {
                             + "scenario_revision = ? WHERE run_id = ?", latest.get("applicationVersion").asString(),
                     latest.get("suiteVersion").asString(), latest.get("scenarioRevision").asInt(), id);
         }
-        // 模拟新报告缺少重放用例。不能回退到上一次的通过结果，也不影响抢座所需的证据。
+        // 模拟新报告缺少重放用例。不能回退到上一次的通过结果，也不影响抢座与通知延迟所需的证据。
         int replay = latest.get("checks").valueStream().map(c -> c.get("id").asString()).toList().indexOf("REPLAY_CREATE");
         assertThat(replay).isNotNegative();
         jdbc.update("UPDATE acceptance_run SET evidence = JSON_SET(evidence, ?, 'OTHER_CHECK') WHERE run_id = ?",
                 "$.checks[" + replay + "].id", id);
         var result = send(get(url), 200);
         assertThat(result.get("latestRunId").asString()).isEqualTo(id);
-        assertThat(result.get("ready").asInt()).isOne();
+        assertThat(result.get("ready").asInt()).isEqualTo(2);
         assertThat(result.get("blocked").asInt()).isOne();
-        assertThat(result.get("unsupported").asInt()).isOne();
+        assertThat(result.get("unsupported").asInt()).isZero();
         assertThat(result.at("/incidents/0/unpassedCaseIds").valueStream().map(JsonNode::asString).toList())
                 .containsExactly("REPLAY_CREATE");
         assertThat(result.at("/incidents/1/status").asString()).isEqualTo("READY");
@@ -235,10 +235,10 @@ class AcceptanceIT extends StudyRoomRunTestSupport {
         assertThat(regression.get("failed").asInt()).isOne();
         assertThat(regression.at("/requirements/0/status").asString()).isEqualTo("FAILED");
         assertThat(regression.at("/requirements/0/checks/0")).isEqualTo(step(report, "LAST_BOOKABLE_DAY"));
-        // 日期边界与这两项演练的前置用例无关，不能一律按整轮状态阻塞。
+        // 日期边界与这三项演练的前置用例无关，不能一律按整轮状态阻塞。
         var preflight = send(get(root + "/incidents/preflight"), 200);
         assertThat(preflight.get("latestRunId")).isEqualTo(report.get("runId"));
-        assertThat(preflight.get("ready").asInt()).isEqualTo(2);
+        assertThat(preflight.get("ready").asInt()).isEqualTo(3);
         assertThat(send(get(history + "/" + passing.get("runId").asString() + "/coverage"), 200))
                 .isEqualTo(original);
     }
@@ -481,7 +481,7 @@ class AcceptanceIT extends StudyRoomRunTestSupport {
         var broken = new AtomicBoolean(true);
         app.handle(exchange -> {
             var response = forward(exchange);
-            String body = response.body().replace("0.2.0", "1.1.0");
+            String body = response.body().replace("0.3.0", "1.1.0");
             if (broken.get()) {
                 body = body.replace("SEAT_CONFLICT", "REQUEST_ID_CONFLICT");
             }

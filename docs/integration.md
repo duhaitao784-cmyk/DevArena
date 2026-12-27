@@ -15,7 +15,7 @@
    java .\dev-arena-examples\learner-app\LearnerApp.java
    ```
 
-3. 在 IDEA 顺序运行 [integration.http](../dev-arena-server/integration.http) 第 1 至 6 步。第 2 步会新建一个训练项目。第 5 步的 `status` 应为 `CONNECTED`，`manifest.capabilities` 应包含下方四项自习室动作。要体验实际预约，可直接从 [study-room.http](../dev-arena-server/study-room.http) 第 1 步开始，它会独立创建、绑定并检查另一个训练项目。
+3. 在 IDEA 顺序运行 [integration.http](../dev-arena-server/integration.http) 第 1 至 6 步。第 2 步会新建一个训练项目。第 5 步的 `status` 应为 `CONNECTED`，`manifest.capabilities` 应包含四项自习室动作。新版示例还会声明一项可选的预约通知能力。要体验实际预约，可直接从 [study-room.http](../dev-arena-server/study-room.http) 第 1 步开始，它会独立创建、绑定并检查另一个训练项目。
 4. 可以按 `Ctrl+C` 停掉示例应用，先运行第 6 步，再运行第 5 步。第 6 步仍读到上次的快照，第 5 步重新检查后会得到 `FAILED` 和 `CONNECTION_FAILED`。重启示例应用并重试第 5 步即可恢复。
 5. 需要解除绑定时运行第 7 步。原项目、采访和需求都保留。
 
@@ -25,20 +25,21 @@
 
 先从 DevArena 获取 `GET /api/v1/scenarios/{scenarioId}/integration-contract`。该接口无需 MySQL。返回的 `manifestPath` 是应用需要提供的路径，`supportedCapabilities` 是本场景可声明的动作名称。
 
-以自习室为例，在学员应用中实现 `GET /dev-arena/v1/manifest`。返回 HTTP 200、`Content-Type: application/json` 和一个 JSON 对象。下面的应用声明自己能查询空位、创建、查询和取消预约。
+以自习室为例，在学员应用中实现 `GET /dev-arena/v1/manifest`。返回 HTTP 200、`Content-Type: application/json` 和一个 JSON 对象。下面是新版自习室示例应用的默认清单。
 
 ```json
 {
   "protocolVersion": 1,
   "scenarioId": "study-room",
   "scenarioRevision": 2,
-  "applicationVersion": "0.2.0",
+  "applicationVersion": "0.3.0",
   "status": "UP",
   "capabilities": [
     "QUERY_AVAILABLE_SEATS",
     "CREATE_RESERVATION",
     "QUERY_RESERVATION",
-    "CANCEL_RESERVATION"
+    "CANCEL_RESERVATION",
+    "RESERVATION_NOTIFICATION"
   ]
 }
 ```
@@ -55,8 +56,10 @@
 
 | 场景 | 可声明的动作 |
 | --- | --- |
-| `study-room` | `QUERY_AVAILABLE_SEATS`、`CREATE_RESERVATION`、`QUERY_RESERVATION`、`CANCEL_RESERVATION` |
+| `study-room` | `QUERY_AVAILABLE_SEATS`、`CREATE_RESERVATION`、`QUERY_RESERVATION`、`CANCEL_RESERVATION`，可选 `RESERVATION_NOTIFICATION` |
 | `tea-shop` | `QUERY_MENU`、`CREATE_ORDER`、`QUERY_ORDER`、`CANCEL_ORDER` |
+
+前四项预约动作足以运行正常验收。`RESERVATION_NOTIFICATION` 用于[通知延迟演练](notification-delay.md)，由学员应用在首次创建预约后主动向本机平台发送通知。实现后再声明这项能力。只实现四项动作的应用可以省略它。
 
 动作清单只表达应用声明的能力。哪些功能属于本次练习的交付范围，仍以已确认的需求为准。没有预置动作的自定义场景可先用空数组检查连接。
 

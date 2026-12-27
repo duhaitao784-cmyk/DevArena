@@ -23,7 +23,7 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
 
     public enum Reason {
         PREREQUISITES_MET(Status.READY, "已满足演练前置条件，尚未执行演练"),
-        DEPENDENCY_UNAVAILABLE(Status.UNSUPPORTED, "此场景需要当前训练环境尚未提供的模拟依赖"),
+        DEPENDENCY_UNAVAILABLE(Status.UNSUPPORTED, "学员应用未声明预约通知能力，请接入模拟通知服务并重新检查连接"),
         PROJECT_ARCHIVED(Status.BLOCKED, "请先恢复训练项目"),
         INTEGRATION_NOT_BOUND(Status.BLOCKED, "请先绑定学员应用"),
         INTEGRATION_NOT_CONNECTED(Status.BLOCKED, "请先检查连接并核对应用清单"),
@@ -56,11 +56,13 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         List<String> missing = manifest == null ? List.of() : StudyRoomSuite.current().requiredCapabilities()
                 .stream().filter(capability -> !manifest.capabilities().contains(capability)).toList();
         var reason = prerequisites(project, catalog, integration, latest, missing);
+        boolean missingNotifications = manifest != null && integration.status() == IntegrationRecord.Status.CONNECTED
+                && !manifest.capabilities().contains(IntegrationContract.RESERVATION_NOTIFICATION);
         Set<String> passed = latest == null ? Set.of() : latest.checks().stream()
                 .filter(check -> check.status() == AcceptanceReport.Status.PASSED)
                 .map(AcceptanceReport.Check::id).collect(Collectors.toSet());
         var entries = catalog.incidents().stream()
-                .map(incident -> check(incident, reason, missing, passed, executors)).toList();
+                .map(incident -> check(incident, reason, missing, missingNotifications, passed, executors)).toList();
         int ready = (int) entries.stream().filter(row -> row.status() == Status.READY).count();
         int unsupported = (int) entries.stream().filter(row -> row.status() == Status.UNSUPPORTED).count();
         return new IncidentPreflight(project.getId(), project.getScenarioId(), project.getScenarioRevision(),
@@ -105,13 +107,15 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         return Reason.PREREQUISITES_MET;
     }
 
-    private static Entry check(Incident incident, Reason common, List<String> missing, Set<String> passed,
-                               IncidentExecutors executors) {
+    private static Entry check(Incident incident, Reason common, List<String> missing, boolean missingNotifications,
+                               Set<String> passed, IncidentExecutors executors) {
         Reason reason = common;
         List<String> unpassed = List.of();
-        // 当前清单只声明四个预约动作。它不能证明应用已经接入平台控制的模拟通知服务。
-        if (incident.plan().action() == Action.DELAY_NOTIFICATION) {
+        List<String> missingForAction = common == Reason.MISSING_CAPABILITIES ? missing : List.of();
+        if (incident.plan().action() == Action.DELAY_NOTIFICATION && missingNotifications
+                && common != Reason.PROJECT_ARCHIVED) {
             reason = Reason.DEPENDENCY_UNAVAILABLE;
+            missingForAction = List.of(IntegrationContract.RESERVATION_NOTIFICATION);
         } else if (common == Reason.PREREQUISITES_MET) {
             unpassed = incident.baselineCaseIds().stream().filter(id -> !passed.contains(id)).toList();
             if (!unpassed.isEmpty()) {
@@ -120,6 +124,6 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         }
         return new Entry(incident.id(), incident.brief().title(), reason.status, reason, reason.message,
                 reason.status == Status.READY && executors.supports(incident.plan().action()),
-                reason == Reason.MISSING_CAPABILITIES ? missing : List.of(), unpassed);
+                missingForAction, unpassed);
     }
 }

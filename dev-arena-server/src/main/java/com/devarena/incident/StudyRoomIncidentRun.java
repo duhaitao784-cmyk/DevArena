@@ -14,9 +14,12 @@ import com.devarena.common.exception.ApiException;
 import com.devarena.incident.IncidentExecutor.Context;
 import com.devarena.incident.IncidentReport.Attempt;
 import com.devarena.incident.IncidentReport.Status;
+import com.devarena.integration.model.StudyRoom.Create;
 import com.devarena.integration.model.StudyRoom.Reservation;
+import com.devarena.integration.service.NotificationSimulator;
 import com.devarena.integration.service.StudyRoomService;
 import com.devarena.integration.service.StudyRoomService.BusinessRejection;
+import com.devarena.integration.service.StudyRoomService.Creation;
 import com.devarena.integration.service.StudyRoomService.UnconfirmedCreation;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -37,6 +40,7 @@ abstract class StudyRoomIncidentRun {
     String requestId;
     Boolean occupied;
     SeatRaceEvidence race;
+    NotificationEvidence notification;
 
     private final StudyRoomService rooms;
     private final long start = System.nanoTime();
@@ -86,7 +90,25 @@ abstract class StudyRoomIncidentRun {
         return new IncidentReport(runId, context.projectId(), incident.id(), incident.brief().title(),
                 context.catalogRevision(), context.baseline(), startedAt, elapsed(start), outcome.status(),
                 outcome.code(), outcome.message(), triggered(), context.slot(), seat, customerId, requestId,
-                planned, attempts, queried, occupied, cleanup, race);
+                planned, attempts, queried, occupied, cleanup, race, notification);
+    }
+
+    final Creation submit(Create request, NotificationSimulator.Session notificationSession) {
+        checkTime();
+        int number = attempts.size() + 1;
+        long before = System.nanoTime();
+        try {
+            var result = bookings.create(request, notificationSession);
+            attempts.add(new Attempt(number, result.created() ? 201 : 200,
+                    result.created() ? "CREATED" : "REPLAYED", result.reservation(), elapsed(before)));
+            return result;
+        } catch (BusinessRejection ex) {
+            attempts.add(new Attempt(number, ex.status().value(), ex.error().code(), null, elapsed(before)));
+            throw ex;
+        } catch (UnconfirmedCreation ex) {
+            attempts.add(new Attempt(number, null, ex.error().code(), null, elapsed(before)));
+            throw ex;
+        }
     }
 
     final Outcome verifyReservation(Reservation expected, String code, String message) {

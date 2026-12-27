@@ -84,6 +84,8 @@ class ScenarioControllerTest {
         mvc.perform(get("/api/v1/projects/1/incidents/preflight")).andExpect(status().isNotFound());
         mvc.perform(post("/api/v1/projects/1/incidents/booking-01/run")).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/projects/1/incidents/runs")).andExpect(status().isNotFound());
+        mvc.perform(post("/dev-arena/v1/mock/notifications").contentType("application/json").content("{}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -122,8 +124,10 @@ class ScenarioControllerTest {
         var suite = query(SCENARIOS + "/study-room/acceptance-cases");
         assertThat(suite.get("scenarioId").asString()).isEqualTo("study-room");
         assertThat(suite.get("suiteVersion").asString()).isEqualTo("0.5.3");
-        assertThat(suite.get("requiredCapabilities")).isEqualTo(
-                query(SCENARIOS + "/study-room/integration-contract").get("supportedCapabilities"));
+        var required = suite.get("requiredCapabilities").valueStream().map(JsonNode::asString).toList();
+        assertThat(required).hasSize(4).doesNotContain("RESERVATION_NOTIFICATION");
+        assertThat(query(SCENARIOS + "/study-room/integration-contract").get("supportedCapabilities")
+                .valueStream().map(JsonNode::asString).toList()).containsAll(required).contains("RESERVATION_NOTIFICATION");
         var cases = suite.get("cases");
         assertThat(cases.size()).isEqualTo(15);
         assertThat(cases.valueStream().map(item -> item.get("id").asString()).toList())
@@ -157,6 +161,12 @@ class ScenarioControllerTest {
             var operation = paths.get(path).get(action.method().toLowerCase(Locale.ROOT));
             assertThat(operation.get("operationId").asString()).isEqualTo(action.name());
             assertThat(operation.at("/parameters/0/$ref").asString()).isEqualTo("#/components/parameters/ProjectId");
+            if (action == StudyRoomAction.CREATE_RESERVATION) {
+                var token = operation.at("/parameters/1");
+                assertThat(token.get("name").asString()).isEqualTo("X-DevArena-Notification-Token");
+                assertThat(token.get("in").asString()).isEqualTo("header");
+                assertThat(token.get("required").asBoolean()).isFalse();
+            }
             if (action.method().equals("POST")) {
                 assertThat(operation.at("/requestBody/content").has("application/x-www-form-urlencoded")).isTrue();
             }

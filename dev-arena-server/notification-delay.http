@@ -1,0 +1,131 @@
+# 启用 mysql。从仓库根目录执行 java dev-arena-examples/learner-app/LearnerApp.java 启动本机自习室。
+# 若后端使用 8090，请同步修改 baseUrl，在 java 后加 "-Dlearner.notificationPort=8090"。
+# 本文件可以独立运行，不调用模型。第 4 和 6 步会真实创建、回查并取消测试预约，只接入训练应用。
+# 若写入结果未知或报告保存失败，请先保留回执并核对记录。重新执行第 6 步会创建新的一轮演练。
+@baseUrl = http://127.0.0.1:8080/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 创建专用项目
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{"name":"自习室 · 通知延迟演练","scenarioId":"study-room"}
+
+> {%
+    client.assert(response.status === 201, "请检查 mysql 和数据库迁移");
+    client.global.set("noticeProject", String(response.body.id));
+%}
+
+### 2. 绑定本地训练应用
+PUT {{baseUrl}}/projects/{{noticeProject}}/integration
+Content-Type: application/json
+
+{"baseUrl":"{{learnerUrl}}","version":0}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNCHECKED", "请用新项目并检查允许端口");
+    client.global.set("noticeVersion", String(response.body.version));
+%}
+
+### 3. 确认学员应用在线并读取清单
+POST {{baseUrl}}/projects/{{noticeProject}}/integration/check
+Content-Type: application/json
+
+{"version":{{noticeVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "请检查自习室示例应用");
+    client.assert(response.body.manifest.capabilities.includes("RESERVATION_NOTIFICATION"), "请启动支持预约通知的学员应用");
+    client.global.set("noticeVersion", String(response.body.version));
+%}
+
+### 4. 正常验收，得到对照报告
+POST {{baseUrl}}/projects/{{noticeProject}}/acceptance/run
+Content-Type: application/json
+
+{"version":{{noticeVersion}}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PASSED" && r.cleanup.status === "VERIFIED", "请先核对验收结果和清理状态");
+    client.global.set("noticeBaseline", r.runId);
+%}
+
+### 5. 重新预检，读取当前项目允许使用的演练和版本
+GET {{baseUrl}}/projects/{{noticeProject}}/incidents/preflight
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.latestRunId === client.global.get("noticeBaseline"), "验收报告已变化，请重新核对");
+    const topic = r.incidents.find(i => i.id === "booking-03");
+    client.assert(topic && topic.status === "READY" && topic.executionEnabled, "请查看第三题的前置检查结果");
+    client.global.set("noticeTopic", topic.id);
+    client.global.set("noticeCatalog", String(r.catalogRevision));
+    client.global.set("noticeVersion", String(r.integrationVersion));
+%}
+
+### 6. 异步发出通知，等待本机模拟服务送达。默认约 3 秒
+POST {{baseUrl}}/projects/{{noticeProject}}/incidents/{{noticeTopic}}/run
+Content-Type: application/json
+
+{
+  "integrationVersion": {{noticeVersion}},
+  "catalogRevision": {{noticeCatalog}},
+  "acceptanceRunId": "{{noticeBaseline}}"
+}
+
+> {%
+    const r = response.body;
+    if (r.runId || r.report) client.global.set("noticeRun", r.runId || r.report.runId);
+    client.assert(response.status === 200, r.message || "请核对预检结果和报告保存状态");
+    client.assert(r.baseline.acceptanceRunId === client.global.get("noticeBaseline"), "本轮参考的正常验收已变化");
+    client.assert(r.triggered && r.status === "PASSED" && r.code === "NOTIFICATION_DELAY_VERIFIED", r.message);
+    client.assert(r.plannedAttempts === 1 && r.attempts.length === 1 && r.attempts[0].httpStatus === 201, "请核对创建回执");
+    const n = r.notification;
+    client.assert(n.receiptId && n.actualDelayMs >= n.delayMs
+        && Math.floor((n.deliveredNanos - n.receivedNanos) / 1000000) === n.actualDelayMs, "没有有效的延迟送达回执");
+    client.assert(n.receivedNanos <= n.checkedNanos && n.confirmedNanos <= n.checkedNanos
+        && n.checkedNanos < n.deliveredNanos, "等待期间未能独立确认预约");
+    const booking = r.queriedReservation;
+    client.assert(r.seatOccupied && [r.attempts[0].reservation, n.reservationDuringDelay, booking].every(b =>
+        b.status === "CONFIRMED" && b.reservationId === n.reservationId && b.requestId === r.requestId
+        && b.customerId === r.customerId && b.projectId === r.projectId && b.seatId === r.seatId
+        && b.date === r.slot.date && b.startTime === r.slot.startTime && b.endTime === r.slot.endTime), "通知与预约信息不一致");
+    client.global.set("noticeReceipt", n.receiptId);
+    client.assert(r.cleanup.status === "VERIFIED" && r.cleanup.verifiedCancelled === 1
+        && r.cleanup.seatCheck === "AVAILABLE" && r.cleanup.pending.length === 0, "请核对取消结果和座位恢复情况");
+    client.global.set("noticeReservation", booking.reservationId);
+    client.global.set("noticeCustomer", r.customerId);
+%}
+
+### 7. 再向学员应用查询原预约，确认演练结束后已经取消
+GET {{baseUrl}}/projects/{{noticeProject}}/integration/study-room/reservations/{{noticeReservation}}?customerId={{noticeCustomer}}&version={{noticeVersion}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CANCELLED", "请人工核对原预约");
+%}
+
+### 8. 筛选项目内最近一次通过的通知延迟演练
+GET {{baseUrl}}/projects/{{noticeProject}}/incidents/runs?incidentId={{noticeTopic}}&status=PASSED&limit=1&offset=0
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 1, "未查到已保存的演练");
+    client.assert(response.body[0].runId === client.global.get("noticeRun"), "请核对最近一次演练编号");
+%}
+
+### 9. 按编号查看当时的完整报告。第 8 至 10 步在学员应用停止后也可使用
+GET {{baseUrl}}/projects/{{noticeProject}}/incidents/runs/{{noticeRun}}
+
+> {%
+    client.assert(response.status === 200 && response.body.runId === client.global.get("noticeRun"), "请核对报告编号及保存状态");
+    client.assert(response.body.notification.receiptId === client.global.get("noticeReceipt"), "送达回执已变化");
+    client.assert(response.body.baseline.acceptanceRunId === client.global.get("noticeBaseline"), "请核对原验收编号");
+%}
+
+### 10. 正常验收记录仍然只有原来那一轮
+GET {{baseUrl}}/projects/{{noticeProject}}/acceptance/runs
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 1, "演练应当单独保存");
+    client.assert(response.body[0].runId === client.global.get("noticeBaseline"), "正常验收记录发生变化");
+%}

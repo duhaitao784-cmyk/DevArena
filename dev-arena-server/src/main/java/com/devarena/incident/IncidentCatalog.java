@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 
 import com.devarena.acceptance.StudyRoomSuite;
 import com.devarena.common.exception.ApiException;
+import com.devarena.integration.service.NotificationSimulator;
 import com.devarena.scenario.model.Scenario;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
@@ -67,7 +68,7 @@ public record IncidentCatalog(
     public record Plan(@NotNull Action action,
                        @Min(2) @Max(3) Integer attempts,
                        @Min(2) @Max(4) Integer participants,
-                       @Min(100) @Max(5000) Integer delayMs,
+                       @Min(NotificationSimulator.MIN_DELAY_MS) @Max(NotificationSimulator.MAX_DELAY_MS) Integer delayMs,
                        @NotEmpty List<@NotNull Evidence> evidence,
                        @NotBlank @Size(max = 500) String expected) {
         public Plan {

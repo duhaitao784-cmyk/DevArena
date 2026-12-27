@@ -20,7 +20,7 @@
 
 ## 在已有项目执行
 
-先调 `GET /api/v1/projects/{projectId}/incidents/preflight`，在 `incidents` 数组中按 `id` 找到目标题。检查该题的 `executionEnabled`。只有题目满足[前置条件](incidents.md)且平台已支持执行，才会返回 `true`。要模拟不同顾客同时选座，请看[并发抢座指南](seat-race.md)。通知延迟仍缺少模拟依赖。
+先调 `GET /api/v1/projects/{projectId}/incidents/preflight`，在 `incidents` 数组中按 `id` 找到目标题。检查该题的 `executionEnabled`。只有题目满足[前置条件](incidents.md)且平台已支持执行，才会返回 `true`。要模拟不同顾客同时选座，请看[并发抢座指南](seat-race.md)。要确认顾客等待消息时预约是否已生效，请看[通知延迟指南](notification-delay.md)。
 
 从同一次预检复制 `integrationVersion`、`catalogRevision` 和 `latestRunId`，最后一个值传给 `acceptanceRunId`。以下为示例，实际编号和版本以自己的项目为准。
 

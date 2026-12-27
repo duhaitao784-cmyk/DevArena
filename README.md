@@ -6,7 +6,7 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 还可以[按已确认需求查看验收结果](docs/coverage.md)。例如，把“可提前预约的日期范围”关联到预约窗口末日和超出窗口两项检查，就能追溯这条需求在哪一轮通过、失败或被阻塞。未分配用例的需求单独列出。
 
-V0.6.3 新增[并发抢座演练](docs/seat-race.md)。两位顾客同时预约同一个座位，谁订到了？平台核对请求时间是否重叠、获胜者的预约、其他顾客的冲突回执，以及清理前后的空位变化。也可以运行[重复提交演练](docs/incident-run.md)，检查同一顾客重试时是否多订了一笔。
+V0.6.4 新增[预约通知延迟演练](docs/notification-delay.md)。确认消息晚到 3 秒，顾客能否立即查到预约？平台会在通知送达前后分别查询，核对预约和通知是否一致，再取消测试预约、检查座位恢复。另有[并发抢座](docs/seat-race.md)和[重复提交](docs/incident-run.md)两项演练。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
@@ -66,6 +66,12 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 
 只想练习绑定、检查和解绑时，使用 [integration.http](dev-arena-server/integration.http)。`CONNECTED` 表示清单匹配。要接入自己的代码，请看[接入指南](docs/integration.md)和[自习室接口契约](docs/study-room.md)。这些请求均不调用模型。
 
+## 运行预约通知延迟演练
+
+用 `mysql` 配合 `demo` 或 `deepseek` 启动后端，再启动上面的自习室示例，在 IDEA 中按顺序运行 [notification-delay.http](dev-arena-server/notification-delay.http)。第 1 至 5 步创建项目、绑定应用、正常验收并预检。第 6 步会等待约 3 秒，查看 `notification.actualDelayMs`、等待期间的 `notification.reservationDuringDelay` 以及送达后的 `queriedReservation`。第 7 至 10 步核对取消结果和历史。模拟服务随平台启动，全程在本机运行，不发送真实消息，也不消耗模型额度。
+
+从 V0.6.3 升级时重新构建并重启后端，重启示例应用。已有项目需要重新检查连接并验收。默认端口下无需新增配置，其他端口和自建应用请看[通知接入说明](docs/notification-delay.md)。
+
 ## 运行并发抢座演练
 
 启动 MySQL、后端和本机自习室示例应用后，在 IDEA 独立运行 [seat-race.http](dev-arena-server/seat-race.http)。第 1 至 5 步新建项目、接入应用、正常验收并预检，第 6 步发起并发抢座，第 7 至 11 步复查清理结果和报告。全程不调用模型。
@@ -78,9 +84,9 @@ java .\dev-arena-examples\learner-app\LearnerApp.java
 
 ## 查看故障演练的准备情况
 
-在 IDEA 按顺序运行 [incidents.http](dev-arena-server/incidents.http)。第 1 至 3 步只需后端即可查看题目。第 4 至 11 步使用 MySQL 和示例学员应用，通过一次正常验收观察预检状态。示例应用正常时，两项就绪，通知延迟仍需额外的模拟服务。第 12、13 步可选，用于验证接入版本变化后旧报告失效。
+在 IDEA 按顺序运行 [incidents.http](dev-arena-server/incidents.http)。第 1 至 3 步只需后端即可查看题目。第 4 至 11 步使用 MySQL 和示例学员应用，通过一次正常验收观察预检状态。新版示例应用正常时三项都就绪。第 12、13 步可选，用于验证接入版本变化后旧报告失效。
 
-已有项目可直接查询 `GET /api/v1/projects/{projectId}/incidents/preflight`。预检只读项目内保存的接入记录和最新验收结果，不调用学员应用或大模型。`READY` 仅表示前置条件已满足。请核对该题的 `executionEnabled`。[演练目录](docs/incidents.md)中的 `booking-01` 和 `booking-02` 已开放，通知延迟仍需模拟依赖。
+已有项目可直接查询 `GET /api/v1/projects/{projectId}/incidents/preflight`。预检只读项目内保存的接入记录和最新验收结果，不调用学员应用或大模型。`READY` 仅表示前置条件已满足。请核对该题的 `executionEnabled`。[演练目录](docs/incidents.md)中的三道题都可执行。旧应用未声明 `RESERVATION_NOTIFICATION` 时，仅第三题缺少依赖。
 
 ## 体验重启后续聊
 

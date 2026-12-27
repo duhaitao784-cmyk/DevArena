@@ -68,10 +68,17 @@ public class StudyRoomService {
     }
 
     public Creation create(long projectId, int version, Create request) {
+        return create(projectId, version, request, null);
+    }
+
+    public Creation create(long projectId, int version, Create request, NotificationSimulator.Session notification) {
         var fields = creationFields(request);
+        String token = notification == null ? null : notification.tokenFor(projectId, request);
         int port = integrations.studyRoomPort(projectId, version, CREATE_RESERVATION);
         try {
-            var reply = send(port, projectId, version, CREATE_RESERVATION, null, fields);
+            var reply = token == null ? send(port, projectId, version, CREATE_RESERVATION, null, fields)
+                    : verify(projectId, version, CREATE_RESERVATION,
+                            client.createWithNotification(port, projectId, fields, token));
             return creation(reply, projectId, request);
         } catch (BusinessRejection ex) {
             throw ex;

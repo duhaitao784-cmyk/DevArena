@@ -12,13 +12,18 @@ import java.util.concurrent.TimeUnit;
 record SampleLearner(Process process, URI manifest) implements AutoCloseable {
 
     static SampleLearner start(String localTime) throws Exception {
+        return start(localTime, 8080);
+    }
+
+    static SampleLearner start(String localTime, int notificationPort) throws Exception {
         Path source = Path.of("dev-arena-examples/learner-app/LearnerApp.java");
         if (!Files.isRegularFile(source)) {
             source = Path.of("..").resolve(source);
         }
         var java = Path.of(System.getProperty("java.home"), "bin", "java");
         var process = new ProcessBuilder(java.toString(), "-Dfile.encoding=UTF-8", "-Dlearner.now=" + localTime,
-                source.toString(), "study-room", "0").redirectErrorStream(true).start();
+                "-Dlearner.notificationPort=" + notificationPort, source.toString(), "study-room", "0")
+                .redirectErrorStream(true).start();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var ready = executor.submit(() -> {
                 var reader = process.inputReader(StandardCharsets.UTF_8);

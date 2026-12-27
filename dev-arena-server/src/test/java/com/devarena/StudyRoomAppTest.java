@@ -11,9 +11,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -45,7 +47,8 @@ class StudyRoomAppTest {
         base = sample.manifest().resolve("/dev-arena/v1/study-room").toString();
         var manifest = HTTP.send(HttpRequest.newBuilder(sample.manifest()).timeout(Duration.ofSeconds(5)).build(),
                 HttpResponse.BodyHandlers.ofString());
-        assertThat(JSON.readTree(manifest.body()).get("capabilities").size()).isEqualTo(4);
+        assertThat(JSON.readTree(manifest.body()).get("capabilities").size()).isEqualTo(5);
+        assertThat(manifest.body()).contains("RESERVATION_NOTIFICATION");
     }
 
     @AfterAll
@@ -180,6 +183,41 @@ class StudyRoomAppTest {
         }
         assertInvalid(post.setHeader("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(form)).build());
         send(8, "POST", CREATE, booking("r", "alice", "S003", "10:00", "11:00"), 201);
+    }
+
+    @Test
+    void notifiesOnlyOnceForANewReservationAndDoesNotFollowRedirects() throws Exception {
+        var calls = new LinkedBlockingQueue<List<String>>();
+        try (var callback = new MockLearnerApp(); var learner = SampleLearner.start(DATE + "T07:31", callback.port())) {
+            callback.handle(exchange -> {
+                calls.add(List.of(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
+                        exchange.getRequestHeaders().getFirst("X-DevArena-Notification-Token"),
+                        new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                exchange.getResponseHeaders().set("Location", callback.url() + "/other");
+                exchange.sendResponseHeaders(307, -1);
+            });
+            String form = "requestId=n1&customerId=alice&seatId=S003&date=" + DATE + "&startTime=10:00&endTime=11:00";
+            var create = HttpRequest.newBuilder(learner.manifest().resolve("/dev-arena/v1/study-room/reservations"))
+                    .timeout(Duration.ofSeconds(5)).header("X-DevArena-Project-Id", "8")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(form));
+            String key = UUID.randomUUID().toString();
+            String header = "X-DevArena-Notification-Token";
+            assertInvalid(create.copy().header(header, "bad").build());
+            assertInvalid(create.copy().header(header, key).header(header, key).build());
+            var request = create.header(header, key).build();
+            var created = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(created.statusCode()).isEqualTo(201);
+            assertThat(calls.poll(3, TimeUnit.SECONDS)).containsExactly("POST", "/dev-arena/v1/mock/notifications",
+                    key, created.body());
+            var replay = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(replay.statusCode()).isEqualTo(200);
+            assertThat(replay.body()).isEqualTo(created.body());
+            var conflict = create.POST(HttpRequest.BodyPublishers.ofString(form.replace("n1", "n2"))).build();
+            assertThat(HTTP.send(conflict, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(409);
+            assertThat(calls.poll(300, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(callback.calls()).isOne();
+        }
     }
 
     private void assertInvalid(HttpRequest request) throws Exception {

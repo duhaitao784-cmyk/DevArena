@@ -92,8 +92,8 @@ class ProjectIntegrationIT extends MySqlIntegrationTestSupport {
         assertThat(unbound.at("/incidents/0/reason").asString()).isEqualTo("INTEGRATION_NOT_BOUND");
         assertThat(unbound.get("total").asInt()).isEqualTo(3);
         assertThat(unbound.get("ready").asInt()).isZero();
-        assertThat(unbound.get("blocked").asInt()).isEqualTo(2);
-        assertThat(unbound.get("unsupported").asInt()).isOne();
+        assertThat(unbound.get("blocked").asInt()).isEqualTo(3);
+        assertThat(unbound.get("unsupported").asInt()).isZero();
         send(bind(0, app.url()), 200);
         assertThat(send(get(url), 200).at("/incidents/0/reason").asString()).isEqualTo("INTEGRATION_NOT_CONNECTED");
         assertThat(app.calls()).isEqualTo(calls);
@@ -103,7 +103,7 @@ class ProjectIntegrationIT extends MySqlIntegrationTestSupport {
         assertThat(preflight.at("/incidents/0/missingCapabilities").valueStream().map(JsonNode::asString).toList())
                 .containsExactly("QUERY_AVAILABLE_SEATS", "CREATE_RESERVATION", "CANCEL_RESERVATION");
         assertThat(preflight.at("/incidents/2/reason").asString()).isEqualTo("DEPENDENCY_UNAVAILABLE");
-        assertThat(preflight.at("/incidents/2/missingCapabilities").size()).isZero();
+        assertThat(preflight.at("/incidents/2/missingCapabilities/0").asString()).isEqualTo("RESERVATION_NOTIFICATION");
         assertThat(send(get(path), 200)).isEqualTo(binding);
         assertThat(app.calls()).isEqualTo(calls + 1);
 

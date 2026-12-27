@@ -17,7 +17,7 @@
 
 | 步骤 | 预期结果 |
 | --- | --- |
-| 1 至 3 | 创建项目，绑定应用，检查清单。返回 `CONNECTED` 和四个动作 |
+| 1 至 3 | 创建项目，绑定应用，检查清单。返回 `CONNECTED`，清单含四个预约动作，新版示例还声明通知能力 |
 | 4 至 7 | 查询明天 09:00 至 10:00 的空位。alice 创建预约得到 201，使用相同请求重试得到 200 和相同预约号。查询状态为 `CONFIRMED` |
 | 8 至 9 | 空位由 120 个降至 119 个。bob 预约相同座位和时段，预期返回 409 和 `SEAT_CONFLICT` |
 | 10 至 13 | alice 取消两次，均返回 `CANCELLED`。原预约仍可查询，空位恢复到 120 个 |
@@ -27,6 +27,8 @@
 ## 开发自己的学员应用
 
 可将 [OpenAPI 3.1 文件](../dev-arena-server/src/main/resources/contracts/study-room-v1.yaml)导入 Apifox，也可以启动 DevArena 后访问 `GET /api/v1/scenarios/study-room/integration-contract/openapi` 下载。这份契约描述学员应用的清单和四个业务接口，读取它无需 MySQL。业务调用需要启用 `mysql` 并先完成[接入检查](integration.md)。
+
+[预约通知延迟演练](notification-delay.md)为创建请求增加可选的 `X-DevArena-Notification-Token` 头。支持 `RESERVATION_NOTIFICATION` 的应用用它向本机模拟服务异步发送预约回执。正常预约与自动验收不带这个头，仍只需要四个业务接口。
 
 两端的业务路径使用相同后缀。下面的前缀和数据格式决定请求发给哪一端。
 

@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
+import com.devarena.integration.service.NotificationSimulator;
 import com.devarena.project.dto.CreateProjectRequest;
 import com.devarena.project.service.ProjectService;
 import com.sun.net.httpserver.HttpExchange;
@@ -40,7 +41,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 两类端到端测试共用固定业务时钟、独立的学员进程和可改写回执的本地代理。 */
+/** 自习室端到端测试共用固定业务时钟、独立的学员进程和可改写回执的本地代理。 */
 @SpringBootTest(properties = {"devarena.scenarios.path=", "devarena.scenarios.default-id=study-room"})
 @ActiveProfiles({"demo", "mysql"})
 @AutoConfigureMockMvc
@@ -158,8 +159,15 @@ abstract class StudyRoomRunTestSupport extends MySqlIntegrationTestSupport {
     }
 
     Reply forward(HttpExchange exchange, byte[] body) throws IOException {
+        return forward(exchange, body, sample, null);
+    }
+
+    Reply forward(HttpExchange exchange, byte[] body, SampleLearner learner, String token) throws IOException {
         var uri = exchange.getRequestURI();
-        var request = HttpRequest.newBuilder(sample.manifest().resolve(uri)).timeout(Duration.ofSeconds(4));
+        var request = HttpRequest.newBuilder(learner.manifest().resolve(uri)).timeout(Duration.ofSeconds(4));
+        if (token != null) {
+            request.header(NotificationSimulator.TOKEN_HEADER, token);
+        }
         String id = exchange.getRequestHeaders().getFirst("X-DevArena-Project-Id");
         if (id != null) {
             request.header("X-DevArena-Project-Id", id);

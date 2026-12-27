@@ -47,7 +47,8 @@ Content-Type: application/json
     client.assert(response.status === 200, "请核对接入版本");
     client.global.set("acceptanceVersion", String(response.body.version));
     client.assert(response.body.status === "CONNECTED", response.body.message || "请启动自习室示例应用");
-    client.assert(response.body.manifest.capabilities.length === 4, "请实现并声明全部四个自习室动作");
+    const required = ["QUERY_AVAILABLE_SEATS", "CREATE_RESERVATION", "QUERY_RESERVATION", "CANCEL_RESERVATION"];
+    client.assert(required.every(c => response.body.manifest.capabilities.includes(c)), "请实现并声明全部四个自习室动作");
 %}
 
 ### 5. 一次请求执行整套验收。以下断言针对仓库自带的正常示例

@@ -11,8 +11,7 @@ GET {{baseUrl}}/scenarios/study-room/incidents
     const menu = response.body;
     client.assert(response.status === 200 && menu.incidents.length === 3, "请检查自习室演练目录");
     client.assert(menu.executionEnabled === menu.incidents.some(i => i.executionEnabled), "请核对目录和逐题执行能力");
-    client.assert(menu.incidents[0].executionEnabled === menu.incidents[1].executionEnabled
-        && !menu.incidents[2].executionEnabled, "启用 mysql 可执行重复提交和抢座，通知延迟仍未开放");
+    client.assert(menu.incidents.every(i => i.executionEnabled === menu.executionEnabled), "启用 mysql 后应支持三项演练");
     client.assert(menu.incidents.every(i => !i.plan && !i.baselineCaseIds), "目录不应包含内部计划");
     client.global.set("incidentId", menu.incidents[0].id);
     client.global.set("incidentCatalog", String(menu.catalogRevision));
@@ -45,12 +44,12 @@ Content-Type: application/json
     client.global.set("incidentProject", String(response.body.id));
 %}
 
-### 5. 首次预检，两项等待绑定，一项缺少模拟依赖
+### 5. 首次预检，三项都等待绑定
 GET {{baseUrl}}/projects/{{incidentProject}}/incidents/preflight
 
 > {%
     const result = response.body;
-    client.assert(response.status === 200 && result.blocked === 2 && result.unsupported === 1, "请从第 4 步创建新项目");
+    client.assert(response.status === 200 && result.blocked === 3 && result.unsupported === 0, "请从第 4 步创建新项目");
     client.assert(result.incidents[0].reason === "INTEGRATION_NOT_BOUND", "请核对绑定状态");
     client.global.set("incidentVersion", String(result.integrationVersion));
 %}
@@ -98,17 +97,17 @@ Content-Type: application/json
     client.assert(response.body.status === "PASSED" && response.body.cleanup.status === "VERIFIED", "请核对逐项结果和清理回执");
 %}
 
-### 10. 再次预检。正常示例有两个场景具备前置条件，通知延迟仍缺少模拟依赖
+### 10. 再次预检。新版示例默认具备三项演练的前置条件
 GET {{baseUrl}}/projects/{{incidentProject}}/incidents/preflight
 
 > {%
     const result = response.body;
     client.assert(response.status === 200 && result.executionEnabled && result.incidents[0].executionEnabled, "正常示例应能执行重复提交");
-    client.assert(result.incidents[1].executionEnabled && !result.incidents[2].executionEnabled, "抢座可以执行，通知延迟尚不可用");
+    client.assert(result.incidents[1].executionEnabled && result.incidents[2].executionEnabled, "请使用已开启预约通知的示例应用");
     client.assert(String(result.catalogRevision) === client.global.get("incidentCatalog"), "演练目录已变化");
     client.assert(result.latestRunId === client.global.get("incidentRun"), "请核对预检参考的验收报告");
-    client.assert(result.ready === 2 && result.blocked === 0 && result.unsupported === 1, "请查看各场景的 reason");
-    client.assert(result.incidents[2].reason === "DEPENDENCY_UNAVAILABLE", "模拟通知服务尚未接入");
+    client.assert(result.ready === 3 && result.blocked === 0 && result.unsupported === 0, "请查看各场景的 reason");
+    client.assert(result.incidents.every(i => i.reason === "PREREQUISITES_MET"), "预检通过后还需要主动发起演练");
 %}
 
 ### 11. 预检没有生成新验收报告。想保留就绪状态可停在本步

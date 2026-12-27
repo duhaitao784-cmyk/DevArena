@@ -16,7 +16,8 @@ public record IncidentReport(String runId, long projectId, String incidentId, St
                              String code, String message, boolean triggered, Slot slot, String seatId,
                              String customerId, String requestId, int plannedAttempts, List<Attempt> attempts,
                              Reservation queriedReservation, Boolean seatOccupied, Cleanup cleanup,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) SeatRaceEvidence race) {
+                             @JsonInclude(JsonInclude.Include.NON_NULL) SeatRaceEvidence race,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) NotificationEvidence notification) {
 
     public IncidentReport {
         attempts = List.copyOf(attempts);
@@ -27,7 +28,7 @@ public record IncidentReport(String runId, long projectId, String incidentId, St
     /** 历史只按报告自身的证据核对，不能用当前目录或应用状态补齐缺失的回执。 */
     boolean hasCompleteEvidence() {
         if (baseline == null || startedAt == null || slot == null || cleanup == null || status == null
-                || plannedAttempts < 2 || attempts.size() > plannedAttempts) {
+                || plannedAttempts < (notification == null ? 2 : 1) || attempts.size() > plannedAttempts) {
             return false;
         }
         for (int i = 0; i < attempts.size(); i++) {
@@ -36,7 +37,11 @@ public record IncidentReport(String runId, long projectId, String incidentId, St
                 return false;
             }
         }
-        if (race != null) {
+        if (notification != null) {
+            if (race != null || !notification.matches(this)) {
+                return false;
+            }
+        } else if (race != null) {
             if (!race.matches(this)) {
                 return false;
             }

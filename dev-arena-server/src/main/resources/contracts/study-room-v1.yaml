@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DevArena 自习室学员应用
-  version: 1.0.0
+  version: 1.1.0
   description: |
     本文描述学员应用需提供的 HTTP 接口。平台只调用清单中声明的业务动作。
     除清单外，按训练项目隔离数据。所有日期和时间均使用门店本地时间，同一天内起止递增。
@@ -51,6 +51,14 @@ paths:
       summary: 创建预约，按项目和 requestId 去重
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - name: X-DevArena-Notification-Token
+          in: header
+          required: false
+          description: |
+            仅通知演练发送。声明 RESERVATION_NOTIFICATION 的应用在首次预约成功后异步发送
+            CONFIRMED 预约 JSON 到本机平台的 POST /dev-arena/v1/mock/notifications，原样带上此头。
+            目标端口由学员应用本地配置，默认 8080。回执到达前预约应可查询。不要记录或转发至其他地址。
+          schema: { type: string, format: uuid }
       requestBody:
         required: true
         content:
@@ -200,7 +208,7 @@ components:
           uniqueItems: true
           items:
             type: string
-            enum: [QUERY_AVAILABLE_SEATS, CREATE_RESERVATION, QUERY_RESERVATION, CANCEL_RESERVATION]
+            enum: [QUERY_AVAILABLE_SEATS, CREATE_RESERVATION, QUERY_RESERVATION, CANCEL_RESERVATION, RESERVATION_NOTIFICATION]
     Availability:
       type: object
       additionalProperties: false

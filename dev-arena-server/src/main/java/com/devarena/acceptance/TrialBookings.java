@@ -14,6 +14,7 @@ import com.devarena.common.exception.ApiException;
 import com.devarena.integration.model.StudyRoom.Create;
 import com.devarena.integration.model.StudyRoom.Reservation;
 import com.devarena.integration.model.StudyRoom.Status;
+import com.devarena.integration.service.NotificationSimulator;
 import com.devarena.integration.service.StudyRoomService;
 import com.devarena.integration.service.StudyRoomService.ConcurrentCreation;
 import com.devarena.integration.service.StudyRoomService.Creation;
@@ -37,8 +38,13 @@ public final class TrialBookings {
     }
 
     public Creation create(Create request) {
+        return create(request, null);
+    }
+
+    public Creation create(Create request, NotificationSimulator.Session notification) {
         try {
-            var result = rooms.create(project, version, request);
+            var result = notification == null ? rooms.create(project, version, request)
+                    : rooms.create(project, version, request, notification);
             remember(request, result.created(), result.reservation());
             return result;
         } catch (UnconfirmedCreation ex) {

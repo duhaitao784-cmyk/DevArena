@@ -1,9 +1,14 @@
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.URLDecoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -27,6 +32,7 @@ public class LearnerApp {
 
     private static final String MANIFEST = "/dev-arena/v1/manifest";
     private static final String ROOM = "/dev-arena/v1/study-room";
+    private static final String TOKEN = "X-DevArena-Notification-Token";
     private static final String ID = "[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final List<String> SEATS = IntStream.rangeClosed(1, 120)
@@ -35,10 +41,17 @@ public class LearnerApp {
     private final Map<Long, StudyRoom> projects = new ConcurrentHashMap<>();
     private final Clock clock;
     private final int noticeMinutes;
+    private final URI notificationTarget;
+    private final HttpClient notifications;
 
-    private LearnerApp(Clock clock, int noticeMinutes) {
+    private LearnerApp(Clock clock, int noticeMinutes, int notificationPort) {
         this.clock = clock;
         this.noticeMinutes = noticeMinutes;
+        notificationTarget = notificationPort == 0 ? null
+                : URI.create("http://127.0.0.1:" + notificationPort + "/dev-arena/v1/mock/notifications");
+        notifications = notificationPort == 0 ? null : HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(2)).version(HttpClient.Version.HTTP_1_1)
+                .proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
     public static void main(String[] args) throws IOException {
@@ -52,15 +65,20 @@ public class LearnerApp {
         String fixed = System.getProperty("learner.now");
         Clock clock = fixed == null ? Clock.system(ZONE)
                 : Clock.fixed(LocalDateTime.parse(fixed).atZone(ZONE).toInstant(), ZONE);
-        var app = new LearnerApp(clock, notice);
         boolean study = "study-room".equals(scenario);
+        int notificationPort = study ? Integer.parseInt(System.getProperty("learner.notificationPort", "8080")) : 0;
+        if (notificationPort != 0 && (notificationPort < 1024 || notificationPort > 65535 || notificationPort == port)) {
+            throw new IllegalArgumentException("模拟通知服务需使用独立的本机端口，设为 0 可关闭此能力");
+        }
+        var app = new LearnerApp(clock, notice, notificationPort);
+        String notification = notificationPort == 0 ? "" : ",\"RESERVATION_NOTIFICATION\"";
         String capabilities = study ? """
-                ["QUERY_AVAILABLE_SEATS","CREATE_RESERVATION","QUERY_RESERVATION","CANCEL_RESERVATION"]
-                """ : "[]";
+                ["QUERY_AVAILABLE_SEATS","CREATE_RESERVATION","QUERY_RESERVATION","CANCEL_RESERVATION"%s]
+                """.formatted(notification) : "[]";
         String manifest = """
                 {"protocolVersion":1,"scenarioId":"%s","scenarioRevision":2,
-                 "applicationVersion":"0.2.0","status":"UP","capabilities":%s}
-                """.formatted(scenario, capabilities.strip());
+                 "applicationVersion":"%s","status":"UP","capabilities":%s}
+                """.formatted(scenario, study ? "0.3.0" : "0.2.0", capabilities.strip());
 
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.setExecutor(Executors.newFixedThreadPool(8));
@@ -122,8 +140,18 @@ public class LearnerApp {
         }
         if (path.equals(ROOM + "/reservations") && "POST".equals(method)) {
             var values = fields(data, "requestId", "customerId", "seatId", "date", "startTime", "endTime");
-            return room.create(new Booking(id(values, "requestId"), id(values, "customerId"),
+            var tokens = exchange.getRequestHeaders().get(TOKEN);
+            if (tokens != null && (notificationTarget == null || tokens.size() != 1
+                    || !tokens.get(0).matches("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"))) {
+                return error(400, "INVALID_REQUEST");
+            }
+            var reply = room.create(new Booking(id(values, "requestId"), id(values, "customerId"),
                     id(values, "seatId"), slot(values)));
+            // 已经退出预约临界区。只通知本次实际创建的预约，不等待模拟服务送达。
+            if (reply.status() == 201 && tokens != null) {
+                notifyReservation(tokens.get(0), reply.body());
+            }
+            return reply;
         }
         String prefix = ROOM + "/reservations/";
         if (path.startsWith(prefix)) {
@@ -136,6 +164,26 @@ public class LearnerApp {
             return room.find(reservationId, id(fields(data, "customerId"), "customerId"), cancel);
         }
         return error(404, "NOT_FOUND");
+    }
+
+    private void notifyReservation(String token, String confirmed) {
+        var request = HttpRequest.newBuilder(notificationTarget)
+                .header(TOKEN, token).header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(10)).POST(HttpRequest.BodyPublishers.ofString(confirmed)).build();
+        try {
+            notifications.sendAsync(request, HttpResponse.BodyHandlers.discarding()).whenComplete((response, failure) -> {
+                if (failure != null || response.statusCode() != 200) {
+                    notificationFailed();
+                }
+            });
+        } catch (RuntimeException ex) {
+            // 即使客户端无法提交异步任务，也保留已成功创建的预约和原始回执。
+            notificationFailed();
+        }
+    }
+
+    private static void notificationFailed() {
+        System.err.println("模拟通知未获得送达回执，请检查后端端口和演练报告。预约仍然生效。");
     }
 
     private static Map<String, String> fields(String data, String... names) {
