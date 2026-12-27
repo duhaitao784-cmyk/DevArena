@@ -9,7 +9,10 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -19,6 +22,7 @@ import java.util.stream.Collectors;
 import com.devarena.common.exception.ApiException;
 import com.devarena.integration.IntegrationProperties;
 import com.devarena.integration.model.IntegrationContract;
+import com.devarena.integration.model.StudyRoomAction;
 import com.devarena.integration.model.StudyRoomAction;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -53,7 +57,7 @@ public class LearnerHttpClient implements AutoCloseable {
                     .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
             .build();
 
-    enum Failure { UNREACHABLE, TIMEOUT, REDIRECT, HTTP_ERROR, CONTENT_TYPE, TOO_LARGE }
+    enum Failure { UNREACHABLE, TIMEOUT, REDIRECT, HTTP_ERROR, CONTENT_TYPE, TOO_LARGE, INTERRUPTED }
 
     record Reply(int status, byte[] body, Failure failure) {
         static Reply failed(Failure failure) {
@@ -72,19 +76,24 @@ public class LearnerHttpClient implements AutoCloseable {
     }
 
     Reply manifest(int port) {
-        return exchange(port, IntegrationContract.MANIFEST_PATH, null, null);
+        return exchange(request(port, IntegrationContract.MANIFEST_PATH, null, null), true);
     }
 
     Reply studyRoom(int port, long projectId, StudyRoomAction action, String reservationId, Map<String, String> fields) {
+        return exchange(studyRoomRequest(port, projectId, action, reservationId, fields), false);
+    }
+
+    private HttpRequest studyRoomRequest(int port, long projectId, StudyRoomAction action, String reservationId,
+                                         Map<String, String> fields) {
         String path = action.path(reservationId);
         String data = fields.entrySet().stream()
                 .map(entry -> entry.getKey() + "=" + URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8))
                 .collect(Collectors.joining("&"));
-        return action.method().equals("GET") ? exchange(port, path + "?" + data, projectId, null)
-                : exchange(port, path, projectId, data);
+        return action.method().equals("GET") ? request(port, path + "?" + data, projectId, null)
+                : request(port, path, projectId, data);
     }
 
-    private Reply exchange(int port, String path, Long projectId, String form) {
+    private HttpRequest request(int port, String path, Long projectId, String form) {
         if (!properties.allowedPorts().contains(port)) {
             throw new ApiException(HttpStatus.CONFLICT, "INTEGRATION_PORT_NOT_ALLOWED",
                     "原端口已不在允许列表，请重新绑定学员应用");
@@ -98,11 +107,82 @@ public class LearnerHttpClient implements AutoCloseable {
             request.header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                     .POST(HttpRequest.BodyPublishers.ofString(form));
         }
-        // 收到响应头就能取得流，外层截止时间也覆盖分片迟迟不结束的情况。
-        var task = new FutureTask<>(() -> fetch(request.build(), projectId == null));
+        return request.build();
+    }
+
+    private Reply exchange(HttpRequest request, boolean manifest) {
+        var task = new FutureTask<>(() -> fetch(request, manifest, null));
         Thread.ofVirtual().name("learner-application").start(task);
+        return await(task, TimeUnit.MILLISECONDS.toNanos(properties.timeoutMs()));
+    }
+
+    record TimedReply(Reply reply, Long startedNanos, Long responseNanos, long durationMs) {
+    }
+
+    /** 只并发创建预约。所有请求构造完成后才启动，共享同一截止时间，按参与者顺序收集。 */
+    List<TimedReply> createTogether(int port, long projectId, List<Map<String, String>> forms) {
+        var requests = forms.stream().map(form ->
+                studyRoomRequest(port, projectId, StudyRoomAction.CREATE_RESERVATION, null, form)).toList();
+        long origin = System.nanoTime();
+        long budget = TimeUnit.MILLISECONDS.toNanos(properties.timeoutMs());
+        var gate = new CyclicBarrier(requests.size());
+        var calls = requests.stream().map(request -> new ConcurrentCall(request, origin, gate, budget)).toList();
         try {
-            return task.get(properties.timeoutMs(), TimeUnit.MILLISECONDS);
+            calls.forEach(call -> Thread.ofVirtual().name("learner-reservation").start(call.task));
+            return calls.stream().map(call -> call.collect(budget)).toList();
+        } finally {
+            calls.forEach(call -> call.task.cancel(true));
+        }
+    }
+
+    private final class ConcurrentCall {
+        private final long origin;
+        private final FutureTask<Reply> task;
+        private volatile Long started;
+        private volatile Long response;
+        private volatile Long finished;
+
+        ConcurrentCall(HttpRequest request, long origin, CyclicBarrier gate, long budget) {
+            this.origin = origin;
+            task = new FutureTask<>(() -> {
+                try {
+                    gate.await();
+                    if (offset() >= budget) {
+                        return Reply.failed(Failure.TIMEOUT);
+                    }
+                    return fetch(request, false, this);
+                } catch (BrokenBarrierException ex) {
+                    return Reply.failed(Failure.INTERRUPTED);
+                } finally {
+                    finished = offset();
+                }
+            });
+        }
+
+        long offset() {
+            return System.nanoTime() - origin;
+        }
+
+        TimedReply collect(long budget) {
+            Reply reply;
+            try {
+                reply = await(task, Math.max(0, budget - offset()));
+            } catch (ApiException ex) {
+                // 不能因为其中一个请求中断就丢掉其他请求已经返回的预约。
+                reply = Reply.failed(Failure.INTERRUPTED);
+            }
+            Long headers = response;
+            Long start = started;
+            long end = finished == null ? offset() : finished;
+            long duration = start == null ? 0 : TimeUnit.NANOSECONDS.toMillis(Math.max(0, end - start));
+            return new TimedReply(reply, start, headers, duration);
+        }
+    }
+
+    // 收到响应头就能取得流，外层截止时间也覆盖分片迟迟不结束的情况。
+    private Reply await(FutureTask<Reply> task, long remainingNanos) {
+        try {
+            return task.get(remainingNanos, TimeUnit.NANOSECONDS);
         } catch (TimeoutException ex) {
             return Reply.failed(Failure.TIMEOUT);
         } catch (InterruptedException ex) {
@@ -121,8 +201,20 @@ public class LearnerHttpClient implements AutoCloseable {
         }
     }
 
-    private Reply fetch(HttpRequest request, boolean manifest) throws IOException, InterruptedException {
-        var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+    private Reply fetch(HttpRequest request, boolean manifest, ConcurrentCall call) throws IOException, InterruptedException {
+        // 起点在同步屏障之后，终点在收到响应头时。排除清单复核、等候其他线程、读取正文和业务校验。
+        if (call != null) {
+            call.started = call.offset();
+            if (Thread.currentThread().isInterrupted()) {
+                return Reply.failed(Failure.INTERRUPTED);
+            }
+        }
+        var response = client.send(request, info -> {
+            if (call != null) {
+                call.response = call.offset();
+            }
+            return HttpResponse.BodySubscribers.ofInputStream();
+        });
         try (var body = response.body()) {
             int status = response.statusCode();
             if (status >= 300 && status < 400) {

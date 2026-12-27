@@ -32,7 +32,7 @@ public class ManifestProbe {
         if (reply.failure() != null) {
             return Result.failed(switch (reply.failure()) {
                 case TIMEOUT -> CheckFailure.CHECK_TIMEOUT;
-                case UNREACHABLE -> CheckFailure.CONNECTION_FAILED;
+                case UNREACHABLE, INTERRUPTED -> CheckFailure.CONNECTION_FAILED;
                 case REDIRECT -> CheckFailure.REDIRECT_REJECTED;
                 case HTTP_ERROR -> CheckFailure.HTTP_ERROR;
                 case CONTENT_TYPE -> CheckFailure.INVALID_CONTENT_TYPE;

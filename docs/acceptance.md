@@ -4,7 +4,7 @@
 
 要按需求查看结果，请在运行前为已确认的自习室需求[关联验收用例](coverage.md)。平台总会执行整套 15 项检查。关联只决定哪些检查可以用来判断这条需求是否通过，不改变实际执行顺序和验收标准。
 
-[故障演练预检](incidents.md)也使用这些检查结果。它只读取最新保存的一轮，结合接入版本和清理回执逐题判断前置条件。即使没有关联需求，也可以做演练预检。 [重复提交演练](incident-run.md)引用这一轮的编号，结果单独保存，不会替换需求覆盖记录。
+[故障演练预检](incidents.md)也使用这些检查结果。它只读取最新保存的一轮，结合接入版本和清理回执逐题判断前置条件。即使没有关联需求，也可以做演练预检。[重复提交](incident-run.md)和[并发抢座](seat-race.md)演练引用这一轮的编号，结果单独保存，不会替换需求覆盖记录。
 
 **这会在学员应用中产生真实的测试预约。** 推荐用独立的训练项目和测试环境。平台只清理能确认是本轮新建的预约，不会清空学员数据库。已取消的预约和请求去重记录仍会留在学员应用中。
 
@@ -98,6 +98,6 @@ Content-Type: application/json
 - HTTP 400 `INVALID_REQUEST` 表示请求体或版本号不合法。HTTP 404 时核对项目编号和 `mysql` Profile。
 - HTTP 409 `INTEGRATION_VERSION_CONFLICT`、`INTEGRATION_NOT_CONNECTED` 或 `CAPABILITY_NOT_DECLARED` 时，请重新确认地址、四项能力和最新检查结果。
 - HTTP 409 `STUDY_ROOM_REQUIRED`、`PROJECT_ARCHIVED`、`PROJECT_SCENARIO_UNAVAILABLE` 或 `ACCEPTANCE_RULES_UNAVAILABLE` 时，请检查项目状态和场景配置。当前用例要求有效的门店时区、至少两小时的同日营业时段、可测试的非营业时段、至少提前一天的预约窗口及座位冲突约束。
-- 同一后端进程中每个项目同时只运行一轮验收。并发请求会收到 HTTP 409 `ACCEPTANCE_IN_PROGRESS`。不用为此重新绑定应用。
+- 同一后端进程中，同一项目的验收和演练互斥。已有验收时再次发起会收到 HTTP 409 `ACCEPTANCE_IN_PROGRESS`，已有演练时返回 `INCIDENT_IN_PROGRESS`。等本轮完成后即可继续，无需重新绑定。
 
 每次 HTTP 请求使用[接入超时配置](integration.md#调整本机端口和超时)。从验收开始计时，满 30 秒后不再启动新的业务检查。已开始的请求与必要的清理仍受单次超时约束，因此整轮耗时可能超过 30 秒。

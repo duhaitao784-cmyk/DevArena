@@ -1,0 +1,144 @@
+# 启用 mysql。从仓库根目录执行 java dev-arena-examples/learner-app/LearnerApp.java 启动本机自习室。
+# 本文件可以独立运行，不调用模型。第 4 和 6 步会真实创建、回查并取消测试预约，只接入训练应用。
+# 若写入结果未知或报告保存失败，请先保留回执并核对记录。重新执行第 6 步会创建新的一轮演练。
+@baseUrl = http://127.0.0.1:8080/api/v1
+@learnerUrl = http://localhost:8081
+
+### 1. 创建专用项目
+POST {{baseUrl}}/projects
+Content-Type: application/json
+
+{"name":"自习室 · 并发抢座演练","scenarioId":"study-room"}
+
+> {%
+    client.assert(response.status === 201, "请检查 mysql 和数据库迁移");
+    client.global.set("raceProject", String(response.body.id));
+%}
+
+### 2. 绑定本地训练应用
+PUT {{baseUrl}}/projects/{{raceProject}}/integration
+Content-Type: application/json
+
+{"baseUrl":"{{learnerUrl}}","version":0}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UNCHECKED", "请用新项目并检查允许端口");
+    client.global.set("raceVersion", String(response.body.version));
+%}
+
+### 3. 确认学员应用在线并读取清单
+POST {{baseUrl}}/projects/{{raceProject}}/integration/check
+Content-Type: application/json
+
+{"version":{{raceVersion}}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CONNECTED", "请检查自习室示例应用");
+    client.global.set("raceVersion", String(response.body.version));
+%}
+
+### 4. 正常验收，得到对照报告
+POST {{baseUrl}}/projects/{{raceProject}}/acceptance/run
+Content-Type: application/json
+
+{"version":{{raceVersion}}}
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.status === "PASSED" && r.cleanup.status === "VERIFIED", "请先核对验收结果和清理状态");
+    client.global.set("raceBaseline", r.runId);
+%}
+
+### 5. 重新预检，读取当前项目允许使用的演练和版本
+GET {{baseUrl}}/projects/{{raceProject}}/incidents/preflight
+
+> {%
+    const r = response.body;
+    client.assert(response.status === 200 && r.latestRunId === client.global.get("raceBaseline"), "验收报告已变化，请重新核对");
+    const topic = r.incidents.find(i => i.id === "booking-02");
+    client.assert(topic && topic.status === "READY" && topic.executionEnabled, "请查看抢座题目的前置检查结果");
+    client.global.set("raceTopic", topic.id);
+    client.global.set("raceCatalog", String(r.catalogRevision));
+    client.global.set("raceVersion", String(r.integrationVersion));
+%}
+
+### 6. 发起一轮并发抢座，核对每位顾客的回执、共同在途时间及座位归属
+POST {{baseUrl}}/projects/{{raceProject}}/incidents/{{raceTopic}}/run
+Content-Type: application/json
+
+{
+  "integrationVersion": {{raceVersion}},
+  "catalogRevision": {{raceCatalog}},
+  "acceptanceRunId": "{{raceBaseline}}"
+}
+
+> {%
+    const r = response.body;
+    if (r.runId || r.report) client.global.set("raceRun", r.runId || r.report.runId);
+    client.assert(response.status === 200, r.message || "请核对预检结果和报告保存状态");
+    client.assert(r.baseline.acceptanceRunId === client.global.get("raceBaseline"), "本轮参考的正常验收已变化");
+    client.assert(r.status === "PASSED" && r.triggered && r.code === "RACE_VERIFIED", r.message);
+    const attempts = r.attempts;
+    const n = r.race.participants;
+    client.assert(n >= 2 && n <= 4 && n === attempts.length, "参与人数与提交次数不符");
+    client.assert(new Set(attempts.map(a => a.participant.customerId)).size === n, "顾客编号必须各不相同");
+    client.assert(new Set(attempts.map(a => a.participant.requestId)).size === n, "各人要有独立的请求编号");
+    const latestStart = Math.max(...attempts.map(a => a.participant.startedNanos));
+    const earliestResponse = Math.min(...attempts.map(a => a.participant.responseNanos));
+    client.assert(r.race.overlapNanos > 0 && r.race.overlapNanos === earliestResponse - latestStart, "缺少共同的在途时间");
+    const winners = attempts.filter(a => a.httpStatus === 201);
+    const conflicts = attempts.filter(a => a.httpStatus === 409 && a.code === "SEAT_CONFLICT");
+    client.assert(winners.length === 1 && conflicts.length === n - 1, "预期仅一位顾客预约成功，其他顾客均收到座位冲突");
+    const winner = winners[0];
+    const booking = r.queriedReservation;
+    client.assert(winner.number === r.race.winnerNumber && booking.status === "CONFIRMED"
+        && winner.participant.customerId === booking.customerId && winner.participant.requestId === booking.requestId
+        && winner.reservation.reservationId === booking.reservationId && r.seatId === booking.seatId
+        && r.seatOccupied, "请核对获胜者的回执、回查结果和座位");
+    client.assert(r.cleanup.status === "VERIFIED" && r.cleanup.verifiedCancelled === 1
+        && r.cleanup.seatCheck === "AVAILABLE" && r.cleanup.pending.length === 0, "请核对清理结果");
+    client.global.set("raceReservation", booking.reservationId);
+    client.global.set("raceCustomer", booking.customerId);
+    client.global.set("raceSeat", booking.seatId);
+    client.global.set("raceDate", booking.date);
+    client.global.set("raceStart", booking.startTime);
+    client.global.set("raceEnd", booking.endTime);
+%}
+
+### 7. 再查询获胜顾客的预约，确认已取消
+GET {{baseUrl}}/projects/{{raceProject}}/integration/study-room/reservations/{{raceReservation}}?customerId={{raceCustomer}}&version={{raceVersion}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CANCELLED", "请核对获胜者的原预约");
+%}
+
+### 8. 回查同一天、同一时段的空位列表
+GET {{baseUrl}}/projects/{{raceProject}}/integration/study-room/seats/available?version={{raceVersion}}&date={{raceDate}}&startTime={{raceStart}}&endTime={{raceEnd}}
+
+> {%
+    client.assert(response.status === 200 && response.body.availableSeatIds.includes(client.global.get("raceSeat")), "座位尚未恢复或已被其他顾客预约");
+%}
+
+### 9. 筛选项目内最近一次通过的并发抢座演练
+GET {{baseUrl}}/projects/{{raceProject}}/incidents/runs?incidentId={{raceTopic}}&status=PASSED&limit=1&offset=0
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 1, "未查到已保存的演练");
+    client.assert(response.body[0].runId === client.global.get("raceRun"), "请核对最近一次演练编号");
+%}
+
+### 10. 按编号查看当时的完整报告。第 9 至 11 步在学员应用停止后也可使用
+GET {{baseUrl}}/projects/{{raceProject}}/incidents/runs/{{raceRun}}
+
+> {%
+    client.assert(response.status === 200 && response.body.runId === client.global.get("raceRun"), "请核对报告编号及保存状态");
+    client.assert(response.body.baseline.acceptanceRunId === client.global.get("raceBaseline"), "请核对原验收编号");
+%}
+
+### 11. 正常验收记录仍然只有原来那一轮
+GET {{baseUrl}}/projects/{{raceProject}}/acceptance/runs
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 1, "演练应当单独保存");
+    client.assert(response.body[0].runId === client.global.get("raceBaseline"), "正常验收记录发生变化");
+%}

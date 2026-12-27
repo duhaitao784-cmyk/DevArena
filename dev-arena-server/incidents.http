@@ -11,7 +11,8 @@ GET {{baseUrl}}/scenarios/study-room/incidents
     const menu = response.body;
     client.assert(response.status === 200 && menu.incidents.length === 3, "请检查自习室演练目录");
     client.assert(menu.executionEnabled === menu.incidents.some(i => i.executionEnabled), "请核对目录和逐题执行能力");
-    client.assert(menu.incidents.every(i => i.id === "booking-01" || !i.executionEnabled), "抢座与通知延迟尚未开放");
+    client.assert(menu.incidents[0].executionEnabled === menu.incidents[1].executionEnabled
+        && !menu.incidents[2].executionEnabled, "启用 mysql 可执行重复提交和抢座，通知延迟仍未开放");
     client.assert(menu.incidents.every(i => !i.plan && !i.baselineCaseIds), "目录不应包含内部计划");
     client.global.set("incidentId", menu.incidents[0].id);
     client.global.set("incidentCatalog", String(menu.catalogRevision));
@@ -103,7 +104,7 @@ GET {{baseUrl}}/projects/{{incidentProject}}/incidents/preflight
 > {%
     const result = response.body;
     client.assert(response.status === 200 && result.executionEnabled && result.incidents[0].executionEnabled, "正常示例应能执行重复提交");
-    client.assert(!result.incidents[1].executionEnabled && !result.incidents[2].executionEnabled, "满足前置条件的题目仍需已实现的动作");
+    client.assert(result.incidents[1].executionEnabled && !result.incidents[2].executionEnabled, "抢座可以执行，通知延迟尚不可用");
     client.assert(String(result.catalogRevision) === client.global.get("incidentCatalog"), "演练目录已变化");
     client.assert(result.latestRunId === client.global.get("incidentRun"), "请核对预检参考的验收报告");
     client.assert(result.ready === 2 && result.blocked === 0 && result.unsupported === 1, "请查看各场景的 reason");

@@ -1,6 +1,6 @@
 # 重复提交演练与报告
 
-顾客第一次点预约后没有看到结果，又点了一次。学员应用收到两次一模一样的请求，会怎样处理第二次？在 V0.6.2，`booking-01` 会实际调用本项目绑定的自习室应用。平台保存第一次回执供核实和清理，模拟顾客在看不到结果时直接重试。
+顾客第一次点预约后没有看到结果，又点了一次。学员应用收到两次一模一样的请求，会怎样处理第二次？`booking-01` 会实际调用本项目绑定的自习室应用。平台保存第一次回执供核实和清理，模拟顾客在看不到结果时直接重试。
 
 ## 在 IDEA 中跑一次
 
@@ -20,7 +20,7 @@
 
 ## 在已有项目执行
 
-先调 `GET /api/v1/projects/{projectId}/incidents/preflight`，在 `incidents` 数组中按 `id` 找到目标题。检查该题的 `executionEnabled`。只有题目满足[前置条件](incidents.md)且平台已支持执行，才会返回 `true`。示例中的抢座题可以是 `READY`，但还没有执行逻辑。通知延迟仍缺少模拟依赖。
+先调 `GET /api/v1/projects/{projectId}/incidents/preflight`，在 `incidents` 数组中按 `id` 找到目标题。检查该题的 `executionEnabled`。只有题目满足[前置条件](incidents.md)且平台已支持执行，才会返回 `true`。要模拟不同顾客同时选座，请看[并发抢座指南](seat-race.md)。通知延迟仍缺少模拟依赖。
 
 从同一次预检复制 `integrationVersion`、`catalogRevision` 和 `latestRunId`，最后一个值传给 `acceptanceRunId`。以下为示例，实际编号和版本以自己的项目为准。
 
@@ -42,15 +42,15 @@ Content-Type: application/json
 ## 实际执行顺序
 
 1. [IncidentRunService](../dev-arena-server/src/main/java/com/devarena/incident/IncidentRunService.java) 取得本项目的执行权，重新预检并比对版本和最近验收编号。读事务结束后再访问学员应用。同一个后端进程内，同一项目一次只能运行一轮正常验收或演练。这项保护只在单实例生效。
-2. [RetryCreateExecutor](../dev-arena-server/src/main/java/com/devarena/incident/RetryCreateExecutor.java) 按门店时区选择明天的一个营业时段，取学员应用返回的第一个空座。业务请求沿用[自习室接口](study-room.md)和接入版本校验。应用清单或绑定变化时停止操作。
-3. 首次创建取得有效的 `201` 后，直接用原请求号、顾客、座位和时段再次创建。两次创建之间不查询预约，也不更换请求号。[目录](../dev-arena-scenarios/study-room/incidents.yml)中的 `attempts` 包含首次提交，默认 2 次，可设为 3 次。发现重复创建、回执冲突或不确定的写入结果时提前停止。
+2. [StudyRoomIncidentRun](../dev-arena-server/src/main/java/com/devarena/incident/StudyRoomIncidentRun.java) 按门店时区选择明天的一个营业时段，取学员应用返回的第一个空座。业务请求沿用[自习室接口](study-room.md)和接入版本校验。应用清单或绑定变化时停止操作。
+3. [RetryCreateExecutor](../dev-arena-server/src/main/java/com/devarena/incident/RetryCreateExecutor.java) 首次创建取得有效的 `201` 后，直接用原请求号、顾客、座位和时段再次创建。两次创建之间不查询预约，也不更换请求号。[目录](../dev-arena-scenarios/study-room/incidents.yml)中的 `attempts` 包含首次提交，默认 2 次，可设为 3 次。发现重复创建、回执冲突或不确定的写入结果时提前停止。
 4. 所有回执一致后，回查预约全部字段并检查座位占用。报告只能证明学员应用经由这些接口展现的行为。平台不会访问学员数据库，无法排除被接口完全隐藏的额外记录。
 5. [TrialBookings](../dev-arena-server/src/main/java/com/devarena/acceptance/TrialBookings.java) 只清理由本轮有效 `201` 确认创建的预约。取消前先比对回查结果，取消后复查状态，最后验证座位释放。只有 `200` 回执的未知预约留给人工核对。演练开始 30 秒后停止发起新的测试步骤，已经发出的请求和必要的清理仍可能耗时。
 6. 清理结束后将完整报告写入 `incident_run`。报告保留当时的版本、题目、每次提交的回执和用时、回查结果及清理证据。平台不保存原始 HTTP 正文、外部异常详情或内部演练计划。
 
 ## 怎样读结果
 
-完成并成功保存时返回 HTTP 200。先看 `status` 和 `code`，再核对 `triggered`、`attempts` 和 `cleanup`。
+以下判定适用于重复提交。完成并成功保存时返回 HTTP 200。先看 `status` 和 `code`，再核对 `triggered`、`attempts` 和 `cleanup`。
 
 | `status` | 含义 | 常见 `code` |
 | --- | --- | --- |

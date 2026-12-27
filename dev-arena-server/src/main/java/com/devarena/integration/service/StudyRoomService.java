@@ -1,8 +1,10 @@
 package com.devarena.integration.service;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import com.devarena.common.exception.ApiException;
 import com.devarena.integration.model.StudyRoom;
@@ -28,6 +30,11 @@ import static com.devarena.integration.model.StudyRoomAction.QUERY_RESERVATION;
 public class StudyRoomService {
 
     public record Creation(boolean created, Reservation reservation) {
+    }
+
+    /** 仅保留经过校验的回执。没有可靠业务响应时 httpStatus 为空，不能当作座位冲突。 */
+    public record ConcurrentCreation(Create request, Integer httpStatus, String code, Reservation reservation,
+                                     Long startedNanos, Long responseNanos, long durationMs) {
     }
 
     /** 已通过写入前的复核，但无法确认创建结果。调用者可以据此保留原请求号。 */
@@ -61,15 +68,10 @@ public class StudyRoomService {
     }
 
     public Creation create(long projectId, int version, Create request) {
-        StudyRoom.requireId(request.requestId());
-        StudyRoom.requireId(request.customerId());
-        StudyRoom.requireId(request.seatId());
-        StudyRoom.requireSlot(request.date(), request.startTime(), request.endTime());
+        var fields = creationFields(request);
         int port = integrations.studyRoomPort(projectId, version, CREATE_RESERVATION);
         try {
-            var reply = send(port, projectId, version, CREATE_RESERVATION, null,
-                    Map.of("requestId", request.requestId(), "customerId", request.customerId(), "seatId", request.seatId(),
-                            "date", request.date(), "startTime", request.startTime(), "endTime", request.endTime()));
+            var reply = send(port, projectId, version, CREATE_RESERVATION, null, fields);
             return creation(reply, projectId, request);
         } catch (BusinessRejection ex) {
             throw ex;
@@ -78,6 +80,63 @@ public class StudyRoomService {
         } catch (DataAccessException ex) {
             throw new UnconfirmedCreation(ApiException.databaseUnavailable(ex));
         }
+    }
+
+    /** 同一轮只复核一次发送目标，防止参与者被发往不同应用。任一失败不丢弃其他请求的结果。 */
+    public List<ConcurrentCreation> createTogether(long projectId, int version, List<Create> requests) {
+        if (requests.size() < 2 || requests.size() > 4) {
+            throw ApiException.invalid("抢座需要 2 至 4 位顾客");
+        }
+        var batch = List.copyOf(requests);
+        var fields = batch.stream().map(StudyRoomService::creationFields).toList();
+        var first = batch.getFirst();
+        var customers = new HashSet<String>();
+        var ids = new HashSet<String>();
+        for (var request : batch) {
+            if (!customers.add(request.customerId()) || !ids.add(request.requestId())) {
+                throw ApiException.invalid("抢座顾客和请求编号必须各不相同");
+            }
+            if (!first.seatId().equals(request.seatId()) || !first.date().equals(request.date())
+                    || !first.startTime().equals(request.startTime()) || !first.endTime().equals(request.endTime())) {
+                throw ApiException.invalid("抢座必须使用同一座位和时段");
+            }
+        }
+        int port = integrations.studyRoomPort(projectId, version, CREATE_RESERVATION);
+        var replies = client.createTogether(port, projectId, fields);
+        return IntStream.range(0, batch.size()).mapToObj(i ->
+                concurrentResult(projectId, version, batch.get(i), replies.get(i))).toList();
+    }
+
+    private static Map<String, String> creationFields(Create request) {
+        StudyRoom.requireId(request.requestId());
+        StudyRoom.requireId(request.customerId());
+        StudyRoom.requireId(request.seatId());
+        StudyRoom.requireSlot(request.date(), request.startTime(), request.endTime());
+        return Map.of("requestId", request.requestId(), "customerId", request.customerId(), "seatId", request.seatId(),
+                "date", request.date(), "startTime", request.startTime(), "endTime", request.endTime());
+    }
+
+    private ConcurrentCreation concurrentResult(long projectId, int version, Create request,
+                                                 LearnerHttpClient.TimedReply timed) {
+        Integer status = null;
+        Reservation reservation = null;
+        String code;
+        try {
+            var reply = verify(projectId, version, CREATE_RESERVATION, timed.reply());
+            var result = creation(reply, projectId, request);
+            status = reply.status();
+            reservation = result.reservation();
+            code = result.created() ? "CREATED" : "REPLAYED";
+        } catch (BusinessRejection ex) {
+            status = ex.status().value();
+            code = ex.error().code();
+        } catch (ApiException ex) {
+            code = ex.error().code();
+        } catch (DataAccessException ex) {
+            code = "DATABASE_UNAVAILABLE";
+        }
+        return new ConcurrentCreation(request, status, code, reservation,
+                timed.startedNanos(), timed.responseNanos(), timed.durationMs());
     }
 
     private Creation creation(LearnerHttpClient.Reply reply, long projectId, Create request) {
@@ -130,6 +189,11 @@ public class StudyRoomService {
     private LearnerHttpClient.Reply send(int port, long projectId, int version, StudyRoomAction action,
                                          String reservationId, Map<String, String> fields) {
         var reply = client.studyRoom(port, projectId, action, reservationId, fields);
+        return verify(projectId, version, action, reply);
+    }
+
+    private LearnerHttpClient.Reply verify(long projectId, int version, StudyRoomAction action,
+                                           LearnerHttpClient.Reply reply) {
         integrations.requireUnchanged(projectId, version);
         if (reply.failure() != null) {
             throw switch (reply.failure()) {
@@ -138,6 +202,8 @@ public class StudyRoomService {
                     case CANCEL_RESERVATION -> "学员应用响应超时，取消结果可能未知，请查询原预约状态";
                     case QUERY_AVAILABLE_SEATS, QUERY_RESERVATION -> "学员应用查询超时，请稍后重试";
                 });
+                case INTERRUPTED -> new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "INTEGRATION_CHECK_INTERRUPTED",
+                        "学员应用调用已中断");
                 case UNREACHABLE, HTTP_ERROR -> new ApiException(HttpStatus.BAD_GATEWAY, "APPLICATION_UNAVAILABLE",
                         "学员应用暂时不可用，请核对操作结果后重试");
                 default -> invalidResponse();

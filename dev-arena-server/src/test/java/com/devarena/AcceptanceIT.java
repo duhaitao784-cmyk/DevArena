@@ -108,7 +108,7 @@ class AcceptanceIT extends StudyRoomRunTestSupport {
         assertThat(ready.get("unsupported").asInt()).isOne();
         assertThat(ready.get("executionEnabled").asBoolean()).isTrue();
         assertThat(ready.at("/incidents/0/executionEnabled").asBoolean()).isTrue();
-        assertThat(ready.at("/incidents/1/executionEnabled").asBoolean()).isFalse();
+        assertThat(ready.at("/incidents/1/executionEnabled").asBoolean()).isTrue();
         assertThat(ready.at("/incidents/2/executionEnabled").asBoolean()).isFalse();
         assertThat(ready.at("/incidents/0/status").asString()).isEqualTo("READY");
         assertThat(ready.at("/incidents/1/status").asString()).isEqualTo("READY");

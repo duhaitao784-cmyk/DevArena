@@ -15,6 +15,7 @@ import com.devarena.integration.model.StudyRoom.Create;
 import com.devarena.integration.model.StudyRoom.Reservation;
 import com.devarena.integration.model.StudyRoom.Status;
 import com.devarena.integration.service.StudyRoomService;
+import com.devarena.integration.service.StudyRoomService.ConcurrentCreation;
 import com.devarena.integration.service.StudyRoomService.Creation;
 import com.devarena.integration.service.StudyRoomService.UnconfirmedCreation;
 import org.springframework.dao.DataAccessException;
@@ -38,17 +39,34 @@ public final class TrialBookings {
     public Creation create(Create request) {
         try {
             var result = rooms.create(project, version, request);
-            if (result.created()) {
-                created.add(result.reservation());
-            } else if (created.stream().noneMatch(row -> row.reservationId().equals(result.reservation().reservationId())
-                    && row.requestId().equals(request.requestId()))) {
-                // 未收到过对应的 201，不能把 200 重放指向的未知预约当作本轮新建的预约。
-                uncertain(request, result.reservation().reservationId(), "UNEXPECTED_REPLAY");
-            }
+            remember(request, result.created(), result.reservation());
             return result;
         } catch (UnconfirmedCreation ex) {
             uncertain(request, null, ex.error().code());
             throw ex;
+        }
+    }
+
+    /** 只在并发请求全部返回或超时后，由当前线程登记本轮的清理范围。 */
+    public List<ConcurrentCreation> createTogether(List<Create> requests) {
+        var results = rooms.createTogether(project, version, requests);
+        for (var result : results) {
+            if (result.reservation() != null) {
+                remember(result.request(), result.httpStatus() == 201, result.reservation());
+            } else if (result.httpStatus() == null && result.startedNanos() != null) {
+                uncertain(result.request(), null, result.code());
+            }
+        }
+        return results;
+    }
+
+    private void remember(Create request, boolean owned, Reservation reservation) {
+        if (owned) {
+            created.add(reservation);
+        } else if (created.stream().noneMatch(row -> row.reservationId().equals(reservation.reservationId())
+                && row.requestId().equals(request.requestId()))) {
+            // 未收到过对应的 201，不能把 200 重放指向的未知预约当作本轮新建的预约。
+            uncertain(request, reservation.reservationId(), "UNEXPECTED_REPLAY");
         }
     }
 

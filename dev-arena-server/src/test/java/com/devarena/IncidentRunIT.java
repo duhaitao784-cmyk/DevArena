@@ -110,7 +110,7 @@ class IncidentRunIT extends StudyRoomRunTestSupport {
         var menu = send(get("/api/v1/scenarios/study-room/incidents"), 200);
         assertThat(menu.get("executionEnabled").asBoolean()).isTrue();
         assertThat(menu.at("/incidents/0/executionEnabled").asBoolean()).isTrue();
-        assertThat(menu.at("/incidents/1/executionEnabled").asBoolean()).isFalse();
+        assertThat(menu.at("/incidents/1/executionEnabled").asBoolean()).isTrue();
         assertThat(menu.at("/incidents/2/executionEnabled").asBoolean()).isFalse();
         connect(app.url());
         var unknown = UUID.randomUUID().toString();
@@ -131,7 +131,7 @@ class IncidentRunIT extends StudyRoomRunTestSupport {
         send(drill("unknown", 2, 1, latest), 404);
         error(drill("booking-01", 2, 2, latest), "INCIDENT_CATALOG_CHANGED");
         error(drill("booking-01", 1, 1, latest), "INTEGRATION_VERSION_CONFLICT");
-        error(drill("booking-02", 2, 1, latest), "INCIDENT_EXECUTION_UNAVAILABLE");
+        error(drill("booking-02", 2, 1, older), "ACCEPTANCE_BASELINE_CHANGED");
         error(drill("booking-03", 2, 1, latest), "INCIDENT_EXECUTION_UNAVAILABLE");
         error(drill(older), "ACCEPTANCE_BASELINE_CHANGED");
         error(drill(unknown), "ACCEPTANCE_BASELINE_CHANGED");

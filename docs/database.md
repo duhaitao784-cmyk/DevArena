@@ -1,6 +1,6 @@
 # DevArena 本地数据库
 
-V0.6.2 新增[故障演练报告](incident-run.md)。启用 `mysql` 后，启动新版后端即可将此前版本自动升级到 V9，保留原有的[项目与会话](projects.md)、[需求与审核记录](requirements.md)、[变更历史](change-requests.md)、[Agent 执行记录](executions.md)、[学员应用接入](integration.md)信息、[验收历史](acceptance-history.md)和[需求与验收用例关联](coverage.md)。无需重建数据卷或手动执行 SQL。
+V0.6.3 的[并发抢座](seat-race.md)与[重复提交](incident-run.md)演练共用 V9 的 `incident_run` 表。启用 `mysql` 后，启动新版后端即可将此前版本自动升级到 V9，保留原有的[项目与会话](projects.md)、[需求与审核记录](requirements.md)、[变更历史](change-requests.md)、[Agent 执行记录](executions.md)、[学员应用接入](integration.md)信息、[验收历史](acceptance-history.md)和[需求与验收用例关联](coverage.md)。无需重建数据卷或手动执行 SQL。
 
 [自习室预约](study-room.md)的座位、预约和请求编号由学员应用管理。DevArena 保存接入信息、验收回执和演练报告。重启示例应用会清空其中的内存预约，已保存的两类报告仍能查询。升级前未留存的报告无法自动补录。
 
@@ -84,7 +84,7 @@ LIMIT 20;
 | `project_integration` | `IntegrationRecord` | 每个项目至多一条接入记录。保存端口、接入版本和最近检查结果。检查失败清空旧清单，解除绑定只保留项目、版本和未绑定状态。 |
 | `acceptance_run` | `AcceptanceReport` | 一次完成的验收对应一行，`run_id` 唯一。摘要列保存版本、状态和用例计数，`evidence` 保存所选座位、时段、逐项结果和清理回执。`requirement_snapshot` 保存开始时的需求和关联，旧报告为 `NULL`，当时无已确认需求则为 `[]`。 |
 | `requirement_acceptance` | `RequirementCases` | 按项目、需求编号、需求版本和套件版本保存整组 `case_ids`。清空时保留空数组和递增的 `mapping_version`。两个复合外键分别校验项目归属与需求历史版本。 |
-| `incident_run` | `IncidentReport` | 每次完成的演练保存一行。摘要记录题号、目录版本、触发情况、结论和清理状态。`report` 保留当时的逐次回执、预约回查和座位检查结果。`(project_id, acceptance_run_id)` 引用同一项目下的正常验收。 |
+| `incident_run` | `IncidentReport` | 每次完成的演练保存一行。摘要记录题号、目录版本、触发情况、结论和清理状态。`report` 保留当时的逐次回执、预约回查和座位检查结果。抢座还保留每位顾客的请求编号、时间窗口、共同在途时间和获胜者序号。`(project_id, acceptance_run_id)` 引用同一项目下的正常验收。 |
 
 复合外键把项目 ID 一并纳入会话和消息的关联，防止跨项目引用。已有子记录时，数据库会拒绝直接删除父记录。业务文本使用 `utf8mb4`，时间按 UTC 保存。
 
@@ -157,12 +157,14 @@ WHERE project_id = 1;
 
 ## 核对演练和正常验收
 
-运行 [incident-run.http](../dev-arena-server/incident-run.http) 后，可用以下只读查询核对每次演练的结论、清理状态和当时参考的验收编号。多次演练可以参考同一轮验收。V9 为 `acceptance_run` 增加项目和验收编号的联合唯一索引，原有验收结果保留。
+运行 [incident-run.http](../dev-arena-server/incident-run.http) 或 [seat-race.http](../dev-arena-server/seat-race.http) 后，可用以下只读查询核对每次演练的结论、清理状态和当时参考的验收编号。多次演练可以参考同一轮验收。V9 为 `acceptance_run` 增加项目和验收编号的联合唯一索引，原有验收结果保留。
 
 ```sql
 SELECT i.project_id, i.incident_id, i.run_id, i.triggered,
        i.status, i.code, i.cleanup_status,
        JSON_LENGTH(i.report, '$.attempts') AS attempts,
+       i.report ->> '$.race.overlapNanos' AS overlap_ns,
+       i.report ->> '$.race.winnerNumber' AS winner_number,
        a.run_id AS acceptance_run_id, a.status AS acceptance_status
 FROM incident_run i
 JOIN acceptance_run a ON a.project_id = i.project_id AND a.run_id = i.acceptance_run_id
@@ -185,7 +187,7 @@ LIMIT 20;
 | 命令 | 覆盖范围 |
 | --- | --- |
 | `.\mvnw.cmd clean verify` | 常规测试和打包，无需启动 Docker。 |
-| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)、[RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)、[ChangeRequestIT](../dev-arena-server/src/test/java/com/devarena/ChangeRequestIT.java)、[InterviewWorkflowIT](../dev-arena-server/src/test/java/com/devarena/InterviewWorkflowIT.java)、[RequirementToolsIT](../dev-arena-server/src/test/java/com/devarena/RequirementToolsIT.java)、[ExecutionIT](../dev-arena-server/src/test/java/com/devarena/ExecutionIT.java)、[ExecutionBudgetIT](../dev-arena-server/src/test/java/com/devarena/ExecutionBudgetIT.java)、[ProjectIntegrationIT](../dev-arena-server/src/test/java/com/devarena/ProjectIntegrationIT.java)、[StudyRoomIT](../dev-arena-server/src/test/java/com/devarena/StudyRoomIT.java)、[AcceptanceIT](../dev-arena-server/src/test/java/com/devarena/AcceptanceIT.java)、[CoverageIT](../dev-arena-server/src/test/java/com/devarena/CoverageIT.java) 和 [IncidentRunIT](../dev-arena-server/src/test/java/com/devarena/IncidentRunIT.java)，要求 Docker 可用。 |
+| `.\mvnw.cmd "-Pmysql-it" clean verify` | 额外运行 [DatabaseIT](../dev-arena-server/src/test/java/com/devarena/DatabaseIT.java)、[ProjectChatIT](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)、[RequirementExtractionIT](../dev-arena-server/src/test/java/com/devarena/RequirementExtractionIT.java)、[RequirementReviewIT](../dev-arena-server/src/test/java/com/devarena/RequirementReviewIT.java)、[ChangeRequestIT](../dev-arena-server/src/test/java/com/devarena/ChangeRequestIT.java)、[InterviewWorkflowIT](../dev-arena-server/src/test/java/com/devarena/InterviewWorkflowIT.java)、[RequirementToolsIT](../dev-arena-server/src/test/java/com/devarena/RequirementToolsIT.java)、[ExecutionIT](../dev-arena-server/src/test/java/com/devarena/ExecutionIT.java)、[ExecutionBudgetIT](../dev-arena-server/src/test/java/com/devarena/ExecutionBudgetIT.java)、[ProjectIntegrationIT](../dev-arena-server/src/test/java/com/devarena/ProjectIntegrationIT.java)、[StudyRoomIT](../dev-arena-server/src/test/java/com/devarena/StudyRoomIT.java)、[AcceptanceIT](../dev-arena-server/src/test/java/com/devarena/AcceptanceIT.java)、[CoverageIT](../dev-arena-server/src/test/java/com/devarena/CoverageIT.java)、[IncidentRunIT](../dev-arena-server/src/test/java/com/devarena/IncidentRunIT.java) 和 [SeatRaceIT](../dev-arena-server/src/test/java/com/devarena/SeatRaceIT.java)，要求 Docker 可用。 |
 
 `mysql-it` 是 Maven 的集成测试开关，`mysql` 是应用运行时的 Spring Profile。集成测试用 Testcontainers 启动独立的 MySQL 容器，使用随机端口和临时密码，结束后清理。无需提前启动开发库或配置模型密钥。
 
