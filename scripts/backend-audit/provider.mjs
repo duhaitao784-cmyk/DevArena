@@ -16,13 +16,22 @@ export function createProvider() {
             const base = { id: 'local', created: 1, model: 'local' };
             if (data.stream) {
                 res.writeHead(200, { 'content-type': 'text/event-stream' });
-                const send = choice => res.write('data: ' + JSON.stringify({
-                    ...base, object: 'chat.completion.chunk', choices: [{ index: 0, ...choice }]
+                const chunk = data => res.write('data: ' + JSON.stringify({
+                    ...base, object: 'chat.completion.chunk', ...data
                 }) + '\n\n');
+                const send = choice => chunk({ choices: [{ index: 0, ...choice }] });
                 send({ delta: { role: 'assistant', content: '前半段' } });
                 if (mock.mode === 'eof') return res.end();
                 if (mock.mode === 'complete') {
                     send({ delta: { content: '和后半段。' }, finish_reason: 'stop' });
+                } else if (mock.mode !== 'done-without-finish') {
+                    if (mock.mode === 'retry') {
+                        send({ delta: { content: '和后半段。' } });
+                        send({ delta: {}, finish_reason: 'stop' });
+                    } else if (mock.mode !== 'usage-without-finish') {
+                        send({ delta: {}, finish_reason: mock.mode });
+                    }
+                    chunk({ choices: [], usage: { prompt_tokens: 8, completion_tokens: 2, total_tokens: 10 } });
                 }
                 return res.end('data: [DONE]\n\n');
             }
@@ -53,7 +62,7 @@ export function createProvider() {
 
 export async function checkStreamEnd(origin, provider, mock) {
     let failures = 0;
-    for (const mode of ['eof', 'done-without-finish']) {
+    for (const mode of ['eof', 'done-without-finish', 'usage-without-finish', 'content_filter', 'length']) {
         const sessionId = provider + '-' + mode;
         const send = async state => {
             mock.mode = state;
@@ -72,15 +81,33 @@ export async function checkStreamEnd(origin, provider, mock) {
 
         const partial = await send(mode);
         assert.equal(mock.calls, before + 2, '本机模拟服务没有收到预期请求');
-        const names = events(partial.body).map(e => e.name);
+        const packets = events(partial.body);
+        const names = packets.map(e => e.name);
         const messages = await request(origin, history);
         const id = partial.headers.valueOf('X-Execution-Id');
         const trace = await request(origin, project + '/executions/' + id);
-        const status = trace.body.execution.status;
-        const passed = names.at(-1) === 'error' && !names.includes('done') && status === 'FAILED'
-            && isDeepStrictEqual(saved.body, messages.body);
-        console.log(passed ? '通过' : '未通过', provider, mode, names.join(' → '), status, '消息数', messages.body.length);
-        if (!passed) failures++;
+        const expected = mode === 'length' ? 'OUTPUT_TOKEN_LIMIT' : 'MODEL_STREAM_INCOMPLETE';
+        const usage = mode === 'eof' || mode === 'done-without-finish' ? null : 10;
+        const { execution, steps } = trace.body;
+        const passed = isDeepStrictEqual(names, ['delta', 'error']) && packets.at(-1).data.code === expected
+            && [execution, steps[0], steps[0].calls[0]].every(r => r.status === 'FAILED' && r.errorCode === expected)
+            && execution.totalTokens === usage && isDeepStrictEqual(saved.body, messages.body);
+        console.log(passed ? '通过' : '未通过', provider, mode, names.join(' → '), execution.errorCode,
+            '消息数', messages.body.length);
+        if (!passed) {
+            failures++;
+            continue;
+        }
+
+        // 重新提问。独立的空正文 stop 帧后还要能收齐用量，只提交新的一轮。
+        const retry = await send('retry');
+        assert.deepEqual(events(retry.body).map(e => e.name), ['delta', 'delta', 'done']);
+        const retryTrace = await request(origin, project + '/executions/' + retry.headers.valueOf('X-Execution-Id'));
+        assert.equal(retryTrace.body.execution.totalTokens, 10);
+        const resumed = await request(origin, history);
+        assert.equal(resumed.body.length, 4);
+        assert.equal(resumed.body[3].content, '前半段和后半段。');
+        assert.equal(mock.calls, before + 3);
     }
     return failures;
 }

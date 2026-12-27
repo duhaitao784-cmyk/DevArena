@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
+import com.devarena.common.exception.ChatException;
 import com.devarena.execution.model.ExecutionDetail.Call;
 import com.devarena.execution.model.ExecutionDetail.Kind;
 import com.devarena.execution.model.ExecutionDetail.Operation;
@@ -14,6 +15,7 @@ import com.devarena.execution.model.ExecutionDetail.Tokens;
 import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.openai.OpenAiChatOptions;
@@ -81,7 +83,7 @@ public final class AgentActivity {
             begin(Kind.MODEL, provider);
             return budget.streaming(request.get()).doOnNext(this::observe)
                     .mapNotNull(AgentActivity::text).filter(StringUtils::hasLength)
-                    .doOnComplete(this::complete);
+                    .doOnComplete(this::completeStream);
         });
     }
 
@@ -131,10 +133,10 @@ public final class AgentActivity {
         if (pending == null || response == null) {
             return;
         }
-        // 截断信号可能比分片末尾的用量先到，收尾时再拒绝不完整的结果。
-        if (response.getResult() != null && response.getResult().getMetadata().getFinishReasonCategory()
-                == FinishReasonCategory.TRUNCATED) {
-            pending.truncated = true;
+        // 结束原因可能先于末尾的累计用量到达。空的用量分片不能清除之前的结束状态。
+        var generation = response.getResult();
+        if (generation != null) {
+            pending.observeFinish(generation);
         }
         var usage = response.getMetadata() == null ? null : response.getMetadata().getUsage();
         if (usage == null || usage instanceof EmptyUsage) {
@@ -144,15 +146,30 @@ public final class AgentActivity {
         var output = usage.getCompletionTokens();
         var total = usage.getTotalTokens();
         if (input != null && output != null && total != null && input >= 0 && output >= 0 && total >= 0) {
+            // Spring AI 2.1.1 的 OpenAI 适配器为缺少 usage 的流式分片补三个零。
+            // 这种占位值无法证明用量已上报，也不能覆盖此前的累计值。
+            if (operation == Operation.STREAM_CHAT && "openai".equals(provider)
+                    && input == 0 && output == 0 && total == 0) {
+                return;
+            }
             // 流中的用量是累计值，保留最后一次有效上报，不能对所有分片求和。
             pending.usage = new Tokens(input, output, total);
             budget.checkUsage(pending.usage);
         }
     }
 
+    private synchronized void completeStream() {
+        // HTTP 正常关闭或单独的 [DONE] 都不能证明正文完整。显式截断沿用预算错误码。
+        if (pending != null && pending.finishReason != FinishReasonCategory.COMPLETED
+                && pending.finishReason != FinishReasonCategory.TRUNCATED) {
+            throw ChatException.incompleteStream();
+        }
+        complete();
+    }
+
     private synchronized void complete() {
         if (pending != null && pending.type == Kind.MODEL) {
-            budget.completeModel(pending.usage, pending.truncated);
+            budget.completeModel(pending.usage, pending.finishReason == FinishReasonCategory.TRUNCATED);
         } else {
             budget.checkTime();
         }
@@ -182,11 +199,25 @@ public final class AgentActivity {
         private final String name;
         private final long started = System.nanoTime();
         private Tokens usage;
-        private boolean truncated;
+        private FinishReasonCategory finishReason = FinishReasonCategory.UNSPECIFIED;
 
         private Pending(Kind type, String name) {
             this.type = type;
             this.name = name;
+        }
+
+        private void observeFinish(Generation generation) {
+            var reason = generation.getMetadata().getFinishReasonCategory();
+            if (finishReason == FinishReasonCategory.UNSPECIFIED || reason == FinishReasonCategory.TRUNCATED) {
+                finishReason = reason;
+                return;
+            }
+            // 只接受正常结束后的空尾帧。异常结束不得被后续的 stop 覆盖。
+            boolean empty = reason == FinishReasonCategory.UNSPECIFIED
+                    && !StringUtils.hasLength(generation.getOutput().getText());
+            if (finishReason == FinishReasonCategory.COMPLETED && !empty) {
+                finishReason = FinishReasonCategory.OTHER;
+            }
         }
     }
 }

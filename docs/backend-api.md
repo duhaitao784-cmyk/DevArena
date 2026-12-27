@@ -1,6 +1,6 @@
-# DevArena V1.0.5 后端接口索引
+# DevArena V1.0.6 后端接口索引
 
-供本机 Web 工作台联调使用。基线为 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832)。另见[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 Web 工作台联调使用。V1.0.6 保留原有路由，在流式对话中增加了[回答完整性校验](backend-acceptance.md#sse)。另见[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
 从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、79 条路由，含 53 个 GET、21 个 POST、2 个 PUT、2 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 78 条。最后一条由学员应用回调，浏览器不应直接调用。
 
@@ -15,7 +15,8 @@
 | --- | --- |
 | 本机双端口 | 开发服务器将 `/api` 同源代理到 `http://127.0.0.1:8080`。保留流式响应、状态码以及 `X-Execution-Id`、`X-Report-Id`、`Location`。服务端口按实际配置修改。 |
 | 创建练习 | 优先新建项目和会话，保存数字 `projectId` 和字符串 `sessionId`。直接聊天时先在客户端生成并保留会话 ID。首次模型失败也可能已经创建会话。 |
-| 通过 POST 接收 SSE | 用 `fetch` 发送 JSON 和 `Accept: text/event-stream`。先判断状态和 Content-Type，再跨网络分块拼完整事件。`delta` 只更新临时文本，`error` 或断连时回查消息。`done` 表示服务端结束，当前版本有[缺少结束原因时误判成功的问题](backend-acceptance.md#sse)。 |
+| 通过 POST 接收 SSE | 用 `fetch` 发送 JSON 和 `Accept: text/event-stream`。先判断状态和 Content-Type，再跨网络分块拼完整事件。`delta` 只更新临时文本，收到 `done` 后确认完成。收到 `error` 或断连时回查历史。 |
+| 流式回答未完成 | `MODEL_STREAM_INCOMPLETE` 表示生成结束原因缺失、异常或冲突。`OUTPUT_TOKEN_LIMIT` 表示输出被截断。这两种情况都不提交本轮问答，不会再发 `done`。重试时沿用原 `sessionId`。 |
 | 采访和需求提取 | 一次提交选 `chat`、`chat/stream`、`workflows/interview` 之一。联合采访返回 200 后仍需判断 `analysisStatus`。`FAILED` 时保留已提交的回答，按会话补提取。`PENDING` 或 `hasMore=true` 时可继续分批处理，`SKIPPED` 时无须重发问题。 |
 | 分页 | 项目等列表使用 `offset/limit`。消息使用 `after=sequenceNo`。时间线和报告列表使用各自的 `nextAfter`，前者从旧到新，后者从新到旧。切换筛选清空游标。 |
 | 冲突 | 编辑和审批使用刚读取的版本。用例关联还要保留 `mappingVersion` 和 `suiteVersion`。演练前读预检，提交接入版本、目录版本和验收编号。收到 409 时按 `code` 刷新对应资源。 |

@@ -61,7 +61,8 @@ class ExecutionBudgetTest {
         var trace = new ExecutionTrace(Operation.STREAM_CHAT, "deepseek", new ExecutionLimits(3, 2, 30, 20, 5000));
         var agent = trace.begin(ClientAgent.ROLE, Operation.STREAM_CHAT);
         assertThat(agent.outputOptions().build().getMaxTokens()).isEqualTo(20);
-        StepVerifier.create(agent.stream(() -> Flux.just(chunk(8, 1), chunk(12, 5), chunk(12, 5))))
+        StepVerifier.create(agent.stream(() -> Flux.just(chunk(8, 1), chunk(12, 5), chunk(12, 5),
+                        TestExecutions.streamEnd("stop"))))
                 .expectNext("x", "x", "x").verifyComplete();
         assertThat(agent.outputOptions().build().getMaxTokens()).isEqualTo(13);
         assertThat(agent.content(() -> chunk(8, 5))).isEqualTo("x");

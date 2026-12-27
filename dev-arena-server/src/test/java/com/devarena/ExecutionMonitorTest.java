@@ -16,6 +16,8 @@ import com.devarena.execution.store.ExecutionStore;
 import com.devarena.execution.store.InMemoryExecutionStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
@@ -52,7 +54,8 @@ class ExecutionMonitorTest {
             var response = new MockHttpServletResponse();
             var chat = new ChatSession("s" + i, "study-room");
             return monitor.stream(chat, response, trace -> trace.begin(ClientAgent.ROLE, Operation.STREAM_CHAT)
-                    .stream(() -> Flux.just(chunk(1, 1), chunk(i, 2), chunk(-1, 2), new ChatResponse(List.of()))
+                    .stream(() -> Flux.just(chunk(1, 1), chunk(i, 2), chunk(-1, 2),
+                                    TestExecutions.streamEnd("stop"), new ChatResponse(List.of()))
                             .publishOn(Schedulers.parallel())))
                     .thenMany(Flux.just(response.getHeader(ExecutionMonitor.HEADER)));
         }).collectList().block();
@@ -69,6 +72,56 @@ class ExecutionMonitorTest {
         var totals = records.summary(null, ALL);
         assertThat(totals.reportedCalls()).isEqualTo(30);
         assertThat(totals.totalTokens()).isEqualTo(525);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "content_filter,stop,MODEL_STREAM_INCOMPLETE",
+            "tool_calls,stop,MODEL_STREAM_INCOMPLETE",
+            "stop,unknown,MODEL_STREAM_INCOMPLETE",
+            "length,stop,OUTPUT_TOKEN_LIMIT",
+            "stop,length,OUTPUT_TOKEN_LIMIT"
+    })
+    void normalFinishCannotHideAnAbnormalSignal(String first, String second, String expected) {
+        var response = new MockHttpServletResponse();
+        var stream = monitor.stream(session, response, trace -> trace.begin(ClientAgent.ROLE, Operation.STREAM_CHAT)
+                .stream(() -> Flux.just(chunk(3, 1), TestExecutions.streamEnd(first), TestExecutions.streamEnd(second))));
+        StepVerifier.create(stream).expectNext("x")
+                .expectErrorSatisfies(error -> assertThat(error).isInstanceOfSatisfying(ApiException.class,
+                        api -> assertThat(api.error().code()).isEqualTo(expected)))
+                .verify();
+        var detail = records.detail(null, response.getHeader(ExecutionMonitor.HEADER));
+        assertThat(detail.execution().errorCode()).isEqualTo(expected);
+        assertThat(detail.execution().totalTokens()).isEqualTo(4);
+        assertThat(detail.steps().getFirst().calls().getFirst().status()).isEqualTo(Status.FAILED);
+    }
+
+    @Test
+    void textAfterAStopInvalidatesTheStreamEvenWithoutAnotherFinishReason() {
+        var response = new MockHttpServletResponse();
+        var stream = monitor.stream(session, response, trace -> trace.begin(ClientAgent.ROLE, Operation.STREAM_CHAT)
+                .stream(() -> Flux.just(chunk(3, 1), TestExecutions.streamEnd("stop"), chunk(3, 2))));
+        StepVerifier.create(stream.then())
+                .expectErrorSatisfies(error -> assertThat(error).isInstanceOfSatisfying(ChatException.class,
+                        ex -> assertThat(ex.error().code()).isEqualTo("MODEL_STREAM_INCOMPLETE")))
+                .verify();
+        var detail = records.detail(null, response.getHeader(ExecutionMonitor.HEADER));
+        assertThat(detail.execution().status()).isEqualTo(Status.FAILED);
+        assertThat(detail.execution().totalTokens()).isEqualTo(5);
+    }
+
+    @Test
+    void zeroUsagePlaceholderAfterStopDoesNotReplaceActualUsage() {
+        var response = new MockHttpServletResponse();
+        var zeroUsage = new ChatResponse(List.of(),
+                ChatResponseMetadata.builder().usage(new DefaultUsage(0, 0)).build());
+        var stream = new ExecutionMonitor(records, "openai", TestExecutions.LIMITS).stream(session, response,
+                trace -> trace.begin(ClientAgent.ROLE, Operation.STREAM_CHAT)
+                        .stream(() -> Flux.just(chunk(7, 4), TestExecutions.streamEnd("stop"), zeroUsage)));
+        StepVerifier.create(stream).expectNext("x").verifyComplete();
+        var detail = records.detail(null, response.getHeader(ExecutionMonitor.HEADER));
+        assertThat(detail.execution().reportedCalls()).isOne();
+        assertThat(detail.execution().totalTokens()).isEqualTo(11);
     }
 
     @Test

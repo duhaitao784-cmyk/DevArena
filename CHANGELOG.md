@@ -2,6 +2,14 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V1.0.6 · 流式回答完整性校验（2026-12-27）
+
+- 修复了 `POST /api/v1/chat/stream` 在上游只返回半句就结束时仍保存问答的问题。DeepSeek、OpenAI 和本地演示均在模型明确正常结束后才提交本轮问答。
+- 结束原因缺失、异常或冲突时，发送一次 SSE `error`，错误码为 `MODEL_STREAM_INCOMPLETE`，不再发送 `done`。执行、步骤和模型调用均记为失败，已有消息与需求提取进度保持不变。显式截断仍返回 `OUTPUT_TOKEN_LIMIT`。
+- 支持正常结束后单独上报用量。流式调用失败时保留已上报的有效累计值，OpenAI 适配器填充的全零占位值按未上报处理。
+- 增加两种适配器共用的回归测试和 MySQL 提取进度检查。[流式异常专项](docs/backend-acceptance.md#sse)扩展至 10 个用例，覆盖提前结束、单独发送 `[DONE]`、仅上报用量、内容过滤、长度截断及原会话重试。
+- 从 V1.0.5 升级时，用 JDK 21 重新构建并重启后端即可。数据库仍为 V10，无须修改 `.env`。已有历史消息不会被改写。客户端收到 `MODEL_STREAM_INCOMPLETE` 后应将已显示的片段标记为未完成，重试时沿用原 `sessionId`。
+
 ## V1.0.5 · 项目评审对比与进步分析（2026-12-27）
 
 - 新增[评审对比与进步分析](docs/project-report-comparison.md)。启用 `mysql` 后，通过 `GET /api/v1/projects/{projectId}/review/reports/compare`，用 `fromReportId` 和 `toReportId` 指定先后保存的两份报告。支持已归档的项目、本地与真实模式间的对比。

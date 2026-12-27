@@ -9,6 +9,7 @@ import com.devarena.conversation.model.ChatSession;
 import com.devarena.scenario.model.BusinessRule;
 import com.devarena.scenario.service.ScenarioService;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -41,9 +42,11 @@ public class DemoChatModel implements ChatModel {
 
     @Override
     public Flux<ChatResponse> stream(Prompt prompt) {
+        var stop = ChatGenerationMetadata.builder().finishReason("stop").build();
         return Flux.fromIterable(parts(prompt))
                 .delayElements(Duration.ofMillis(80))
-                .map(DemoChatModel::response);
+                .map(DemoChatModel::response)
+                .concatWithValues(new ChatResponse(List.of(new Generation(new AssistantMessage(""), stop))));
     }
 
     private List<String> parts(Prompt prompt) {

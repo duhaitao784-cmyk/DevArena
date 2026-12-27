@@ -1,11 +1,17 @@
 package com.devarena;
 
+import java.util.List;
+
 import com.devarena.agent.client.ClientAgent;
 import com.devarena.agent.requirement.RequirementAnalystAgent;
 import com.devarena.execution.model.AgentActivity;
 import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.execution.model.ExecutionLimits;
 import com.devarena.execution.model.ExecutionTrace;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 
 /** 直接调用服务或 Agent 的测试也使用独立的执行上下文。 */
 public final class TestExecutions {
@@ -17,6 +23,11 @@ public final class TestExecutions {
 
     public static ExecutionTrace trace(Operation operation) {
         return new ExecutionTrace(operation, "test", LIMITS);
+    }
+
+    public static ChatResponse streamEnd(String reason) {
+        var metadata = ChatGenerationMetadata.builder().finishReason(reason).build();
+        return new ChatResponse(List.of(new Generation(new AssistantMessage(""), metadata)));
     }
 
     public static AgentActivity client() {

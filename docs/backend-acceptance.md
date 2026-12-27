@@ -1,8 +1,14 @@
-# DevArena V1.0.5 后端功能验收
+# DevArena 后端功能验收
 
-2026-12-27 · 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · [架构复盘](backend-architecture.md) · [接口索引与前端约定](backend-api.md)
+2026-12-27 · V1.0.5 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · [架构复盘](backend-architecture.md) · [接口索引与前端约定](backend-api.md)
 
-**结论为有条件通过。** 可以开始本机单用户 `demo,mysql` 的前端联调。建议暂缓将真实模型的流式回答作为需求提取依据，直至修复[缺少结束原因仍判成功](#sse)的问题。若需提前联调真实模型，可优先走同步接口。此次验收未变更业务实现、数据库结构或版本。
+**V1.0.6 已通过[流式回答完整性专项复测](#sse)。** DeepSeek、OpenAI 两个适配器均会拒绝缺少有效结束原因的模型流。首轮重试和会话 ID 的问题仍需单独处理。
+
+V1.0.6 在干净副本中执行 `clean verify` 并启用 `mysql-it`。435 项常规测试和 203 项 MySQL 集成测试全部通过，合计 638 项，无失败、错误或跳过。另行回放了 25 份示例的 314 个请求和 4 个补充读取，全部符合预期。启动后的 79 条路由与基线一致。
+
+## V1.0.5 验收基线
+
+V1.0.5 有条件通过。下表及功能矩阵保留当时的实测结果。该版本可用于本机单用户 `demo,mysql` 前端联调。仍在使用 V1.0.5 的项目，建议在升级前通过同步接口采集需求。
 
 | 验证层次 | 实测结果 | 结论 |
 | --- | --- | --- |
@@ -35,9 +41,9 @@
 
 <a id="sse"></a>
 
-### P1　上游缺少完成信号时，残缺回答进入历史
+### P1　上游缺少完成信号时，残缺回答进入历史（V1.0.6 已修复）
 
-**影响**　历史里会出现用户看似已获完整回答的问答对。下一轮模型上下文会带上这段记录，分析员也可能据此生成草稿。
+**V1.0.5 复现**　历史里会出现用户看似已获完整回答的问答对。下一轮模型上下文会带上这段记录，分析员也可能据此生成草稿。
 
 先向真实 JAR 提交一轮完整流式问答，确认 MySQL 有 2 条消息。再由[本机模拟服务](../scripts/backend-audit/provider.mjs)向相同会话返回一个仅含“前半段”的分片。两个适配器结果一致。
 
@@ -51,9 +57,23 @@
 
 后四行分别从已有 2 条消息的新会话开始。另测客户端主动取消，执行状态为 `CANCELLED`，历史仍为 2 条，重试成功。
 
-[AgentActivity](../dev-arena-server/src/main/java/com/devarena/execution/model/AgentActivity.java) 的 `observe` 记录了明确的截断状态，流正常完成就执行 `complete`。[ChatService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 只要收到非空内容、预算检查通过且流正常完成，就会提交回答。[ChatController](../dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 随后发出 `done`。这里缺少对提供商明确完成状态的检查。
+V1.0.5 中，[AgentActivity](../dev-arena-server/src/main/java/com/devarena/execution/model/AgentActivity.java) 的 `observe` 记录了明确的截断状态，流正常完成就执行 `complete`。[ChatService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 只要收到非空内容、预算检查通过且流正常完成，就会提交回答。[ChatController](../dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 随后发出 `done`。这里缺少对提供商明确完成状态的检查。
 
-**修复验收标准**　为两种适配器记录有效结束原因，同时兼容最后一个仅包含用量的空分片。缺失或异常结束原因时，返回终止错误事件，禁止 `done`，执行记为失败，消息与提取游标不前移。正常结束、显式截断、连接中断以及本地演示均要回归。下方专项命令应从 4 例失败变为 4 例通过。
+#### V1.0.6 复测
+
+[原专项](https://github.com/duhaitao784-cmyk/DevArena/tree/e5a0e46c6e437dd673dde3fec2bd5461737439dc/scripts/backend-audit)的 4 个失败用例全部转为通过。扩展后的[回放脚本](../scripts/backend-audit/provider.mjs)在两个适配器上各跑 5 种异常，共 10 项通过。使用打包后的 JAR、临时 MySQL 和本机模拟服务，没有调用付费模型。
+
+| 发出半句后的上游行为 | SSE 结束事件和错误码 | 提交结果 |
+| --- | --- | --- |
+| HTTP 正常结束、仅收到 `[DONE]`、仅补发用量，均无结束原因 | `error` · `MODEL_STREAM_INCOMPLETE` | 原 2 条消息不变 |
+| `finish_reason=content_filter` | `error` · `MODEL_STREAM_INCOMPLETE` | 原 2 条消息不变 |
+| `finish_reason=length` | `error` · `OUTPUT_TOKEN_LIMIT` | 原 2 条消息不变 |
+
+- 每次只收到一个 `error`，没有 `done`。执行、步骤和模型调用均为 `FAILED`。有用量的保留最后一次有效累计值，未上报的显示 `null`。
+- 每次失败后都在同一会话重试。正常回答以独立的空正文 `stop` 分片结束，再补发用量。客户端收到 `delta → delta → done`，总用量为 10，历史从 2 条增至 4 条。
+- [MySQL 集成测试](../dev-arena-server/src/test/java/com/devarena/ProjectChatIT.java)验证失败后提取进度 `extractedThrough` 仍为 2，再次提取处理 0 轮，没有新模型调用。重试上下文不含残缺回答。
+- 两种适配器另各做了 15 项边界检查。有效 `stop` 后正常关闭连接，即使未发送 `[DONE]` 也能成功。`stop` 后追加正文、重复结束或过滤后再发 `stop` 均拒绝。只有 `stop` 却没有正文的回答仍返回 `MODEL_ERROR`。
+- 上游 500、连接中断和损坏分片均保留 `MODEL_ERROR`。客户端主动取消时记录为 `CANCELLED`，可在原会话重试。
 
 ### P2　首轮失败重试或 ID 拼错时，可能意外创建新练习
 
@@ -105,7 +125,7 @@ try {
 # 可选的端到端验收使用 Node.js 22.16+，无须 npm install
 node .\scripts\backend-audit\run.mjs
 
-# 独立的异常专项。V1.0.5 预期报告 4 项未通过，退出码为 1
+# V1.0.6 流式异常专项，预期 10 项通过，退出码为 0
 node .\scripts\backend-audit\run.mjs --check-stream-end
 ```
 

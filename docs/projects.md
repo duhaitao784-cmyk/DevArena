@@ -99,6 +99,7 @@
 | `SESSION_PROJECT_MISMATCH`、`SESSION_SCENARIO_MISMATCH` | 只携带原会话 ID 续聊，或者为另一个项目创建新会话 |
 | `PROJECT_ARCHIVED`、`PROJECT_SCENARIO_UNAVAILABLE` | 恢复项目或原来的场景版本 |
 | `SESSION_BUSY` | 等待当前回复结束，再查历史。多个进程基于同一段历史同时生成回答时，只保留先提交的一轮 |
+| `MODEL_STREAM_INCOMPLETE` | 模型没有正常结束流式回答。已收到的片段仅供临时展示，本轮问答未保存。可用原 `sessionId` 重新提问 |
 | `INCOMPLETE_HISTORY` | 最近的消息序号或角色顺序不完整。检查数据库记录，避免把错误上下文发给模型 |
 | `DATABASE_UNAVAILABLE` | 检查 MySQL 健康状态和连接配置 |
 | `MYSQL_DISABLED` | 当前处于内存模式，启用 `mysql` 后重启后端，再使用项目 ID |

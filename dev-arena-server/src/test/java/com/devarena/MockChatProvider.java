@@ -18,6 +18,8 @@ final class MockChatProvider implements AutoCloseable {
     static final String API_KEY = "local-test-key";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    enum IncompleteStream { EOF, DONE_ONLY, USAGE_ONLY }
+
     record Completion(String text, int input, int output, String finishReason) {
         String usage() {
             return """
@@ -86,6 +88,21 @@ final class MockChatProvider implements AutoCloseable {
                          "choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":%s},
                          "finish_reason":"tool_calls"}]}
                         """.formatted(JSON.writeValueAsString(calls)));
+            } else if (reply instanceof IncompleteStream ending && request.path("stream").asBoolean(false)) {
+                String tail = switch (ending) {
+                    case EOF -> "";
+                    case DONE_ONLY -> "data: [DONE]\n\n";
+                    case USAGE_ONLY -> """
+                            data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":2,"total_tokens":10}}
+
+                            data: [DONE]
+
+                            """;
+                };
+                respond(exchange, 200, "text/event-stream", """
+                        data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"local-test-model","choices":[{"index":0,"delta":{"role":"assistant","content":"前半段"}}]}
+
+                        """ + tail);
             } else if (request.path("stream").asBoolean(false)) {
                 var result = reply instanceof Completion value ? value : new Completion("120 个座位。", 13, 6, "stop");
                 respond(exchange, 200, "text/event-stream", """

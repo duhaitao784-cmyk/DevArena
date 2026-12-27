@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.deepseek.DeepSeekChatModel;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -347,6 +348,44 @@ abstract class ChatProviderTest {
         } finally {
             provider().replyWith("现在靠手写登记。");
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(MockChatProvider.IncompleteStream.class)
+    void incompleteStreamFailsWithoutAddingAnExchangeToMemory(MockChatProvider.IncompleteStream ending)
+            throws Exception {
+        String body = """
+                {"sessionId":"incomplete-%s","message":"有多少座位？"}
+                """.formatted(ending);
+        int before = provider().requestCount();
+        provider().respondUsing(request -> ending);
+        try {
+            var stream = mvc.perform(post("/api/v1/chat/stream").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(request().asyncStarted()).andReturn();
+            var events = mvc.perform(asyncDispatch(stream)).andExpect(status().isOk()).andReturn().getResponse();
+            assertThat(events.getContentAsString(StandardCharsets.UTF_8))
+                    .containsSubsequence("event:delta", "前半段", "event:error", "MODEL_STREAM_INCOMPLETE")
+                    .containsOnlyOnce("event:error").doesNotContain("event:done");
+            assertThat(provider().requestCount() - before).isOne();
+            var detail = mvc.perform(get("/api/v1/executions/{id}", events.getHeader(ExecutionMonitor.HEADER)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.execution.status").value("FAILED"))
+                    .andExpect(jsonPath("$.execution.errorCode").value("MODEL_STREAM_INCOMPLETE"))
+                    .andExpect(jsonPath("$.execution.modelCalls").value(1))
+                    .andExpect(jsonPath("$.steps[0].status").value("FAILED"))
+                    .andExpect(jsonPath("$.steps[0].calls[0].status").value("FAILED"))
+                    .andExpect(jsonPath("$.steps[0].calls[0].errorCode").value("MODEL_STREAM_INCOMPLETE"));
+            if (ending == MockChatProvider.IncompleteStream.USAGE_ONLY) {
+                detail.andExpect(jsonPath("$.execution.totalTokens").value(10));
+            } else {
+                detail.andExpect(jsonPath("$.execution.reportedCalls").value(0));
+            }
+        } finally {
+            provider().replyWith("现在靠手写登记。");
+        }
+        mvc.perform(post("/api/v1/chat").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        assertThat(provider().lastRequest().get("messages").size()).isEqualTo(2);
     }
 
     @ParameterizedTest

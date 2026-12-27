@@ -204,6 +204,43 @@ class ProjectChatIT extends MySqlIntegrationTestSupport {
     }
 
     @Test
+    void incompleteStreamPreservesCommittedHistoryAndExtractionCursorForRetry() throws Exception {
+        var first = postJson(CHAT, Map.of("message", "如何登记预约？"), 200);
+        long projectId = first.get("projectId").asLong();
+        String sessionId = first.get("sessionId").asString();
+        String history = history(projectId, sessionId);
+        String extract = PROJECTS + "/" + projectId + "/requirements/extract";
+        var session = Map.of("sessionId", sessionId);
+        var messages = read(history);
+        assertThat(messages.size()).isEqualTo(2);
+
+        try {
+            provider.replyWith("{\"requirements\":[]}");
+            assertThat(postJson(extract, session, 200).get("extractedThrough").asInt()).isEqualTo(2);
+            provider.respondUsing(request -> MockChatProvider.IncompleteStream.DONE_ONLY);
+            var failed = stream(Map.of("sessionId", sessionId, "message", "有多少座位？"));
+            assertThat(failed).contains("前半段", "MODEL_STREAM_INCOMPLETE").doesNotContain("event:done");
+            assertThat(read(history)).isEqualTo(messages);
+            int before = provider.requestCount();
+            var skipped = postJson(extract, session, 200);
+            assertThat(skipped.get("processedRounds").asInt()).isZero();
+            assertThat(skipped.get("extractedThrough").asInt()).isEqualTo(2);
+            assertThat(provider.requestCount()).isEqualTo(before);
+        } finally {
+            provider.replyWith("现在靠手写登记。");
+        }
+
+        var retry = stream(Map.of("sessionId", sessionId, "message", "有多少座位？"));
+        assertThat(retry).containsOnlyOnce("event:done").doesNotContain("event:error");
+        var input = provider.lastRequest().get("messages");
+        assertThat(input.size()).isEqualTo(4);
+        assertThat(input.toString()).doesNotContain("前半段");
+        var saved = read(history);
+        assertThat(saved.size()).isEqualTo(4);
+        assertThat(saved.at("/3/content").asString()).isEqualTo("共有120 个座位。");
+    }
+
+    @Test
     void rejectsCrossProjectAndScenarioChangesBeforeOpeningAStream() throws Exception {
         long first = createProject("study-room");
         long second = createProject("study-room");

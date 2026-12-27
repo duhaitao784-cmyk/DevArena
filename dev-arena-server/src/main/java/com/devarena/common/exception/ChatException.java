@@ -29,6 +29,11 @@ public class ChatException extends ApiException {
                 "该会话已绑定其他场景，请使用新的会话 ID 切换场景", null);
     }
 
+    public static ChatException incompleteStream() {
+        return new ChatException(HttpStatus.BAD_GATEWAY, "MODEL_STREAM_INCOMPLETE",
+                "模型未完整结束回答，本轮问答未保存，请重试", null);
+    }
+
     public static ApiException modelFailure(Throwable cause) {
         // 应用层预算错误由服务端产生，保留其状态和错误码。
         if (cause instanceof ApiException api) {

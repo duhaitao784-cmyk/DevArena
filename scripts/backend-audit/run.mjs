@@ -14,7 +14,7 @@ import { checkStreamEnd, createProvider } from './provider.mjs';
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
     console.log('node scripts/backend-audit/run.mjs [--check-stream-end]');
-    console.log('默认回放全部 .http 文件。加选项时只检查两个模型适配器对缺少结束原因的响应的处理。');
+    console.log('默认回放全部 .http 文件。加选项时检查两种模型的流式结束状态、用量、历史与重试。');
     process.exit(0);
 }
 assert(!args.length || args.length === 1 && args[0] === '--check-stream-end', '不支持的参数，使用 --help 查看');

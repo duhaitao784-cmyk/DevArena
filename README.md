@@ -16,13 +16,15 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 每次成功评审都会保存一份[项目评审报告](docs/project-reports.md)。确认需求、发布新版本或归档后，仍能按编号回看当时的评分、评语和改进建议。
 
-V1.0.5 新增[评审对比与进步分析](docs/project-report-comparison.md)。选取同一项目的两份报告，即可查看正式成绩或待评区间的变化、进步和退步的指标、仍有失分或待评的项目，以及后一份报告给出的练习建议。支持导出 Markdown。
+[评审对比与进步分析](docs/project-report-comparison.md)支持选取同一项目的两份报告，查看正式成绩或待评区间的变化、进步和退步的指标、仍有失分或待评的项目，以及后一份报告给出的练习建议。支持导出 Markdown。
 
 项目使用 JDK 21、Spring Boot 4.2.1、Spring AI 2.1.1 和 Spring MVC。本地演示无需数据库、前端或模型密钥。各版本的具体改动见[更新日志](CHANGELOG.md)。
 
 ## 后端验收与联调
 
-[V1.0.5 功能验收](docs/backend-acceptance.md)记录了全量测试、可重复的离线回放和待修复的流式回答问题。接入 Web 工作台时，先看[接口索引](docs/backend-api.md)中的运行模式、错误处理与请求示例。各模块怎样协作、哪些操作需要单实例以及如何演进，见[架构复盘](docs/backend-architecture.md)。
+V1.0.6 修复了[上游提前结束却保存半截回答](docs/backend-acceptance.md#sse)的问题。DeepSeek、OpenAI 和本地演示均在确认模型正常结束后保存问答。若模型没有给出有效结束信号，客户端会收到 `error`，错误码为 `MODEL_STREAM_INCOMPLETE`。
+
+[后端功能验收](docs/backend-acceptance.md)记录了 V1.0.5 基线和 V1.0.6 专项复测。接入 Web 工作台时，先看[接口索引](docs/backend-api.md)中的运行模式、错误处理与请求示例。各模块怎样协作、哪些操作需要单实例以及如何演进，见[架构复盘](docs/backend-architecture.md)。
 
 ## 启动本地演示
 
@@ -385,7 +387,7 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 
 启用 MySQL 后，未指定项目且会话 ID 尚未绑定时，后端会自动创建一个以场景名称命名的项目。建议首轮就指定并保留 `sessionId`，避免模型失败后重试时重复建项。同步响应和每个 `delta`、`done` 事件都会额外返回 `projectId`。
 
-流式接口在问答提交后发出 `done`。V1.0.5 存在[上游提前结束时将残缺回答判为成功](docs/backend-acceptance.md#sse)的已知问题。修复前，涉及真实模型的需求采集建议优先使用同步接口。
+上游仅关闭 HTTP 响应、发送 `[DONE]` 或上报 Token 用量，都不足以确认正文完整。模型明确正常结束（如 `finish_reason=stop`）且问答保存成功后，后端才发送 `done`。本地规则直接返回的引导语仍跳过模型和消息保存。收到 `MODEL_STREAM_INCOMPLETE` 时，本轮问答未写入历史，已显示的 `delta` 应标为未完成。重试时沿用原 `sessionId`。
 
 **同步对话** `/api/v1/chat`
 
@@ -417,6 +419,7 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 | 请求的场景不存在 | 404 `SCENARIO_NOT_FOUND` | 建立流之前返回相同的 JSON 错误 |
 | 已有会话指定了另一个有效场景 | 409 `SESSION_SCENARIO_MISMATCH` | 建立流之前返回相同的 JSON 错误 |
 | 同一会话仍在回复 | 409 `SESSION_BUSY` | `error` 事件 |
+| 流式回答缺少正常结束原因或结束信号冲突 | — | `error` 事件，`MODEL_STREAM_INCOMPLETE`，不发送 `done` |
 | 累计用量超限或输出被截断 | 429 `TOKEN_BUDGET_EXCEEDED` 或 `OUTPUT_TOKEN_LIMIT` | `error` 事件，不发送 `done` |
 | 模型调用失败 | 502 `MODEL_ERROR` | `error` 事件 |
 | 模型响应超时 | 504 `MODEL_TIMEOUT` | `error` 事件 |
@@ -427,6 +430,8 @@ $env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY" -MaskInput
 请求进入 [ChatController](dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 后，[ChatSessionService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatSessionService.java) 校验场景并解析会话。[ChatService](dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 控制同一会话的并发请求，加载最近 10 轮完整问答，再由 [ClientAgent](dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 选择对应的提示词并调用模型。MySQL 模式由 [MySqlChatStore](dev-arena-server/src/main/java/com/devarena/conversation/service/MySqlChatStore.java) 读写历史，内存模式由 Spring AI 会话管理历史。
 
 在后端目录执行 `.\mvnw.cmd clean verify` 运行常规测试并打包。测试用本机 HTTP 服务模拟模型响应，无需真实密钥或 Docker。生成的可执行文件为 `target/dev-arena-server-0.0.1-SNAPSHOT.jar`。
+
+打包后可在仓库根目录执行 `node scripts/backend-audit/run.mjs --check-stream-end`。需要本机 Docker、`mysql:8.4` 镜像和 Node.js。专项会在临时数据库上对两个适配器分别检查 5 种异常，再验证同一会话能正常重试。脚本使用本机模拟服务，无须模型密钥。
 
 启动 Docker 后，执行 `.\mvnw.cmd "-Pmysql-it" clean verify` 还会在独立的临时 MySQL 容器中验证迁移、会话恢复、双角色采访、分析失败后的单独重试、执行记录和工具查询的项目隔离、需求提取、并发审核、变更审批、版本对比、清单导出、学员应用接入、自习室业务请求与响应校验、自动验收、异常清理、验收报告保存和对比、需求与用例关联、历史覆盖快照、故障演练预检、重复提交与回执异常、并发抢座、超卖检测、通知延迟、演练历史、跨题复盘、清理警告、Markdown 导出、项目复盘、时间线分页、项目评分、评审证据与模型调用、报告保存与分页回查、跨报告对比与进步分析、数据约束和事务回滚。
 

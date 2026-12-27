@@ -57,7 +57,7 @@ GET /api/v1/projects/1/executions/summary?operation=ASK_REQUIREMENTS
 | `SUCCEEDED` | 本次操作成功。联合采访若返回 `analysisStatus=PENDING`，代表本批已处理，仍有积压问答待提取。 |
 | `SKIPPED` | 本地规则直接引导回业务话题、没有新的问答可供提取，或项目缺少可评审证据、场景能力或清理确认。 |
 | `PARTIAL` | 甲方回答已提交，分析失败。可按[采访指南](agents.md)单独重试提取，不用再次采访。 |
-| `FAILED` | 操作失败。检查步骤或调用上的 `MODEL_TIMEOUT`、`TOOL_NOT_ALLOWED` 等错误码。流式失败还会收到 SSE 的 `error` 事件。 |
+| `FAILED` | 操作失败。检查步骤或调用上的 `MODEL_TIMEOUT`、`TOOL_NOT_ALLOWED` 等错误码。流式失败会收到 SSE 的 `error` 事件。若为 `MODEL_STREAM_INCOMPLETE`，执行、步骤和模型调用均记为失败，已提交的问答保持不变。 |
 | `CANCELLED` | 服务端收到流式订阅取消信号。此时可能已经产生模型用量。 |
 
 例如，分析员拿到格式错误的回复时，模型调用本身会显示 `SUCCEEDED`，分析步骤会显示 `FAILED` 和 `INVALID_EXTRACTION`，联合采访整体是 `PARTIAL`。与错误码不同，具体的模型错误正文不写入执行记录。
@@ -70,6 +70,7 @@ GET /api/v1/projects/1/executions/summary?operation=ASK_REQUIREMENTS
 - `modelCalls` 统计应用发起的 Spring AI 调用，包括本地演示、失败和取消时已经发起的调用。一次流式生成计一次。两个适配器默认关闭自动重试，如自行启用，SDK 内部重试不会单独计数。演示模式的草稿提取使用本地规则，该步骤为零次模型调用。
 - `toolCalls` 统计进入工具回调的次数，包含实际执行后失败的工具。权限、参数或调用次数校验未通过时，工具没有执行，次数不会增加。
 - `reportedCalls` 是带有效用量的模型调用数。`inputTokens`、`outputTokens` 和 `totalTokens` 分别累计已上报的输入、输出和总量。流式响应取最后一次有效累计值。没有任何用量时，这三个字段为 `null`，演示模式就是这种情况。若 `reportedCalls < modelCalls`，只能看到部分用量。实际费用请以服务商账单为准。
+- 流式回答是否完整和用量是否已上报分别判断。失败时仍保留已上报的有效用量。Spring AI 的 OpenAI 适配器可能在用量缺失时补三个零，流式对话将这种值视为未上报，并保留此前的有效累计值。
 
 ## 保存范围和实现位置
 

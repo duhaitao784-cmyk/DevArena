@@ -2,7 +2,7 @@
 
 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · 2026-12-27 · [验收结论](backend-acceptance.md) · [接口索引](backend-api.md)
 
-**建议保留模块化单体和单实例部署。** 当前最有价值的边界是让模型只解释已有事实，让业务服务决定哪些数据生效。近期优先修复流式完成判定，明确首次会话的重试规则，再逐步收窄评分、报告和工具对实现类的依赖。前端可以先接本地演示模式。
+**建议保留模块化单体和单实例部署。** 当前最有价值的边界是让模型只解释已有事实，让业务服务决定哪些数据生效。V1.0.6 已修复[流式结束判定](backend-acceptance.md#sse)。后续先明确首次会话的重试规则，再逐步收窄评分、报告和工具对实现类的依赖。前端可以先接本地演示模式。
 
 ## 从一次采访到一份可回查的评审
 
@@ -33,7 +33,7 @@ flowchart TD
 
 1. [ChatController](../dev-arena-server/src/main/java/com/devarena/conversation/controller/ChatController.java) 和 [ChatSessionService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatSessionService.java) 先核对场景、项目和会话。MySQL 路径由 [ConversationService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ConversationService.java) 绑定。首次省略两个 ID 时，项目与会话一起提交，早于模型调用。此时模型仍可能失败。
 2. [ChatService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java) 用进程内集合阻止同一会话重入。[ClientAgent](../dev-arena-server/src/main/java/com/devarena/agent/client/ClientAgent.java) 选择身份设定与当轮话题，使用最近 10 轮完整问答。角色引导可跳过模型和消息写入。[AgentActivity](../dev-arena-server/src/main/java/com/devarena/execution/model/AgentActivity.java) 和 [ExecutionBudget](../dev-arena-server/src/main/java/com/devarena/execution/model/ExecutionBudget.java) 共同核算调用次数、工具、时间及上游报告的用量。
-3. 同步返回完整回答，流式先发 `delta`。正常路径在模型返回后才进入 [MySqlChatStore](../dev-arena-server/src/main/java/com/devarena/conversation/service/MySqlChatStore.java) 的短事务，重新检查项目是否可写并成对追加两条消息。消息序号唯一约束阻止另一个进程把旧回答接到新历史之后。提交完成后再发 `done`。本次发现上游缺少结束原因也能进入该路径，详见[专项复现](backend-acceptance.md#sse)。
+3. 同步返回完整回答，流式先发 `delta`。正常路径在模型返回后才进入 [MySqlChatStore](../dev-arena-server/src/main/java/com/devarena/conversation/service/MySqlChatStore.java) 的短事务，重新检查项目是否可写并成对追加两条消息。消息序号唯一约束阻止另一个进程把旧回答接到新历史之后。提交完成后再发 `done`。V1.0.6 起，`AgentActivity` 在模型流结束时先核对结束原因。缺失或异常时，`ChatService` 跳过写入，`ChatController` 发送 `error`。仅包含用量的末尾分片仍参与统计。
 4. [ExecutionMonitor](../dev-arena-server/src/main/java/com/devarena/execution/ExecutionMonitor.java) 在业务结束后另存执行记录。保存失败只记告警。前端可用 `X-Execution-Id` 排查执行过程，消息和报告是否存在要查对应业务资源。
 
 ### 2. 分析员失败为何能单独重试
@@ -93,7 +93,7 @@ flowchart TD
 ## 部署和演进顺序
 
 1. **前端首次接入。** 使用 `demo,mysql` 单实例和同源代理。先交付“创建练习 → 采访 → 回查消息 → 提取草稿 → 核对原话”这条链路。把失败重试、SSE 中止、旧版本提交和 `200 + BLOCKED` 纳入联调验收。
-2. **开放真实模型前。** 修复[流式结束判定](backend-acceptance.md#sse)，对缺少终止信号的回答保留失败追踪和已提交历史。将专项检查转入两套适配器共用的回归测试。模型额度按请求计算，需另行定义每个用户的累计限额。
+2. **开放真实模型前。** 保留两套适配器共用的[流式异常回归检查](backend-acceptance.md#sse)。模型额度按请求计算，需另行定义每个用户的累计限额。
 3. **多人使用前。** 当前配置只监听本机，项目按 ID 定位，模型角色的工具限制和项目关联校验不能代替用户身份与项目成员授权。先明确账户、项目归属、访问控制与日志保留策略。保持学员应用和回调在专用训练环境内。
 4. **多实例前。** 实测两个 JVM 同会话并发触发两次模拟上游调用，最终一个 200、一个 409，仅一轮写入。[ChatService](../dev-arena-server/src/main/java/com/devarena/conversation/service/ChatService.java)、[RequirementExtractionService](../dev-arena-server/src/main/java/com/devarena/requirement/service/RequirementExtractionService.java)、[ProjectReviewerAgent](../dev-arena-server/src/main/java/com/devarena/agent/reviewer/ProjectReviewerAgent.java) 和 [ProjectRunGuard](../dev-arena-server/src/main/java/com/devarena/acceptance/ProjectRunGuard.java) 的互斥状态都在进程内。若需横向扩展，先为高成本请求设计可查询的操作编号及有期限的执行权，安排通知回调路由，再做双实例和进程中断复测。
 5. **持续回归。** 当前仓库未配置 GitHub Actions。建议先在提交检查中运行常规测试，在提供 Docker 的环境增加 `mysql-it` 和接口回放。报告格式变化时用真实旧格式样本做恢复验证，避免只用当前序列化器生成测试输入。
