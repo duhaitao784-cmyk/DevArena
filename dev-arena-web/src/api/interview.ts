@@ -5,30 +5,39 @@ import {
 } from '../../../dev-arena-examples/web-client/chat.mjs'
 import { apiOrigin, ApiError } from './http'
 
-export interface TrialRequest {
+interface InterviewRequest {
   scenarioId: string
   sessionId: string
   message: string
+  projectId?: number
 }
 
-interface TrialOptions extends Omit<ChatStreamOptions, 'onOpen'> {
+interface InterviewOptions extends Omit<ChatStreamOptions, 'onOpen'> {
   onHeaders?: (headers: Headers) => void
+  hasHistory?: boolean
 }
 
-// 每个试访只提交首轮，结果不明时仍使用原会话编号。完整对话由后续的项目工作台管理。
-export async function interview(request: TrialRequest, { signal, onHeaders, onDelta }: TrialOptions) {
+// 只在项目内读到已提交的历史后，才允许把本轮作为追问。试访和空会话始终启用首轮保护。
+export async function interview(
+  request: InterviewRequest,
+  { signal, onHeaders, onDelta, hasHistory }: InterviewOptions,
+) {
   try {
     const result = await streamChat(
       apiOrigin(),
-      { ...request, firstTurnOnly: true },
+      request.projectId && hasHistory ? request : { ...request, firstTurnOnly: true },
       {
         signal,
         onOpen: onHeaders,
         onDelta,
       },
     )
-    if (result.sessionId !== request.sessionId || result.scenarioId !== request.scenarioId) {
-      throw new ApiError('WRONG_SESSION', '返回的会话与当前试访不匹配，请检查执行记录。')
+    if (
+      result.sessionId !== request.sessionId ||
+      result.scenarioId !== request.scenarioId ||
+      (request.projectId !== undefined && result.projectId !== request.projectId)
+    ) {
+      throw new ApiError('WRONG_SESSION', '返回的会话、场景或项目不匹配，请检查执行记录。')
     }
     return result
   } catch (error) {

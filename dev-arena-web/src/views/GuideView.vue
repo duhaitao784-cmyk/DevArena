@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, BookOpen, FolderHeart, MessagesSquare, RadioTower } from '@lucide/vue'
+import { ArrowRight, BookOpen, FolderHeart, Folders, MessagesSquare, RadioTower } from '@lucide/vue'
 import { repository } from '../content'
 </script>
 
@@ -23,7 +23,18 @@ import { repository } from '../content'
         加回车发送。先问现在的业务是如何运作的，再找出最需要确认的规则。
       </p>
       <p>
-        当前页面支持单轮试访。只有显示「已完成」才表示收到了完整回答。若中途取消或断线，可展开「试访编号」核对记录。离开页面会清除本次试访内容。
+        场景详情支持单轮试访。只有显示「已完成」才表示收到了完整回答。若中途取消或断线，可展开「试访编号」核对记录。启用
+        MySQL 后可以点击「进入项目」继续追问。
+      </p>
+    </section>
+    <section>
+      <h2><Folders />管理项目和访谈</h2>
+      <p>
+        启动数据库并用 demo,mysql
+        运行后端，在「我的项目」点「新建项目」，选择场景、填写名称。打开已有项目时，可以接着上次的会话提问。点击「新会话」会另起一段访谈，仍使用当前项目的场景。
+      </p>
+      <p>
+        中途断线时，先核对已保存的问答。不要直接重发追问。归档项目会保留记录，在「已归档」中恢复后可继续练习。如果原场景版本已不可用，需要先恢复对应版本。
       </p>
     </section>
     <section>
@@ -39,6 +50,7 @@ import { repository } from '../content'
     </section>
     <footer>
       <RouterLink class="btn primary" to="/scenarios">前往场景大厅<ArrowRight :size="16" /></RouterLink>
+      <RouterLink class="link-btn" to="/projects">我的项目<ArrowRight :size="15" /></RouterLink>
       <a
         class="link-btn"
         :href="repository + '/blob/main/docs/web-integration.md'"

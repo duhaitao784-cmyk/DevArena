@@ -1,8 +1,8 @@
 # DevArena Web 工作台
 
-在浏览器里选一个业务场景，阅读任务，向店主试问一个问题。V1.1.0 只支持单轮试访。项目列表、历史消息和多轮追问暂时通过[后端接口](../docs/backend-api.md)使用。
+用 `demo` 启动后端，可以在场景详情向店主试问一轮。V1.1.1 增加[训练项目管理](#管理训练项目)，使用 `demo,mysql` 可以保存问答、继续访谈、归档和恢复项目。
 
-![场景大厅中的自习室与茶饮店](../docs/images/workspace-v1.1.0.png)
+![工作台里的训练项目](../docs/images/projects-v1.1.1.png)
 
 ## 第一次启动
 
@@ -34,25 +34,50 @@ npm run dev
 
 只启动前端也能预览。后端不可用时，页面显示离线提示，仍可搜索、看简介和收藏，不能发送问题。后端就绪后点「重新连接」即可。顶栏的连接状态反映最近一次场景列表请求的结果，不能用来判断模型密钥是否有效。
 
+## 管理训练项目
+
+项目功能需要启用 MySQL。第一次使用先按[数据库指南](../docs/database.md#首次启动)准备 Docker 和后端 `.env`。如果已启动纯 `demo` 后端，先停止该实例。下面的命令从仓库根目录执行，前端继续用上面的终端二。
+
+```powershell
+docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml up -d --wait mysql
+Set-Location .\dev-arena-server
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=demo,mysql"
+```
+
+也可在 IDEA 的程序参数中指定 `--spring.profiles.active=demo,mysql`。后端默认使用本机 13306 端口的 MySQL。V1.1.1 使用现有的数据库 V10，V9 库启动时由 Flyway 补建项目评审报告表，无需重建数据卷。
+
+1. 在[我的项目](http://localhost:5173/projects)点「新建项目」，或从场景详情点「新建项目」预选场景。名称最多 128 个字符，创建后场景和版本固定。单独创建项目不会调用模型。
+2. 在项目详情发送一个问题。点击「继续访谈」会回查已保存的消息。刷新浏览器或重启后端后，可以在同一段会话里继续追问。启用 MySQL 后，单轮试访也会绑定项目，可通过「进入项目」找到对应记录。
+3. 点击「新会话」开始一个独立话题，发送首个问题时才绑定新会话。切换会话前请先保存需要的内容，未发送的问题不会持久化。历史较长时用「加载后续记录」读到最新消息再追问。
+4. 用状态、项目名称和场景组合查找练习，搜索在后端分页前执行。可以在详情页重命名，或从列表和详情页归档项目。归档不会删除记录。在「已归档」里点恢复即可重新打开。
+
+![同一项目下的访谈和已保存的问答](../docs/images/project-detail-v1.1.1.png)
+
+截图中的会话标题通过[会话接口](../dev-arena-server/projects.http#L20)创建。工作台用编号前缀区分未命名会话。原场景下架或版本改变时，仍可看历史。继续访谈需要恢复原版场景，或在新版本另建练习。
+
+**异常恢复** 如果创建请求中断，请先重新读取列表确认项目是否已经生成。若首轮回答中断，允许用原问题和会话编号重试。后续追问没有首轮防重保护，遇到断线请先「核对会话记录」。服务端可能仍在处理，请勿连续重发。
+
 ## 页面与数据
 
 | 地址 | 可以做什么 | 数据来源 |
 | --- | --- | --- |
 | `/scenarios` | 按关键词与难度筛选，切换网格和列表，收藏场景 | `GET /api/v1/scenarios` |
 | `/scenarios/:id` | 查看公开任务，发送或停止一次试访 | `GET /api/v1/scenarios/{id}` 和 `POST /api/v1/chat/stream` |
+| `/projects` | 按名称、场景和状态筛选项目，创建、归档或恢复 | `GET` 和 `POST /api/v1/projects`，`PATCH /api/v1/projects/{id}` |
+| `/projects/:id` | 查看项目、改名、切换会话、查历史和追问 | [项目和会话接口](../docs/projects.md)与流式聊天 |
 | `/favorites`、`/recent` | 重新找到收藏或最近打开的场景 | 本地编号与当前场景列表 |
 | `/agents` | 查看服务当前提供的角色和能力 | `GET /api/v1/agents` |
 | `/guide` | 查看操作提示和联调入口 | 随应用发布 |
 
-- `src/stores/preferences.ts` 只把主题、布局、侧栏状态、收藏编号和最近 20 个场景编号存到当前来源的 `localStorage`。清除最近访问只影响当前浏览器。问题、回答和试访编号仅在当前详情页显示，请在离开前复制需要的编号。
+- `src/stores/preferences.ts` 只把主题、布局、侧栏状态、收藏编号和最近 20 个场景编号存到当前来源的 `localStorage`。清除最近访问只影响当前浏览器。已保存的问答来自后端，浏览器地址中可能含有筛选词、项目号和会话号。当前平台面向本机单人练习，请勿在项目名或问答中填写密钥和客户隐私。
 - `scripts/scenarios.ts` 在开发服务启动或构建时读取 `../dev-arena-scenarios/*/scenario.yml`。`src/api/catalog.ts` 只选出 `id`、`revision` 和 `brief` 里的名称、摘要、任务、难度。线上列表为空时展示空列表。更新场景后重启 Vite 或重新构建，才能刷新离线简介。
 - `src/content.ts` 按场景编号提供封面、联系人和一个示例问题。新场景没有专属插图时会用通用封面。插图来源和生成提示词见[工作台插图](../docs/web-artwork.md)。
 
 ## 一次请求怎样完成
 
-[场景详情](src/views/ScenarioView.vue)先读取公开简介。[试访组件](src/components/InterviewTrial.vue)在首次提交时生成会话编号。[试访接口](src/api/interview.ts)附上 `firstTurnOnly: true`，通过[共用的 SSE 解析器](../dev-arena-examples/web-client/chat.mjs)发出 POST 请求。普通 JSON 请求由 [Axios 封装](src/api/http.ts)处理。
+[场景详情](src/views/ScenarioView.vue)与[项目详情](src/views/ProjectView.vue)共用[访谈组件](src/components/InterviewPanel.vue)。新会话首次提交时生成会话编号，已有会话沿用原编号。[访谈接口](src/api/interview.ts)只在试访和空会话附上 `firstTurnOnly: true`，通过[共用的 SSE 解析器](../dev-arena-examples/web-client/chat.mjs)发出 POST 请求。[项目请求](src/api/projects.ts)通过 [Axios 封装](src/api/http.ts)处理。
 
-- 收到 `delta` 时追加文字。收到 `done` 且会话、场景编号相符时，才标记完成。
+- 收到 `delta` 时追加文字。收到 `done` 且会话、场景编号相符时，才标记完成。项目访谈还需核对项目编号。是否已写入数据库以回查消息为准。
 - 开流前的 JSON 错误、开流后的 `error`、断线、超时和手动停止都会提示结果待核对。停止接收后，服务端仍可能完成写入。
 - 「用原会话重试」沿用原问题和编号。后端已确认提交时不会再提供重试按钮。「重新试访」会生成新会话。详见[首轮保护](../docs/projects.md#first-turn)。
 

@@ -9,7 +9,11 @@ import { usePreferences } from '../stores/preferences'
 defineProps<{ compact?: boolean }>()
 defineEmits<{ close: []; settings: [] }>()
 const route = useRoute()
-const current = computed(() => (route.name === 'detail' ? 'scenarios' : route.name))
+const current = computed(() => {
+  if (route.name === 'detail') return 'scenarios'
+  if (route.name === 'project') return 'projects'
+  return route.name
+})
 const prefs = usePreferences()
 </script>
 

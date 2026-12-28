@@ -16,11 +16,13 @@ const prefs = usePreferences()
 const mobileOpen = ref(false)
 const settingsOpen = ref(false)
 const status = computed(() => (catalog.checking ? '连接中' : catalog.online ? '服务已连接' : '离线预览'))
-const section = computed(() =>
-  route.name === 'detail'
-    ? '场景大厅'
-    : (navigation.find((group) => group.links.some((item) => item.name === route.name))?.title ??
-      '工作台'),
+const parent = computed(() => {
+  if (route.name === 'detail') return 'scenarios'
+  if (route.name === 'project') return 'projects'
+})
+const section = computed(
+  () =>
+    navigation.find((group) => group.links.some((item) => item.name === route.name))?.title ?? '工作台',
 )
 const mobile = window.matchMedia('(max-width: 820px)')
 
@@ -78,8 +80,8 @@ onUnmounted(() => mobile.removeEventListener('change', closeMenu))
             <img src="/arena.svg" width="24" height="24" alt="" />DevArena
           </RouterLink>
           <span class="short-divider"></span>
-          <RouterLink v-if="route.name === 'detail'" to="/scenarios" class="crumb-parent">{{
-            section
+          <RouterLink v-if="parent" :to="{ name: parent }" class="crumb-parent">{{
+            pageTitle(parent)
           }}</RouterLink>
           <span v-else class="crumb-parent">{{ section }}</span>
           <ChevronRight class="crumb-arrow" :size="14" />

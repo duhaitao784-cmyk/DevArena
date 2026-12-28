@@ -2,6 +2,8 @@
 
 一次训练项目对应一个场景版本。你可以在同一项目下分别采访甲方的预约流程和取消规则。两段会话共用场景，各自保留上下文。
 
+从 V1.1.1 开始，可以在[我的项目](../dev-arena-web/README.md#管理训练项目)中创建和查找练习、改名、归档、恢复、查看会话和继续提问。工作台默认显示进行中的项目。需要通过 API 操作时，使用下方的参数。
+
 打开[项目复盘与事件时间线](project-review.md)可跨会话查看完整问答、待分析内容、需求版本、变更决定和两类报告。通过[项目评分](project-scoring.md)查看各项得分、待评分值和依据。归档后仍可回查原记录和分数。
 
 准备好学员应用后，可以将它[绑定到训练项目](integration.md)。同一项目下的会话共用一份接入信息，其他项目独立保存各自的绑定和最近检查结果。归档后仍能查看接入快照，恢复项目后才能修改或重新检查。
@@ -116,7 +118,7 @@ MySQL 模式从持久化消息判断首轮是否已提交，重启后仍生效�
 | 方法和路径 | 请求和行为 |
 | --- | --- |
 | `POST /projects` | `name` 和 `scenarioId` 必填。名称不能全为空白，最多 128 个字符。保存场景当前的 `revision` |
-| `GET /projects` | 按最近活动时间倒序。可传 `status=ACTIVE` 或 `status=ARCHIVED`，默认全部 |
+| `GET /projects` | 按最近活动时间倒序，同一时间按 ID 倒序。可选 `status=ACTIVE` 或 `status=ARCHIVED`、项目名称片段 `q` 和场景编号 `scenarioId`。省略筛选条件时返回全部状态 |
 | `GET /projects/{projectId}` | 查看项目名称、场景、创建时的场景版本和项目状态 |
 | `PATCH /projects/{projectId}` | 提交 `name`、`status` 中的至少一项。例如 `{"status":"ARCHIVED"}` 归档，`{"status":"ACTIVE"}` 恢复 |
 | `POST /projects/{projectId}/conversations` | 提交 `{"title":"预约流程"}` 或 `{}`。标题可省略，填写时最多 160 个字符 |
@@ -125,6 +127,8 @@ MySQL 模式从持久化消息判断首轮是否已提交，重启后仍生效�
 | `POST /chat`、`POST /chat/stream` | 新建或延续采访。同步结果和每个 `delta`、`done` 事件都带有 `projectId`、`sessionId`、`scenarioId` 和 `content` |
 
 项目和会话列表都支持 `offset`，消息列表使用 `after`，默认值均为 0。三个列表都支持 `limit`，默认 50，范围 1 至 100。
+
+例如，`GET /api/v1/projects?status=ACTIVE&scenarioId=study-room&q=预约&offset=0&limit=10` 返回最近 10 个名称含“预约”的进行中自习室项目。多个条件同时生效，先筛选再分页。`q` 最多 128 个字符，去掉两端空白后为空时忽略，`%` 和 `_` 按普通字符查找。传入的场景编号必须符合格式，历史项目的原场景下架后仍可按该编号查询。
 
 ## 保存和恢复的时机
 

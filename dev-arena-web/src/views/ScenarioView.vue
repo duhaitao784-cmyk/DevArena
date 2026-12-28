@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { ArrowLeft, ArrowRight, CircleAlert, Target } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, CircleAlert, FolderPlus, Target } from '@lucide/vue'
 import { getScenario } from '../api'
 import type { Scenario } from '../api/catalog'
 import { apiError, type ApiError } from '../api/http'
@@ -10,7 +10,7 @@ import { scenePresentation } from '../content'
 import DifficultyTag from '../components/DifficultyTag.vue'
 import EmptyState from '../components/EmptyState.vue'
 import FavoriteButton from '../components/FavoriteButton.vue'
-import InterviewTrial from '../components/InterviewTrial.vue'
+import InterviewPanel from '../components/InterviewPanel.vue'
 
 const props = defineProps<{ id: string }>()
 const catalog = useCatalog()
@@ -74,11 +74,18 @@ watch(
         </section>
         <footer>
           <span>场景版本 · 第 {{ scene.revision }} 版</span>
-          <RouterLink class="link-btn" to="/guide">使用指南 <ArrowRight :size="15" /></RouterLink>
+          <RouterLink
+            v-if="catalog.online"
+            class="btn primary"
+            :to="{ name: 'projects', query: { create: scene.id } }"
+          >
+            <FolderPlus :size="16" />新建项目
+          </RouterLink>
+          <RouterLink v-else class="link-btn" to="/guide">使用指南 <ArrowRight :size="15" /></RouterLink>
         </footer>
       </div>
     </article>
-    <InterviewTrial :scene="scene" />
+    <InterviewPanel :scene="scene" />
   </div>
 </template>
 

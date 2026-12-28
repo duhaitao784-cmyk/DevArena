@@ -14,11 +14,15 @@ public interface ProjectMapper extends BaseMapper<Project> {
     @Select("""
             <script>
             SELECT * FROM project
-            <if test="status != null">WHERE status = #{status}</if>
+            <where>
+                <if test="status != null">AND status = #{status}</if>
+                <if test="name != null">AND LOCATE(#{name}, name) &gt; 0</if>
+                <if test="scenarioId != null">AND scenario_id = #{scenarioId}</if>
+            </where>
             ORDER BY updated_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
             </script>
             """)
-    List<Project> listRecent(Project.Status status, int offset, int limit);
+    List<Project> listRecent(Project.Status status, String name, String scenarioId, int offset, int limit);
 
     @Select("SELECT * FROM project WHERE id = #{id} FOR UPDATE")
     Project lockById(long id);

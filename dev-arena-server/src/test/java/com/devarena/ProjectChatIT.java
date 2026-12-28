@@ -562,6 +562,30 @@ class ProjectChatIT extends MySqlIntegrationTestSupport {
         assertThat(provider.lastRequest()).isSameAs(before);
     }
 
+    @Test
+    void filtersProjectNamesAndScenariosBeforePagingWithoutInterpretingWildcards() throws Exception {
+        String marker = "检索" + UUID.randomUUID();
+        long first = postJson(PROJECTS, Map.of("name", marker + "%_甲", "scenarioId", "study-room"), 201)
+                .get("id").asLong();
+        long second = postJson(PROJECTS, Map.of("name", marker + "%_乙", "scenarioId", "study-room"), 201)
+                .get("id").asLong();
+        postJson(PROJECTS, Map.of("name", marker + "甲乙", "scenarioId", "study-room"), 201);
+        postJson(PROJECTS, Map.of("name", marker + "%_甲", "scenarioId", "tea-shop"), 201);
+
+        assertThat(read(PROJECTS + "?q=" + marker).size()).isEqualTo(4);
+        assertThat(read(PROJECTS + "?q=" + marker + "&scenarioId=tea-shop").size()).isOne();
+        var page = mvc.perform(get(PROJECTS).param("q", " " + marker + "%_ ")
+                        .param("scenarioId", "study-room").param("status", "ACTIVE")
+                        .param("offset", "1").param("limit", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(json.readTree(page.getContentAsByteArray()).at("/0/id").asLong()).isEqualTo(first);
+        update(second, Map.of("status", "ARCHIVED"));
+        assertThat(read(PROJECTS + "?q=" + marker + "&status=ARCHIVED").at("/0/id").asLong()).isEqualTo(second);
+        assertThat(read(PROJECTS + "?scenarioId=missing-scene").size()).isZero();
+        mvc.perform(get(PROJECTS).param("q", "长".repeat(129))).andExpect(status().isBadRequest());
+        mvc.perform(get(PROJECTS).param("scenarioId", "../bad")).andExpect(status().isBadRequest());
+    }
+
     private long createProject(String scenario) throws Exception {
         return postJson(PROJECTS, Map.of("name", " 第一次访谈 ", "scenarioId", scenario), 201).get("id").asLong();
     }

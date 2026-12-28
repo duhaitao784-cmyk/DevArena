@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { LayoutGrid, Star, History, Bot, BookOpen } from '@lucide/vue'
+import { LayoutGrid, Folders, Star, History, Bot, BookOpen } from '@lucide/vue'
 import LibraryView from './views/LibraryView.vue'
 
 export const navigation = [
@@ -7,6 +7,7 @@ export const navigation = [
     title: '训练空间',
     links: [
       { name: 'scenarios', label: '场景大厅', icon: LayoutGrid },
+      { name: 'projects', label: '我的项目', icon: Folders },
       { name: 'favorites', label: '我的收藏', icon: Star },
       { name: 'recent', label: '最近访问', icon: History },
     ],
@@ -25,6 +26,13 @@ const router = createRouter({
   routes: [
     { path: '/', redirect: { name: 'scenarios' } },
     { path: '/scenarios', name: 'scenarios', component: LibraryView, props: { shelf: 'scenarios' } },
+    { path: '/projects', name: 'projects', component: () => import('./views/ProjectsView.vue') },
+    {
+      path: '/projects/:id',
+      name: 'project',
+      component: () => import('./views/ProjectView.vue'),
+      props: true,
+    },
     { path: '/favorites', name: 'favorites', component: LibraryView, props: { shelf: 'favorites' } },
     { path: '/recent', name: 'recent', component: LibraryView, props: { shelf: 'recent' } },
     {
@@ -43,6 +51,7 @@ const router = createRouter({
 
 export function pageTitle(name: unknown) {
   if (name === 'detail') return '场景详情'
+  if (name === 'project') return '项目详情'
   return (
     navigation.flatMap((item) => item.links).find((item) => item.name === name)?.label ?? '页面不存在'
   )

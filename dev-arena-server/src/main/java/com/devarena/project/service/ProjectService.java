@@ -51,8 +51,10 @@ public class ProjectService {
         return get(project.getId());
     }
 
-    public List<Project> list(Project.Status status, int offset, int limit) {
-        return projects.listRecent(status, offset, limit);
+    public List<Project> list(Project.Status status, String q, String scenarioId, int offset, int limit) {
+        // 历史项目即使已没有可用场景版本，也应能按原有的场景编号找回。
+        String name = q == null || q.isBlank() ? null : q.strip();
+        return projects.listRecent(status, name, scenarioId, offset, limit);
     }
 
     public Project get(long id) {

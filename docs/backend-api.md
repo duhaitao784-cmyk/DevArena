@@ -1,6 +1,6 @@
-# DevArena V1.0.8 后端接口索引
+# DevArena V1.1.1 后端接口索引
 
-供本机 Web 工作台联调使用。V1.0.8 保留现有路由，支持[跨域访问和流式聊天](web-integration.md)，统一了常见 HTTP 错误的 JSON 格式。另见[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.1 保留现有路由，增加[项目列表的名称和场景筛选](projects.md)。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
 从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、79 条路由，含 53 个 GET、21 个 POST、2 个 PUT、2 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 78 条。最后一条由学员应用回调，浏览器不应直接调用。
 
@@ -47,7 +47,7 @@
 
 | 方法与路径 | 用途 | 模式 | 已验证示例 |
 | --- | --- | --- | --- |
-| `GET /api/v1/projects` | 分页查练习 | MySQL | [projects · 7](../dev-arena-server/projects.http#L59) |
+| `GET /api/v1/projects` | 按 `status`、`q` 和 `scenarioId` 分页查练习 | MySQL | [projects · 7](../dev-arena-server/projects.http#L59) |
 | `GET /api/v1/projects/{projectId}` | 项目详情 | MySQL | [projects · 8](../dev-arena-server/projects.http#L62) |
 | `PATCH /api/v1/projects/{projectId}` | 改名、归档或恢复 | MySQL | [projects · 10](../dev-arena-server/projects.http#L68) |
 | `POST /api/v1/projects` | 新建练习 | MySQL | [projects · 1](../dev-arena-server/projects.http#L6) |

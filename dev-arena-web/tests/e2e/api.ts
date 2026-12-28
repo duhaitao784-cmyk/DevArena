@@ -25,7 +25,8 @@ export const scenes: Scenario[] = [
 ]
 
 export interface Trial {
-  firstTurnOnly: boolean
+  firstTurnOnly?: boolean
+  projectId?: number
   sessionId: string
   scenarioId: string
   message: string
@@ -80,15 +81,20 @@ export async function serve(page: Page, server: Server = {}) {
 }
 
 export function success(route: Route, body: Trial) {
+  const projectId = body.projectId ?? 7
   const send = (name: string, content: string) =>
     'event:' +
     name +
     '\ndata:' +
-    JSON.stringify({ sessionId: body.sessionId, scenarioId: body.scenarioId, projectId: 7, content }) +
+    JSON.stringify({ sessionId: body.sessionId, scenarioId: body.scenarioId, projectId, content }) +
     '\n\n'
   return route.fulfill({
     contentType: 'text/event-stream',
-    headers: { 'X-Session-Id': body.sessionId, 'X-Project-Id': '7', 'X-Execution-Id': 'trace-a' },
+    headers: {
+      'X-Session-Id': body.sessionId,
+      'X-Project-Id': String(projectId),
+      'X-Execution-Id': 'trace-a',
+    },
     body: send('delta', '每天') + send('delta', '九点开门。') + send('done', ''),
   })
 }

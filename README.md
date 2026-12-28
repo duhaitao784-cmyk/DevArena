@@ -2,9 +2,14 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
-## 在浏览器里试问一句
+## 在浏览器里开始练习
 
-V1.1.0 新增 [Web 工作台](dev-arena-web/README.md)。先[启动本地演示](#启动本地演示)，再从仓库根目录打开另一个终端，使用 Node.js 24 运行以下命令。
+V1.1.1 可以在 [Web 工作台](dev-arena-web/README.md)创建项目、继续访谈和回看问答。第一次使用有两种启动方式。
+
+- 想先试问一句，按[本地演示](#启动本地演示)用 `demo` 启动后端即可。
+- 想保存练习，先[启动 MySQL](docs/database.md#首次启动)，用 `demo,mysql` 运行后端。两个演示模式都不消耗模型额度。
+
+在仓库根目录另开一个终端，使用 Node.js 24 启动前端。
 
 ```powershell
 Set-Location .\dev-arena-web
@@ -14,9 +19,11 @@ npm run dev
 
 打开[场景大厅](http://localhost:5173/scenarios)，进入「自习室预约系统」，点击示例问题和「发送问题」。后端使用 `demo` 时，回答带有“【本地演示】”。如果后端 `.env` 已配置真实模型，可按[工作台启动指南](dev-arena-web/README.md#第一次启动)临时切换到 `demo`，避免消耗模型额度。
 
-![DevArena 场景大厅](docs/images/workspace-v1.1.0.png)
+使用 `demo,mysql` 时，打开[我的项目](http://localhost:5173/projects)，点「新建项目」，选择场景并命名。试着先问“平时顾客是怎么预约座位的？”，刷新后再问“能举一个最近遇到的具体例子吗？”。在同一会话中，王经理会接着上次的预约话题回答。
 
-工作台支持单轮试访。只启动前端也能看公开简介和管理收藏。连续追问、管理项目和回查消息可使用 [IDEA 请求示例](dev-arena-server/requests.http)和[后端接口](docs/backend-api.md)。
+![按场景和状态查看最近的训练项目](docs/images/projects-v1.1.1.png)
+
+项目可搜索、重命名、归档和恢复。归档后仍能查看会话记录。只启动前端也能浏览公开场景和管理收藏。详见[工作台操作指南](dev-arena-web/README.md#管理训练项目)和[项目与会话接口](docs/projects.md)。
 
 ## 后端训练流程
 

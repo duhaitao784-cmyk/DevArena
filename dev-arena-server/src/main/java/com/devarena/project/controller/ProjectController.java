@@ -7,10 +7,13 @@ import com.devarena.project.dto.UpdateProjectRequest;
 import com.devarena.project.entity.Project;
 import com.devarena.project.service.ProjectService;
 import com.devarena.project.vo.ProjectResponse;
+import com.devarena.scenario.model.Scenario;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,9 +46,12 @@ public class ProjectController {
 
     @GetMapping
     public List<ProjectResponse> list(@RequestParam(required = false) Project.Status status,
+                                      @RequestParam(required = false) @Size(max = 128) String q,
+                                      @RequestParam(required = false) @Size(max = 255)
+                                      @Pattern(regexp = Scenario.ID_PATTERN) String scenarioId,
                                       @RequestParam(defaultValue = "0") @Min(0) int offset,
                                       @RequestParam(defaultValue = "50") @Min(1) @Max(100) int limit) {
-        return projects.list(status, offset, limit).stream().map(ProjectResponse::from).toList();
+        return projects.list(status, q, scenarioId, offset, limit).stream().map(ProjectResponse::from).toList();
     }
 
     @GetMapping("/{projectId}")

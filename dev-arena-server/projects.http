@@ -92,3 +92,7 @@ Content-Type: application/json
 {
   "status": "ACTIVE"
 }
+
+### 14. 按项目名称片段、场景和状态组合查询，先筛选再分页
+GET {{baseUrl}}/projects?status=ACTIVE&scenarioId=study-room&q=预约&offset=0&limit=10
+Accept: application/json

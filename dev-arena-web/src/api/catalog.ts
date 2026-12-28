@@ -27,7 +27,7 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function requiredText(value: unknown): string {
+export function requiredText(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) throw new Error('接口缺少必要的文本字段')
   return value
 }
