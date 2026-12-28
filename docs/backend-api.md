@@ -1,8 +1,8 @@
-# DevArena V1.1.2 后端接口索引
+# DevArena V1.1.3 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.2 新增[会话详情和改名](projects.md#会话详情与双向翻页)，保留原有的增量消息接口。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.3 新增[项目需求统计与会话分析进度](requirements.md#需求概览)。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
-从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、81 条路由，含 54 个 GET、21 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 80 条。最后一条由学员应用回调，浏览器不应直接调用。
+从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、82 条路由，含 55 个 GET、21 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 81 条。最后一条由学员应用回调，浏览器不应直接调用。
 
 - **通用** 支持内存和 MySQL。可用角色、场景能力、演练执行权限随配置变化，以响应为准。
 - **内存** 仅用于未启用 `mysql` 时的本地执行记录。启动 `mysql` 后查询要带项目路径，否则返回 400。
@@ -58,7 +58,7 @@
 | `POST /api/v1/projects/{projectId}/conversations` | 新建会话 | MySQL | [projects · 2](../dev-arena-server/projects.http#L20) |
 | `POST /api/v1/workflows/interview` | 联合采访与需求提取 | MySQL | [agents · 4](../dev-arena-server/agents.http#L15) |
 
-## 需求与变更（17）
+## 需求与变更（18）
 
 [RequirementController](../dev-arena-server/src/main/java/com/devarena/requirement/controller/RequirementController.java) · [ChangeRequestController](../dev-arena-server/src/main/java/com/devarena/requirement/controller/ChangeRequestController.java)
 
@@ -67,6 +67,7 @@
 | `POST /api/v1/projects/{projectId}/requirements/ask` | 带来源的需求问答 | MySQL | [tools · 4](../dev-arena-server/tools.http#L31) |
 | `POST /api/v1/projects/{projectId}/requirements/extract` | 按会话增量提取 | MySQL | [requirements · 5](../dev-arena-server/requirements.http#L44) |
 | `GET /api/v1/projects/{projectId}/requirements` | 按状态查需求 | MySQL | [requirements · 6](../dev-arena-server/requirements.http#L52) |
+| `GET /api/v1/projects/{projectId}/requirements/summary` | 统计需求与当前会话的提取进度 | MySQL | [requirements · 11](../dev-arena-server/requirements.http#L89) |
 | `GET /api/v1/projects/{projectId}/requirements/{id}` | 需求及来源 | MySQL | [requirements · 7](../dev-arena-server/requirements.http#L61) |
 | `GET /api/v1/projects/{projectId}/requirements/document` | 生效需求清单（Markdown） | MySQL | [change-requests · 4](../dev-arena-server/change-requests.http#L52) |
 | `GET /api/v1/projects/{projectId}/requirements/{id}/changes` | 版本历史 | MySQL | [review · 9](../dev-arena-server/review.http#L112) |

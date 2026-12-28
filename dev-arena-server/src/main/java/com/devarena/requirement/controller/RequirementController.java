@@ -3,6 +3,7 @@ package com.devarena.requirement.controller;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import com.devarena.conversation.dto.ChatRequest;
 import com.devarena.execution.ExecutionMonitor;
 import com.devarena.execution.model.ExecutionDetail.Operation;
 import com.devarena.requirement.dto.AskRequirementsRequest;
@@ -17,10 +18,12 @@ import com.devarena.requirement.vo.RequirementAnswer;
 import com.devarena.requirement.vo.RequirementChangeResponse;
 import com.devarena.requirement.vo.RequirementComparisonResponse;
 import com.devarena.requirement.vo.RequirementResponse;
+import com.devarena.requirement.vo.RequirementSummaryResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ContentDisposition;
@@ -74,6 +77,12 @@ public class RequirementController {
                                          @RequestParam(defaultValue = "0") @Min(0) int offset,
                                          @RequestParam(defaultValue = "50") @Min(1) @Max(100) int limit) {
         return requirements.list(projectId, status, offset, limit);
+    }
+
+    @GetMapping("/summary")
+    public RequirementSummaryResponse summary(@PathVariable @Positive long projectId,
+            @RequestParam(required = false) @Pattern(regexp = ChatRequest.SESSION_ID_PATTERN) String sessionId) {
+        return requirements.summary(projectId, sessionId);
     }
 
     @GetMapping(value = "/document", produces = "text/markdown")

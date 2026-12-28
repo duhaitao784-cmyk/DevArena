@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  ListChecks,
   MessageSquareText,
   PenLine,
   Plus,
@@ -33,6 +34,7 @@ import ProjectStatusTag from '../components/ProjectStatus.vue'
 import ProjectProblem from '../components/ProjectProblem.vue'
 import ProjectDialog from '../components/ProjectDialog.vue'
 import ProjectSession from '../components/ProjectSession.vue'
+import RequirementBoard from '../components/RequirementBoard.vue'
 
 const props = defineProps<{ id: string }>()
 const catalog = useCatalog()
@@ -51,10 +53,12 @@ const {
   (id, signal) => getProject(projectNumber(id), signal),
 )
 const scene = computed(() => project.value && projectScene(project.value, catalog.scenarios))
+const presentation = computed(() => scenePresentation(project.value?.scenarioId ?? ''))
 const archived = computed(() => project.value?.status === 'ARCHIVED')
 const writable = computed(() => !archived.value && scene.value !== undefined)
 const projectId = computed(() => project.value?.id)
 const selected = ref(typeof route.query.session === 'string' ? route.query.session : undefined)
+const managing = computed(() => route.query.view === 'requirements')
 const panel = shallowRef<{ sessionId?: string; key: number }>()
 let nextKey = 0
 const offset = ref(0)
@@ -99,7 +103,25 @@ watch(
 )
 function remember(sessionId?: string) {
   selected.value = sessionId
-  void router.replace({ query: { session: sessionId } })
+  void router.replace({
+    query: { session: sessionId, view: managing.value ? 'requirements' : undefined },
+  })
+}
+function switchView(requirements: boolean, sessionId = selected.value) {
+  if (busy.value || requirements === managing.value) return
+  expanded.value = false
+  selected.value = sessionId
+  if (!requirements) panel.value = { sessionId, key: ++nextKey }
+  void router
+    .replace({ query: { session: sessionId, view: requirements ? 'requirements' : undefined } })
+    .then(() => {
+      window.scrollTo(0, 0)
+    })
+}
+function suggestQuestion() {
+  if (!writable.value || busy.value || draft.value || !project.value) return
+  draft.value = presentation.value.followUp
+  switchView(false)
 }
 function selectSession(sessionId?: string) {
   if (busy.value) return
@@ -115,6 +137,7 @@ function finished(id: string) {
     drafts.delete('')
   }
   remember(id)
+  if (panel.value) panel.value = { ...panel.value, sessionId: id }
   offset.value = 0
   refreshList()
 }
@@ -164,7 +187,7 @@ function saved(item: Project) {
           :to="archived ? { name: 'projects', query: { status: 'ARCHIVED' } } : { name: 'projects' }"
           ><ArrowLeft :size="19"
         /></RouterLink>
-        <img :src="scenePresentation(project.scenarioId).cover" alt="" />
+        <img :src="presentation.cover" alt="" />
         <div class="project-copy">
           <div class="title">
             <h1>{{ project.name }}</h1>
@@ -179,23 +202,35 @@ function saved(item: Project) {
             >
           </p>
         </div>
+        <div class="segmented views" role="group" aria-label="项目工作台">
+          <button :aria-pressed="!managing" :disabled="busy" @click="switchView(false)">
+            <MessageSquareText :size="16" />访谈
+          </button>
+          <button :aria-pressed="managing" :disabled="busy" @click="switchView(true)">
+            <ListChecks :size="17" />需求管理
+          </button>
+        </div>
         <div class="actions">
           <button
             v-if="!archived"
             class="btn"
+            aria-label="重命名"
+            title="重命名"
             :disabled="busy"
             @click="edit = { type: 'rename', project }"
           >
-            <PenLine :size="15" />重命名
+            <PenLine :size="15" /><span>重命名</span>
           </button>
           <button
             class="btn"
             :class="{ primary: archived }"
+            :aria-label="archived ? '恢复项目' : '归档项目'"
+            :title="archived ? '恢复项目' : '归档项目'"
             :disabled="busy"
             @click="edit = { type: archived ? 'restore' : 'archive', project }"
           >
             <ArchiveRestore v-if="archived" :size="16" /><Archive v-else :size="16" />
-            {{ archived ? '恢复项目' : '归档项目' }}
+            <span>{{ archived ? '恢复项目' : '归档项目' }}</span>
           </button>
         </div>
       </div>
@@ -204,7 +239,7 @@ function saved(item: Project) {
     <div v-if="!writable" class="readonly" role="status">
       <TriangleAlert :size="18" />
       <div>
-        <p v-if="archived">项目已归档，访谈记录仍可查看。恢复项目后才能继续提问。</p>
+        <p v-if="archived">项目已归档，访谈记录仍可查看。恢复项目后才能继续提问、提取和审核需求。</p>
         <p v-if="!scene">
           原场景第
           {{ project.scenarioRevision }}
@@ -214,7 +249,22 @@ function saved(item: Project) {
       <button v-if="!scene" class="link-btn" @click="refresh">重新检测</button>
     </div>
 
-    <div class="workbench">
+    <template v-if="managing">
+      <RequirementBoard
+        v-if="panel || sessionProblem"
+        :project-id="project.id"
+        :session-id="selected"
+        :writable="writable"
+        :follow-up="presentation.followUp"
+        :has-draft="!!draft"
+        @suggest="suggestQuestion"
+        @interview="switchView(false, $event)"
+        @busy="busy = $event"
+        @refresh="refresh"
+      />
+      <div v-else class="panel page-message" role="status">正在读取会话…</div>
+    </template>
+    <div v-else class="workbench">
       <section class="panel conversations" :class="{ expanded }">
         <header>
           <h2>
@@ -304,6 +354,7 @@ function saved(item: Project) {
         :scenario-id="project.scenarioId"
         :scene="writable ? scene : undefined"
         @finished="finished"
+        @requirements="switchView(true)"
         @busy="busy = $event"
         @refresh="refresh"
         @back="goToRecent"
@@ -386,6 +437,10 @@ header,
 }
 .actions .btn {
   padding-inline: 13px;
+}
+.views button {
+  padding-inline: 12px;
+  font-weight: 550;
 }
 .workbench {
   display: grid;
@@ -536,12 +591,15 @@ h2 {
     --overhead: 187px;
   }
 }
-@media (max-width: 1210px) {
+@media (max-width: 1380px) {
   .created {
     display: none;
   }
 }
 @media (max-width: 1060px) {
+  .views button {
+    padding-inline: 7px;
+  }
   .summary {
     gap: 11px;
   }
@@ -573,6 +631,15 @@ h2 {
     padding-inline: 4px;
   }
 }
+@media (min-width: 721px) and (max-width: 1170px) {
+  .actions span {
+    display: none;
+  }
+  .actions .btn {
+    padding: 0;
+    width: 38px;
+  }
+}
 @media (max-width: 940px) {
   .summary img {
     display: none;
@@ -580,20 +647,20 @@ h2 {
   .summary {
     gap: 8px;
   }
-  .actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
 }
 @media (max-width: 820px) {
-  .actions {
-    flex-direction: row;
-  }
   .summary img {
     display: block;
   }
 }
 @media (max-width: 720px) {
+  .views {
+    order: 1;
+    width: 100%;
+  }
+  .views button {
+    flex: 1;
+  }
   .workbench {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto clamp(450px, calc(100dvh - 292px), 750px);
@@ -709,8 +776,10 @@ h2 {
 @media (max-width: 585px) {
   .actions {
     flex-basis: 100%;
-    justify-content: flex-start;
-    padding-left: 39px;
+    justify-content: center;
+  }
+  .actions .btn {
+    flex: 1;
   }
   .title {
     gap: 6px;

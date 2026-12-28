@@ -7,6 +7,7 @@ import com.devarena.requirement.entity.Requirement;
 import com.devarena.requirement.model.RequirementContent;
 import com.devarena.requirement.model.RequirementDocument;
 import com.devarena.requirement.vo.RequirementResponse;
+import com.devarena.requirement.vo.RequirementSummaryResponse.SessionProgress;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
@@ -30,6 +31,23 @@ public interface RequirementMapper extends BaseMapper<Requirement> {
             </script>
             """)
     List<RequirementResponse> list(long projectId, Requirement.Status status, int offset, int limit);
+
+    record StatusCount(Requirement.Status status, long amount) {
+    }
+
+    @Select("SELECT status, COUNT(*) AS amount FROM requirement WHERE project_id = #{projectId} GROUP BY status")
+    List<StatusCount> statusCounts(long projectId);
+
+    // 只取会话内的最新序号，不需要加载全部采访正文。
+    @Select("""
+            SELECT c.session_id, c.title,
+                   COALESCE((SELECT MAX(m.sequence_no) FROM message m WHERE m.conversation_id = c.id), 0)
+                       AS latest_sequence,
+                   c.extracted_through
+              FROM conversation c
+             WHERE c.project_id = #{projectId} AND c.session_id = #{sessionId}
+            """)
+    SessionProgress sessionProgress(long projectId, String sessionId);
 
     @Select("""
             SELECT r.id, r.version, r.kind, r.title, r.description, cr.id AS change_request_id

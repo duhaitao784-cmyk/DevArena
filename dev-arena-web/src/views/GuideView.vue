@@ -1,12 +1,20 @@
 <script setup lang="ts">
-import { ArrowRight, BookOpen, FolderHeart, Folders, MessagesSquare, RadioTower } from '@lucide/vue'
+import {
+  ArrowRight,
+  BookOpen,
+  FolderHeart,
+  Folders,
+  ListChecks,
+  MessagesSquare,
+  RadioTower,
+} from '@lucide/vue'
 import { repository } from '../content'
 </script>
 
 <template>
   <header class="page-title">
     <h1>使用指南</h1>
-    <p>用一场简短的需求访谈熟悉 DevArena 工作台。</p>
+    <p>从第一轮访谈开始，整理出一份有甲方原话可核对的需求清单。</p>
   </header>
   <article class="panel guide">
     <section>
@@ -42,7 +50,21 @@ import { repository } from '../content'
         「新会话」会另起一个话题。在手机上点「项目会话」展开列表。同一页面切换会话时保留各自的输入草稿，离开项目或刷新浏览器后会清空草稿。
       </p>
       <p>
-        中途断线时先点「核对会话记录」。如果记录中没有本轮问答，可点「取回问题」放回输入框，确认后再发送。项目归档后仅可查看访谈，恢复项目且原场景版本可用时可以继续。
+        中途断线时先点「核对会话记录」。如果记录中没有本轮问答，可点「取回问题」放回输入框，确认后再发送。项目归档后仍可查看访谈和需求，恢复项目且原场景版本可用时可以继续。
+      </p>
+    </section>
+    <section>
+      <h2><ListChecks />提取和审核需求</h2>
+      <p>
+        在自习室项目里问「最多可以提前几天预约？」和「顾客需要提前多久取消预约？这个时间能商量吗？」。保存后点「分析需求」，进入「需求管理」。
+      </p>
+      <p>
+        点「提取需求」才会启动分析。每次最多分析当前会话新增的 10
+        轮问答，使用真实模型时会消耗额度。中途断线先点「刷新并核对」，查看进度和清单后再决定是否继续。
+      </p>
+      <p>
+        清单汇总整个项目。选中草稿，点「核对问答」区分硬性约束和可协商的偏好，按需编辑、确认或驳回。误审时写明原因并「重新打开」，可在「版本记录」查看历次操作。「导出已确认」下载
+        Markdown 清单。
       </p>
     </section>
     <section>

@@ -85,7 +85,7 @@ onUnmounted(() => mobile.removeEventListener('change', closeMenu))
           }}</RouterLink>
           <span v-else class="crumb-parent">{{ section }}</span>
           <ChevronRight class="crumb-arrow" :size="14" />
-          <span class="crumb-active">{{ pageTitle(route.name) }}</span>
+          <span class="crumb-active">{{ pageTitle(route.name, route.query.view) }}</span>
         </div>
         <div class="top-actions">
           <button

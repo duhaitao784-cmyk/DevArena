@@ -7,6 +7,7 @@ import {
   LoaderCircle,
   MessageCircle,
   PenLine,
+  ScanSearch,
   SendHorizontal,
   Square,
 } from '@lucide/vue'
@@ -32,6 +33,7 @@ const emit = defineEmits<{
   busy: [active: boolean]
   refresh: []
   back: []
+  requirements: []
 }>()
 const draft = defineModel<string>('draft', { required: true })
 const {
@@ -157,6 +159,15 @@ async function copyIds() {
           }}<span v-if="last && complete"> · 共 {{ last / 2 }} 轮</span>
         </p>
       </div>
+      <button
+        v-if="sessionId && last && ready && scene"
+        class="link-btn analyze"
+        aria-label="分析需求"
+        title="分析需求"
+        @click="$emit('requirements')"
+      >
+        <ScanSearch :size="17" /><span>分析需求</span>
+      </button>
       <button
         v-if="sessionId && !historyError"
         class="icon-btn"
@@ -331,6 +342,15 @@ h2 {
   font-size: 12px;
   margin-top: 1px;
   line-height: 1.6;
+}
+.analyze {
+  font-size: 13px;
+  padding: 8px 4px;
+}
+@media (max-width: 545px) {
+  .analyze span {
+    display: none;
+  }
 }
 .welcome {
   text-align: center;

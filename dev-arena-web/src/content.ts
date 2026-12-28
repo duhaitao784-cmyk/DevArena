@@ -9,12 +9,14 @@ export const scenes = {
     person: '王经理',
     role: '自习室店主',
     question: '平时顾客是怎么预约座位的？',
+    followUp: '顾客最多能提前几天预约座位？',
   },
   'tea-shop': {
     cover: '/scenarios/tea-shop.webp',
     person: '林店长',
     role: '茶饮店店长',
     question: '如果顾客想取消订单，店里怎么处理？',
+    followUp: '同一单里，每杯饮品能分别选甜度和冰量吗？',
   },
 }
 
@@ -26,6 +28,7 @@ export function scenePresentation(id: string) {
         person: 'AI 甲方',
         role: '业务负责人',
         question: '您最希望这个系统解决什么问题？',
+        followUp: '能举个具体例子，说明有哪些必须遵守的业务规则吗？',
       }
 }
 

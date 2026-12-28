@@ -6,11 +6,14 @@
 
 ## 快速体验
 
+使用 [Web 工作台](../dev-arena-web/README.md#提取和审核需求)时，在项目中选一段已保存的访谈，点击「需求管理」和「提取需求」。选中草稿后，点击「核对问答」可查看提问、甲方回答和高亮的依据。用 IDEA 直接调用接口时按以下顺序操作。
+
 1. 按[数据库指南](database.md)启动 MySQL 和后端。建议先用 `spring.profiles.active=demo,mysql`，可离线完成以下练习。
 2. 在 IDEA 中执行 [requirements.http](../dev-arena-server/requirements.http) 第 1 至 4 个请求，得到一段独立的采访和六条消息。
 3. 执行第 5 至 7 个请求，提取草稿、查看列表和详情。根据 `sourceMessageId` 找到第 4 步的原始回答，核对 `sourceQuote`、类型和描述是否符合原意。
 4. 重复提取一次，再追加预算问题，执行第 8 至 10 个请求。没有新问答时不会调用模型，下一轮只处理新增内容。
-5. 选一条草稿进行[审核](#审核需求草稿)，或独立执行 [review.http](../dev-arena-server/review.http) 的 9 个请求，体验驳回、重新打开、修改、确认和回看历史。
+5. 执行[第 11 个请求](../dev-arena-server/requirements.http#L89)查看[需求概览](#需求概览)。在全新项目中按顺序完成演示，预期有 3 条草稿、4 轮已分析问答。
+6. 选一条草稿进行[审核](#审核需求草稿)，或独立执行 [review.http](../dev-arena-server/review.http) 的 9 个请求，体验驳回、重新打开、修改、确认和回看历史。
 
 也可以使用已有的[训练项目与会话](projects.md)。调用提取接口时填入同一项目下的会话 ID，不能直接提交一段文本让后端当作已完成的采访。
 
@@ -23,6 +26,7 @@
 | `POST /api/v1/projects/{projectId}/requirements/ask` | [向分析员提问](tools.md)，查询本项目的需求、当前生效的约定和历史版本。只新增[执行记录](executions.md)，不改变需求和采访历史 |
 | `POST /api/v1/projects/{projectId}/requirements/extract` | 指定一段会话，分析其中最早尚未处理的最多 10 轮完整问答 |
 | `GET /api/v1/projects/{projectId}/requirements` | 按需求 ID 倒序列出项目需求，可用 `status` 筛选 `DRAFT`、`CONFIRMED` 或 `REJECTED`。默认 `offset=0`、`limit=50`，每页 1 至 100 条 |
+| `GET /api/v1/projects/{projectId}/requirements/summary` | 在同一只读事务中统计项目需求，可选传入 `sessionId` 一并查询该会话的分析进度 |
 | `GET /api/v1/projects/{projectId}/requirements/{id}` | 查看指定需求及原文出处 |
 
 提取请求使用 `Content-Type: application/json`。使用聊天接口返回的 `projectId` 填写路径，`sessionId` 放入请求体。
@@ -67,6 +71,28 @@
 - `created` 只包含本次新增的草稿。没有新消息、甲方未提出明确要求或全部重复时都可能返回空数组。提取成功但没有草稿时，仍会记录本批进度。
 - `duplicateCount` 是同一项目中被跳过的重复引文数。逐字相同的引文只保留首次记录。相同意思的不同说法仍可能产生多条草稿。
 - `kind` 区分 `FEATURE` 功能诉求、`CONSTRAINT` 硬性约束、`PREFERENCE` 可协商偏好和 `FACT` 相关经营事实。所有类型初始都是 `DRAFT`，仍需学员复核。
+
+## 需求概览
+
+例如 `GET /api/v1/projects/7/requirements/summary?sessionId=interview-1` 返回以下结构。
+
+```json
+{
+  "projectId": 7,
+  "counts": { "DRAFT": 3, "CONFIRMED": 0, "REJECTED": 0 },
+  "batchRounds": 10,
+  "session": {
+    "sessionId": "interview-1",
+    "title": "最多可以提前几天预约？",
+    "latestSequence": 8,
+    "extractedThrough": 8
+  }
+}
+```
+
+- `counts` 汇总项目内全部会话的当前状态，各状态没有记录时返回 0。省略 `sessionId` 时 `session` 为 `null`。非法会话编号返回 400，不存在或不属于该项目的会话返回 404。项目归档后仍可查询。
+- `latestSequence` 是已保存的最新消息序号，`extractedThrough` 是已处理到的序号。空会话的两项均为 0。每轮有一问一答，待分析轮数为 `(latestSequence - extractedThrough) / 2`，本批最多处理 `batchRounds` 轮。任意序号为奇数或进度超过最新序号时，工作台暂停提取，提示核对会话。后端提取时还会检查消息是否连续、角色是否匹配。
+- 查询不调用模型，不推进分析进度，也不返回消息列表。提取超时后先读概览和清单。请求仍可能在后端执行，页面不会自动重发。
 
 ## 审核需求草稿
 

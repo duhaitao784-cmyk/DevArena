@@ -84,3 +84,6 @@ Content-Type: application/json
 {
   "sessionId": "{{interviewSessionId}}"
 }
+
+### 11. 只读查询项目各状态总数和当前会话的分析进度。省略 sessionId 可单独查看项目统计
+GET {{baseUrl}}/projects/{{interviewProjectId}}/requirements/summary?sessionId={{interviewSessionId}}

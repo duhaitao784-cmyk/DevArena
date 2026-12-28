@@ -2,6 +2,7 @@ package com.devarena.requirement.service;
 
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 
@@ -31,6 +32,7 @@ import com.devarena.requirement.vo.RequirementAnswer;
 import com.devarena.requirement.vo.RequirementChangeResponse;
 import com.devarena.requirement.vo.RequirementComparisonResponse;
 import com.devarena.requirement.vo.RequirementResponse;
+import com.devarena.requirement.vo.RequirementSummaryResponse;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -72,6 +74,23 @@ public class RequirementService {
     public List<RequirementResponse> list(long projectId, Status status, int offset, int limit) {
         projects.get(projectId);
         return requirements.list(projectId, status, offset, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public RequirementSummaryResponse summary(long projectId, String sessionId) {
+        projects.get(projectId);
+        var progress = sessionId == null ? null : requirements.sessionProgress(projectId, sessionId);
+        if (sessionId != null && progress == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CONVERSATION_NOT_FOUND", "项目中没有该会话");
+        }
+        var counts = new EnumMap<Status, Long>(Status.class);
+        for (var status : Status.values()) {
+            counts.put(status, 0L);
+        }
+        for (var row : requirements.statusCounts(projectId)) {
+            counts.put(row.status(), row.amount());
+        }
+        return new RequirementSummaryResponse(projectId, counts, InterviewBatch.MESSAGE_LIMIT / 2, progress);
     }
 
     public RequirementResponse detail(long projectId, long id) {

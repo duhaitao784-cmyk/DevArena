@@ -71,6 +71,13 @@ function checkResults(name, rows) {
             assert.equal(source.sequenceNo, rows[7].sourceSequenceNo);
             assert(source.content.includes(rows[7].sourceQuote));
             assert.deepEqual([rows[5].createdCount, rows[8].processedRounds, rows[10].processedRounds], [2, 0, 1]);
+            assert.equal(rows[11].projectId, rows[7].projectId);
+            assert.deepEqual(rows[11].counts, { DRAFT: 3, CONFIRMED: 0, REJECTED: 0 });
+            assert.equal(rows[11].batchRounds, 10);
+            assert.equal(rows[11].session.sessionId, rows[5].sessionId);
+            assert.equal(rows[11].session.latestSequence, 8);
+            assert.equal(rows[11].session.extractedThrough, rows[10].extractedThrough);
+            assert.equal(rows[11].session.extractedThrough, 8);
             break;
         }
         case 'review':

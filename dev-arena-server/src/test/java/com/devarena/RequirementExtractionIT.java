@@ -96,6 +96,75 @@ class RequirementExtractionIT extends MySqlIntegrationTestSupport {
     }
 
     @Test
+    void summaryUsesProjectTotalsButOnlyTheSelectedConversationProgress() throws Exception {
+        var first = session();
+        var other = sessions.resolve("other-" + UUID.randomUUID(), null, first.projectId());
+        String summary = api(first) + "/summary";
+        String selected = summary + "?sessionId=" + first.sessionId();
+        var empty = read(selected);
+        assertThat(empty.get("projectId").asLong()).isEqualTo(first.projectId());
+        assertThat(empty.get("batchRounds").asInt()).isEqualTo(10);
+        assertThat(empty.at("/session/latestSequence").asLong()).isZero();
+        assertThat(empty.at("/session/extractedThrough").asLong()).isZero();
+        assertThat(empty.at("/counts/DRAFT").asLong()).isZero();
+        assertThat(empty.at("/counts/CONFIRMED").asLong()).isZero();
+        assertThat(empty.at("/counts/REJECTED").asLong()).isZero();
+        store.save(store.load(first), "第一轮", ANSWER);
+        store.save(store.load(other), "第二个会话", "门店九点开门。");
+        respond(draft(sourceId(first), ANSWER));
+        var draft = extract(first, 200).at("/created/0");
+        store.save(store.load(first), "继续提问", "还有一条待核对的规则。");
+        int calls = provider.requestCount();
+        var progress = read(selected);
+        assertThat(progress.at("/counts/DRAFT").asLong()).isOne();
+        assertThat(progress.at("/session/sessionId").asString()).isEqualTo(first.sessionId());
+        assertThat(progress.at("/session/latestSequence").asLong()).isEqualTo(4);
+        assertThat(progress.at("/session/extractedThrough").asLong()).isEqualTo(2);
+        assertThat(progress.toString()).doesNotContain("继续提问", ANSWER, "待核对的规则");
+        var independent = read(summary + "?sessionId=" + other.sessionId());
+        assertThat(independent.get("counts")).isEqualTo(progress.get("counts"));
+        assertThat(independent.at("/session/latestSequence").asLong()).isEqualTo(2);
+        assertThat(independent.at("/session/extractedThrough").asLong()).isZero();
+
+        String item = api(first) + "/" + draft.get("id").asLong();
+        postJson(item + "/confirm", Map.of("version", 1), 200);
+        assertThat(read(summary).at("/counts/CONFIRMED").asLong()).isOne();
+        postJson(item + "/reopen", Map.of("version", 2, "reason", "核对原话"), 200);
+        postJson(item + "/reject", Map.of("version", 3, "reason", "表述不完整"), 200);
+        projects.update(first.projectId(), new UpdateProjectRequest(null, Project.Status.ARCHIVED));
+        var archived = read(summary);
+        assertThat(archived.get("session").isNull()).isTrue();
+        assertThat(archived.at("/counts/DRAFT").asLong()).isZero();
+        assertThat(archived.at("/counts/CONFIRMED").asLong()).isZero();
+        assertThat(archived.at("/counts/REJECTED").asLong()).isOne();
+        assertThat(read(selected).get("session")).isEqualTo(progress.get("session"));
+        assertThat(provider.requestCount()).isEqualTo(calls);
+    }
+
+    @Test
+    void summaryRejectsInvalidOrForeignSessionsAndNeverAdvancesTheCursor() throws Exception {
+        var first = session();
+        var second = session();
+        for (int i = 0; i < 11; i++) {
+            store.save(store.load(first), "问题 " + i, "回答 " + i);
+        }
+        extract(first, 200);
+        int calls = provider.requestCount();
+        String summary = api(first) + "/summary";
+        var page = read(summary + "?sessionId=" + first.sessionId());
+        assertThat(page.at("/session/latestSequence").asLong()).isEqualTo(22);
+        assertThat(page.at("/session/extractedThrough").asLong()).isEqualTo(20);
+        mvc.perform(get(summary).param("sessionId", second.sessionId())).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CONVERSATION_NOT_FOUND"));
+        mvc.perform(get(summary).param("sessionId", "../other")).andExpect(status().isBadRequest());
+        mvc.perform(get(summary).param("sessionId", "")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/projects/9223372036854775807/requirements/summary"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PROJECT_NOT_FOUND"));
+        assertThat(read(summary + "?sessionId=" + first.sessionId())).isEqualTo(page);
+        assertThat(provider.requestCount()).isEqualTo(calls);
+    }
+
+    @Test
     void onlyTheSeparateQuestionUsesToolsAndReturnsTheVerifiedDatabaseVersion() throws Exception {
         var session = session();
         provider.replyWith(ANSWER);

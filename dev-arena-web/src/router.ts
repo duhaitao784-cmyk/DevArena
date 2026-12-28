@@ -49,14 +49,14 @@ const router = createRouter({
     savedPosition || (to.path === from.path ? false : { top: 0 }),
 })
 
-export function pageTitle(name: unknown) {
+export function pageTitle(name: unknown, view?: unknown) {
   if (name === 'detail') return '场景详情'
-  if (name === 'project') return '访谈工作台'
+  if (name === 'project') return view === 'requirements' ? '需求管理' : '访谈工作台'
   return (
     navigation.flatMap((item) => item.links).find((item) => item.name === name)?.label ?? '页面不存在'
   )
 }
 router.afterEach((to) => {
-  document.title = `${pageTitle(to.name)} · DevArena`
+  document.title = `${pageTitle(to.name, to.query.view)} · DevArena`
 })
 export default router

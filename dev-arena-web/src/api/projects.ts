@@ -39,7 +39,7 @@ export interface ProjectFilter {
 export type ProjectEdit =
   { type: 'create'; scenarioId?: string } | { type: 'rename' | 'archive' | 'restore'; project: Project }
 
-function positive(raw: unknown) {
+export function positive(raw: unknown) {
   if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw <= 0) throw new Error('无效编号')
   return raw
 }
@@ -56,7 +56,7 @@ export function validSession(id: string) {
   return /^[A-Za-z0-9_-]{1,64}$/.test(id)
 }
 
-function timestamp(raw: unknown) {
+export function timestamp(raw: unknown) {
   const value = requiredText(raw)
   if (!Number.isFinite(Date.parse(value))) throw new Error('时间格式不正确')
   return value
@@ -103,7 +103,7 @@ function message(raw: unknown): SavedMessage {
   }
 }
 
-function rows<T>(raw: unknown, parse: (item: unknown) => T, key: keyof T) {
+export function rows<T>(raw: unknown, parse: (item: unknown) => T, key: keyof T) {
   if (!Array.isArray(raw)) throw new Error('未返回列表')
   const data = raw.map(parse)
   if (new Set(data.map((item) => item[key])).size !== data.length) throw new Error('列表编号重复')

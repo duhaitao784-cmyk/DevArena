@@ -1,6 +1,14 @@
 import type { Project, Conversation, SavedMessage } from './api/projects'
 import type { Scenario } from './api/catalog'
 
+export function projectUnavailable(code?: string) {
+  return (
+    code === 'PROJECT_ARCHIVED' ||
+    code === 'PROJECT_SCENARIO_UNAVAILABLE' ||
+    code === 'PROJECT_NOT_FOUND'
+  )
+}
+
 export function projectScene(project: Project, scenes: Scenario[]) {
   return scenes.find(
     (scene) => scene.id === project.scenarioId && scene.revision === project.scenarioRevision,
@@ -20,7 +28,7 @@ export function localTime(utc: string) {
   return formatter.format(new Date(utc))
 }
 
-export function conversationName(item: Conversation) {
+export function conversationName(item: Pick<Conversation, 'title' | 'sessionId'>) {
   return item.title || '访谈 · ' + item.sessionId.slice(0, 8)
 }
 

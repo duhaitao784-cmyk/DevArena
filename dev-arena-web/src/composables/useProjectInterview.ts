@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { type ApiError, apiError } from '../api/http'
 import { getConversation, listMessages, type SavedMessage, type Conversation } from '../api/projects'
-import { completeHistory, containsExchange } from '../projects'
+import { completeHistory, containsExchange, projectUnavailable } from '../projects'
 import { newSessionId, useInterviewStream } from './useInterviewStream'
 
 interface Session {
@@ -52,15 +52,12 @@ export function useProjectInterview(session: Session, onChange: (id: string) => 
   const confirmed = ref(false)
   const recoverable = ref('')
   const error = computed(() => checkError.value ?? problem.value)
-  const stale = computed(() =>
-    [
-      'PROJECT_ARCHIVED',
-      'PROJECT_SCENARIO_UNAVAILABLE',
-      'PROJECT_NOT_FOUND',
-      'WRONG_SESSION',
-      'SESSION_PROJECT_MISMATCH',
-      'SESSION_SCENARIO_MISMATCH',
-    ].includes(error.value?.code ?? ''),
+  const stale = computed(
+    () =>
+      projectUnavailable(error.value?.code) ||
+      ['WRONG_SESSION', 'SESSION_PROJECT_MISMATCH', 'SESSION_SCENARIO_MISMATCH'].includes(
+        error.value?.code ?? '',
+      ),
   )
   const canRetry = computed(
     () =>
