@@ -48,7 +48,7 @@ export function parseSuite(raw: unknown): Suite {
 export async function getSuite(signal: AbortSignal) {
   return (await request({ url: '/scenarios/study-room/acceptance-cases', signal }, parseSuite)).data
 }
-function slot(raw: unknown): Slot {
+export function slot(raw: unknown): Slot {
   if (!isObject(raw)) throw new Error('缺少验收时段')
   const date = requiredText(raw.date),
     startTime = requiredText(raw.startTime),
@@ -78,7 +78,7 @@ function booking(raw: unknown): PendingBooking {
     code: requiredText(raw.code),
   }
 }
-function cleanup(raw: unknown): Cleanup {
+export function cleanup(raw: unknown): Cleanup {
   if (!isObject(raw) || !Array.isArray(raw.pending)) throw new Error('缺少清理结果')
   const status = member(cleanupLabels, raw.status),
     seatCheck = requiredText(raw.seatCheck)

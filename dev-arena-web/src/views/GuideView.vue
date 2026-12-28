@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Activity,
   ArrowRight,
   BookOpen,
   ChartPie,
@@ -17,7 +18,7 @@ import { repository } from '../content'
 <template>
   <header class="page-title">
     <h1>使用指南</h1>
-    <p>从访谈整理出需求清单，练习处理变更，关联用例并验收自己的应用。</p>
+    <p>从访谈整理出需求清单，练习处理变更，关联用例，验收自己的应用并开展故障演练。</p>
   </header>
   <article class="panel guide">
     <section>
@@ -105,6 +106,18 @@ import { repository } from '../content'
       </p>
       <p>
         要看修复效果，先在「验收历史」选择较早的报告并点「设为基准」，再打开较晚的报告，点「与基准对比」。验收和对比不消耗模型额度。
+      </p>
+    </section>
+    <section>
+      <h2><Activity />开展故障演练</h2>
+      <p>
+        在自习室项目点「故障演练」，或从验收报告点「演练预检」。选中题目，核对前置条件。预检只读取现有记录，始终参考最近一轮验收。
+      </p>
+      <p>
+        点「开始演练」，核对测试应用地址后再确认。平台会创建预约并尝试取消。重复提交要对照预约号，并发抢座要核对请求重叠时间和座位归属，通知延迟要看消息送达前预约是否已生效。
+      </p>
+      <p>
+        在「演练历史」按结果和清理状态筛选。遇到断线先回查历史，保存待核对时先下载报告。点「查看基准验收」可回到该轮演练引用的验收报告。
       </p>
     </section>
     <section>

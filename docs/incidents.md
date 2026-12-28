@@ -12,6 +12,12 @@
 
 想在同一次正常验收下执行三题并查看证据，请直接运行 [incident-review.http](../dev-arena-server/incident-review.http)。[综合复盘](incident-review.md)分别展示未执行、通过、失败和阻塞。只完成预检、尚未启动演练的题目会标为未执行。
 
+## 在浏览器里体验
+
+V1.1.7 起，按[首次验收](../dev-arena-web/README.md#第一次跑通)接入示例并完成一轮自动验收。在项目的「故障演练」中选择题目，先看[前置检查](images/incidents-v1.1.7.png)。即使从一份较早的验收报告点「演练预检」，平台仍按项目最近一轮验收检查。
+
+确认连接的是训练应用后，点「开始演练」并核对地址和版本，再点「确认演练」。在「演练历史」点「查看基准验收」可以回到执行当时引用的那一轮。详见[浏览器练习与异常处理](../dev-arena-web/README.md#故障演练中心与前置检查)。需要合并三题结果或导出 Markdown 时，使用[综合复盘接口](incident-review.md)。
+
 ## 在 IDEA 中体验
 
 1. 用 JDK 21 启动后端。只看题目时使用 `demo` 即可。在 [incidents.http](../dev-arena-server/incidents.http) 运行第 1 至 3 步，查看目录、第一题详情和茶饮店的空目录。

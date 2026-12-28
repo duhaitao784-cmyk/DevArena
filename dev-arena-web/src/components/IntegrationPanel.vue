@@ -269,6 +269,11 @@ async function save(action: IntegrationAction) {
       <template v-if="example">
         <p>在仓库根目录用 JDK 17 或 21 启动示例</p>
         <CopyCode class="example-command" label="复制示例命令" :value="command" />
+        <p v-if="project.scenarioId === 'study-room'">
+          通知延迟演练默认回调后端 8080 端口。后端使用其他端口时，在 java 后加
+          <code>"-Dlearner.notificationPort=18080"</code>，把 18080
+          换成后端实际端口。重启示例后重新检查连接并验收。
+        </p>
       </template>
       <p>自己的应用需提供以下清单</p>
       <code>GET {{ contract.manifestPath }}</code>

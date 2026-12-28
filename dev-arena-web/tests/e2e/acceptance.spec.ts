@@ -286,7 +286,7 @@ test('验收已执行却收到 503，保留原回执，可下载并按编号多�
   await expect(page.locator('.sheet')).toContainText('尚未找到该编号')
   api.state.reports.push({ ...receiptCopy, seatId: 'S099' })
   await button(page, '按编号回查').click()
-  await expect(page.locator('.sheet')).toContainText('响应格式异常')
+  await expect(page.locator('.sheet')).toContainText('历史报告与临时回执不一致')
   await expect(report(page)).not.toContainText('S099')
   api.state.reports[0] = receiptCopy
   await button(page, '按编号回查').click()

@@ -16,6 +16,7 @@ import {
   MessageSquareText,
   PenLine,
   Plus,
+  Activity,
   RefreshCw,
   Target,
   TriangleAlert,
@@ -40,9 +41,11 @@ import ProjectSession from '../components/ProjectSession.vue'
 import RequirementBoard from '../components/RequirementBoard.vue'
 import type { ChangeTarget } from '../changes'
 import type { CoverageTarget } from '../coverage'
+import type { IncidentTarget } from '../incidents'
 const ChangeBoard = defineAsyncComponent(() => import('../components/ChangeBoard.vue'))
 const AcceptanceBoard = defineAsyncComponent(() => import('../components/AcceptanceBoard.vue'))
 const CoverageBoard = defineAsyncComponent(() => import('../components/CoverageBoard.vue'))
+const IncidentBoard = defineAsyncComponent(() => import('../components/IncidentBoard.vue'))
 
 const props = defineProps<{ id: string }>()
 const catalog = useCatalog()
@@ -66,12 +69,13 @@ const archived = computed(() => project.value?.status === 'ARCHIVED')
 const writable = computed(() => !archived.value && scene.value !== undefined)
 const projectId = computed(() => project.value?.id)
 const selected = ref(typeof route.query.session === 'string' ? route.query.session : undefined)
-type View = 'interview' | 'requirements' | 'changes' | 'acceptance' | 'coverage'
+type View = 'interview' | 'requirements' | 'changes' | 'acceptance' | 'coverage' | 'incidents'
 const supportsCoverage = computed(() => project.value?.scenarioId === 'study-room')
 const view = computed<View>(() =>
   route.query.view === 'requirements' ||
   route.query.view === 'changes' ||
   route.query.view === 'acceptance' ||
+  route.query.view === 'incidents' ||
   route.query.view === 'coverage'
     ? route.query.view
     : 'interview',
@@ -132,7 +136,11 @@ function remember(sessionId?: string) {
     query: { ...route.query, session: sessionId },
   })
 }
-function switchView(next: View, target: ChangeTarget | CoverageTarget = {}, sessionId = selected.value) {
+function switchView(
+  next: View,
+  target: ChangeTarget | CoverageTarget | IncidentTarget = {},
+  sessionId = selected.value,
+) {
   if (busy.value) return
   const changed = view.value !== next
   if (!changed && next === 'interview') return
@@ -258,6 +266,14 @@ function saved(item: Project) {
           >
             <ChartPie :size="16" />需求覆盖
           </button>
+          <button
+            v-if="project.scenarioId === 'study-room'"
+            :aria-pressed="view === 'incidents'"
+            :disabled="busy"
+            @click="switchView('incidents')"
+          >
+            <Activity :size="16" />故障演练
+          </button>
         </div>
         <div class="actions">
           <button
@@ -289,7 +305,7 @@ function saved(item: Project) {
       <TriangleAlert :size="18" />
       <div>
         <p v-if="archived">
-          项目已归档，已有记录仍可查看。恢复项目后才能继续访谈、审核需求、处理变更、关联用例和发起验收。
+          项目已归档，已有记录仍可查看。恢复项目后才能继续访谈、审核需求、处理变更、关联用例、发起验收或演练。
         </p>
         <p v-if="!scene">
           原场景第
@@ -307,6 +323,19 @@ function saved(item: Project) {
       :run-id="route.query.runId"
       @report="switchView('acceptance', { runId: $event })"
       @coverage="switchView('coverage', { runId: $event })"
+      @incidents="switchView('incidents')"
+      @busy="busy = $event"
+      @refresh="refresh"
+    />
+    <IncidentBoard
+      v-else-if="view === 'incidents'"
+      :project="project"
+      :available="!!scene"
+      :run-id="route.query.runId"
+      :incident-id="route.query.incidentId"
+      :history="route.query.history === '1'"
+      @target="switchView('incidents', $event)"
+      @acceptance="switchView('acceptance', { runId: $event })"
       @busy="busy = $event"
       @refresh="refresh"
     />
@@ -496,6 +525,7 @@ header,
   margin-bottom: 16px;
 }
 .summary {
+  flex-wrap: wrap;
   gap: 16px;
 }
 .summary img {
@@ -535,7 +565,12 @@ header,
 .actions .btn {
   padding-inline: 13px;
 }
+.views {
+  order: 1;
+  width: 100%;
+}
 .views button {
+  flex: 1;
   padding-inline: 10px;
   font-weight: 550;
 }
@@ -544,7 +579,7 @@ header,
   grid-template-columns: clamp(238px, 24%, 304px) minmax(0, 1fr);
   grid-auto-rows: clamp(
     486px,
-    calc(100dvh - var(--bar) - var(--overhead, 168px) - var(--notice, 0px)),
+    calc(100dvh - var(--bar) - var(--overhead, 216px) - var(--notice, 0px)),
     980px
   );
   gap: 18px;
@@ -685,7 +720,7 @@ h2 {
 }
 @media (min-width: 1560px) {
   .workbench {
-    --overhead: 187px;
+    --overhead: 240px;
   }
 }
 @media (max-width: 1510px) {
@@ -728,60 +763,13 @@ h2 {
     padding-inline: 4px;
   }
 }
-@media (min-width: 721px) and (max-width: 1510px) {
-  .actions span {
-    display: none;
-  }
-  .actions .btn {
-    padding: 0;
-    width: 38px;
-  }
-}
 @media (max-width: 940px) {
-  .summary img {
-    display: none;
-  }
   .summary {
     gap: 8px;
   }
 }
-@media (min-width: 721px) and (max-width: 1360px) {
-  .summary {
-    flex-wrap: wrap;
-  }
-  .views {
-    order: 1;
-    width: 100%;
-  }
-  .views button {
-    flex: 1;
-  }
-  .summary img {
-    display: block;
-  }
-  .actions span {
-    display: inline;
-  }
-  .actions .btn {
-    width: auto;
-    padding-inline: 10px;
-  }
-  .workbench {
-    --overhead: 216px;
-  }
-}
-@media (max-width: 820px) {
-  .summary img {
-    display: block;
-  }
-}
 @media (max-width: 720px) {
-  .views {
-    order: 1;
-    width: 100%;
-  }
   .views button {
-    flex: 1;
     white-space: nowrap;
     padding-inline: 4px;
   }
@@ -795,7 +783,6 @@ h2 {
     margin-bottom: 12px;
   }
   .summary {
-    flex-wrap: wrap;
     gap: 10px;
   }
   .summary img {
@@ -912,13 +899,19 @@ h2 {
     font-size: 12px;
   }
 }
-@media (max-width: 575px) {
+@media (max-width: 640px) {
   .views button svg {
     display: none;
   }
   .views button {
     flex: 1 1 auto;
     font-size: 13px;
+  }
+}
+@media (max-width: 495px) {
+  .views:has(:nth-child(6)) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 410px) {

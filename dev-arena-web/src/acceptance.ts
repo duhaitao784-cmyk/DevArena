@@ -142,12 +142,15 @@ export function resultStatus(
   return 'PASSED'
 }
 export function downloadReport(report: Report) {
+  downloadReceipt('acceptance', report)
+}
+export function downloadReceipt(prefix: string, report: { runId: string }) {
   const href = URL.createObjectURL(
     new Blob([JSON.stringify(report, null, 2) + '\n'], { type: 'application/json;charset=utf-8' }),
   )
   const link = document.createElement('a')
   link.href = href
-  link.download = 'acceptance-' + report.runId + '.json'
+  link.download = prefix + '-' + report.runId + '.json'
   link.click()
   setTimeout(() => URL.revokeObjectURL(href), 1000)
 }

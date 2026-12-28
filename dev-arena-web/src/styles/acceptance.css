@@ -54,7 +54,7 @@
   color: var(--muted);
   background: var(--hover);
 }
-:is(.acceptance, .acceptance-sheet) .ac-tag:is(.CONNECTED, .PASSED, .FIXED, .VERIFIED) {
+:is(.acceptance, .acceptance-sheet) .ac-tag:is(.CONNECTED, .PASSED, .FIXED, .VERIFIED, .READY) {
   color: var(--success);
   background: var(--success-soft);
 }

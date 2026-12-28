@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { ElDialog, ElMessage } from 'element-plus'
-import { ClipboardCheck, History, LoaderCircle, Play, ShieldAlert } from '@lucide/vue'
-import { apiError, type ApiError } from '../api/http'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
+import { ElDialog } from 'element-plus'
+import { Activity, ClipboardCheck, History, LoaderCircle, Play, ShieldAlert } from '@lucide/vue'
+import { useRunExecution } from '../composables/useRunExecution'
+import TemporaryReceipt from './TemporaryReceipt.vue'
 import type { Project } from '../api/projects'
 import { getConnection, getContract } from '../api/integration'
 import { getRun, getSuite, runAcceptance } from '../api/acceptance'
@@ -24,6 +24,7 @@ const emit = defineEmits<{
   busy: [value: boolean]
   report: [id?: string]
   coverage: [id: string]
+  incidents: []
   refresh: []
 }>()
 const study = computed(() => props.project.scenarioId === 'study-room')
@@ -67,20 +68,39 @@ const {
 } = useRunHistory(props, (id) => emit('report', id))
 
 const changing = ref(false),
-  paused = ref(false),
-  confirming = ref(false),
-  running = ref(false)
+  paused = ref(false)
 const comparing = ref(false),
   plan = ref(false)
 const baseline = shallowRef<Report>()
 const sheet = ref<HTMLElement>(),
   historyPanel = ref<HTMLElement>()
-const launchError = shallowRef<ApiError>()
-const unconfirmed = shallowRef<Report>()
-const checking = ref(false),
-  lookupError = shallowRef<ApiError>()
-const unknown = ref(false),
-  lookedUp = ref(false)
+const {
+  confirming,
+  running,
+  checking,
+  seconds,
+  launchError,
+  lookupError,
+  unconfirmed,
+  unknown,
+  lookedUp,
+  clearError,
+  verifyStorage,
+  execute,
+  canDiscard,
+} = useRunExecution<Report>(
+  'acceptance',
+  (copy, signal) => getRun(props.project, copy.runId, signal, asSummary(copy)),
+  (row) => {
+    plan.value = false
+    show(row)
+    nextTick(() => goTo(sheet.value))
+  },
+  () => {
+    if (unconfirmed.value) plan.value = false
+    nextTick(() => goTo(sheet.value))
+  },
+)
 const result = computed(() => unconfirmed.value ?? report.value)
 const busy = computed(() => changing.value || running.value || checking.value)
 const blocked = computed(() => busy.value || !!unconfirmed.value)
@@ -90,10 +110,6 @@ const disabledReason = computed(() => {
   return beforeRun(current.value, contract.value, suite.value)
 })
 const guard = computed(() => !!disabledReason.value || blocked.value || !!launchError.value)
-const seconds = ref(0)
-let timer: number | undefined
-let active = true
-
 watch(blocked, (value) => emit('busy', value), { flush: 'sync' })
 function goTo(panel?: HTMLElement) {
   if (!panel) return
@@ -115,41 +131,10 @@ function update(item: Connection) {
   current.value = item
   if (!unknown.value) launchError.value = undefined
 }
-function clearError() {
-  launchError.value = undefined
-  unknown.value = false
-  lookedUp.value = false
-}
 function checkHistory() {
   search({ offset: 0, limit: filter.value.limit })
   lookedUp.value = true
   plan.value = false
-}
-function openResult(row: Report) {
-  plan.value = false
-  unconfirmed.value = undefined
-  clearError()
-  show(row)
-  nextTick(() => goTo(sheet.value))
-}
-async function verifyStorage() {
-  const copy = unconfirmed.value
-  if (!copy || busy.value) return
-  checking.value = true
-  lookupError.value = undefined
-  try {
-    const saved = await getRun(props.project, copy.runId, new AbortController().signal, asSummary(copy))
-    if (JSON.stringify(saved) !== JSON.stringify(copy)) throw new Error('回执内容不一致')
-    if (active) {
-      checking.value = false
-      openResult(saved)
-      ElMessage.success('已找到本轮报告，清理回执一致')
-    }
-  } catch (e) {
-    if (active) lookupError.value = apiError(e)
-  } finally {
-    checking.value = false
-  }
 }
 function dismiss() {
   if (!canDiscard()) return
@@ -162,65 +147,8 @@ async function start() {
   if (guard.value || !confirming.value || !current.value || !suite.value) return
   const connection = current.value
   const criteria = suite.value
-  running.value = true
-  seconds.value = 0
-  const began = Date.now()
-  timer = window.setInterval(() => {
-    seconds.value = Math.floor((Date.now() - began) / 1000)
-  }, 1000)
-  try {
-    const response = await runAcceptance(props.project, connection, criteria)
-    if (!active) return
-    running.value = false
-    if (response.stored) openResult(response.report)
-    else {
-      plan.value = false
-      lookupError.value = undefined
-      unconfirmed.value = response.report
-      nextTick(() => goTo(sheet.value))
-    }
-  } catch (e) {
-    if (!active) return
-    const failure = apiError(e)
-    launchError.value = failure
-    unknown.value = !failure.status || failure.status >= 500
-    lookedUp.value = false
-    nextTick(() => goTo(sheet.value))
-  } finally {
-    clearInterval(timer)
-    running.value = false
-    confirming.value = false
-  }
+  await execute(() => runAcceptance(props.project, connection, criteria))
 }
-// 离开页面不会终止后端正在执行的预约和清理。临时回执只放在当前页面内存中。
-const atRisk = computed(() => running.value || !!unconfirmed.value)
-function warn(e: BeforeUnloadEvent) {
-  e.preventDefault()
-  e.returnValue = true
-}
-watch(atRisk, (value) => {
-  if (value) window.addEventListener('beforeunload', warn)
-  else window.removeEventListener('beforeunload', warn)
-})
-function canDiscard() {
-  return (
-    !atRisk.value ||
-    window.confirm(
-      unconfirmed.value
-        ? '报告保存尚未确认，关闭后会丢失临时回执。请先下载报告。确定关闭吗？'
-        : '离开后验收可能仍在执行。请稍后回查验收历史。确定离开吗？',
-    )
-  )
-}
-onBeforeRouteLeave(canDiscard)
-onBeforeRouteUpdate(
-  (to, from) => (to.path === from.path && to.query.view === 'acceptance') || canDiscard(),
-)
-onBeforeUnmount(() => {
-  active = false
-  clearInterval(timer)
-  window.removeEventListener('beforeunload', warn)
-})
 </script>
 <template>
   <div class="acceptance">
@@ -263,6 +191,15 @@ onBeforeUnmount(() => {
             <History :size="15" />历史
           </button>
           <button
+            v-if="result && !unconfirmed"
+            class="link-btn"
+            :disabled="busy || paused || unknown"
+            title="按项目最近一轮验收检查演练条件"
+            @click="$emit('incidents')"
+          >
+            <Activity :size="15" />演练预检
+          </button>
+          <button
             v-if="result && suite && !unconfirmed"
             class="link-btn"
             :disabled="busy"
@@ -303,25 +240,14 @@ onBeforeUnmount(() => {
           </button>
           <button v-else class="link-btn" @click="refresh">回查接入信息</button>
         </div>
-        <div v-if="unconfirmed" class="ac-alert" role="alert">
-          <strong>已执行验收，报告保存待核对</strong>
-          <p>
-            下方是本次临时回执。请先下载报告、核对清理结果，再按本轮编号回查。重新验收会再次操作学员应用。
-          </p>
-          <p v-if="lookupError">
-            {{
-              lookupError.status === 404
-                ? '尚未找到该编号的历史记录，请保留临时回执。'
-                : lookupError.message
-            }}
-          </p>
-          <div class="ac-row">
-            <button class="link-btn" :disabled="checking" @click="verifyStorage">
-              {{ checking ? '回查中…' : '按编号回查' }}
-            </button>
-            <button class="link-btn" :disabled="checking" @click="dismiss">关闭临时回执</button>
-          </div>
-        </div>
+        <TemporaryReceipt
+          v-if="unconfirmed"
+          label="验收"
+          :checking="checking"
+          :error="lookupError"
+          @lookup="verifyStorage"
+          @dismiss="dismiss"
+        />
         <div v-if="suiteError" class="ac-alert" role="alert">
           无法读取验收用例。<button class="link-btn" @click="reloadSuite">重新读取用例</button>
         </div>
