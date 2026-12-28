@@ -4,6 +4,8 @@
 
 修改预约逻辑后，再对同一个训练项目执行一次[自动验收](acceptance.md)，就能对比这次改动修复了哪些问题、哪些原本通过的用例发生了退化。历史查询只读取 MySQL，学员应用停机、解绑或训练项目归档后仍可查看。
 
+选中已保存的报告后，点击「本轮覆盖」可只读查看[当时的需求版本和关联检查](coverage.md#在浏览器里复现)。历史快照不使用最新需求正文补齐缺失内容。没有需求快照的旧报告仍可查看原始结果或参与对比。
+
 ## 在 IDEA 中体验
 
 1. 按[数据库指南](database.md)启动 MySQL，使用 JDK 21 和 `demo,mysql` 或 `deepseek,mysql` 启动后端。在仓库根目录另开终端，运行 `java .\dev-arena-examples\learner-app\LearnerApp.java`。

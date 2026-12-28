@@ -20,7 +20,12 @@ import '../styles/acceptance.css'
 const RunComparison = defineAsyncComponent(() => import('./RunComparison.vue'))
 
 const props = defineProps<{ project: Project; available: boolean; runId?: unknown }>()
-const emit = defineEmits<{ busy: [value: boolean]; report: [id?: string]; refresh: [] }>()
+const emit = defineEmits<{
+  busy: [value: boolean]
+  report: [id?: string]
+  coverage: [id: string]
+  refresh: []
+}>()
 const study = computed(() => props.project.scenarioId === 'study-room')
 const writable = computed(() => props.available && props.project.status === 'ACTIVE')
 const {
@@ -349,6 +354,7 @@ onBeforeUnmount(() => {
           :temporary="!!unconfirmed"
           @pin="baseline = $event"
           @compare="comparing = true"
+          @coverage="$emit('coverage', result.runId)"
         />
         <AcceptancePlan v-else-if="suite" :suite="suite" />
         <p v-else-if="!available" class="page-message">此项目还没有验收记录。</p>

@@ -9,6 +9,7 @@ import {
   History,
   GitCompareArrows,
   GitPullRequest,
+  ChartPie,
   PenLine,
   Quote,
   RotateCcw,
@@ -33,13 +34,19 @@ const ChangeProposal = defineAsyncComponent(() => import('./ChangeProposal.vue')
 const VersionCompare = defineAsyncComponent(() => import('./VersionCompare.vue'))
 
 type Summary = Pick<Requirement, 'projectId' | 'id'> & Partial<Pick<Requirement, 'version' | 'status'>>
-const props = defineProps<{ row: Summary; writable: boolean; busy: boolean }>()
+const props = defineProps<{
+  row: Summary
+  writable: boolean
+  busy: boolean
+  supportsCoverage: boolean
+}>()
 defineEmits<{
   interview: [sessionId: string]
   saved: [row: Requirement]
   reload: []
   refresh: []
   changes: [target: ChangeTarget]
+  coverage: [id: number]
 }>()
 const proposing = ref(false)
 const comparing = ref(false)
@@ -212,8 +219,19 @@ function toggleHistory() {
         <p class="muted">已从导出清单排除。重新打开后可编辑。</p>
       </template>
     </div>
-    <div v-if="item.version > 1" class="trace-tools">
-      <button class="link-btn" :disabled="busy" @click="comparing = true">
+    <div
+      v-if="item.version > 1 || (supportsCoverage && item.status === 'CONFIRMED')"
+      class="trace-tools"
+    >
+      <button
+        v-if="supportsCoverage && item.status === 'CONFIRMED' && !stale"
+        class="link-btn"
+        :disabled="busy"
+        @click="$emit('coverage', item.id)"
+      >
+        <ChartPie :size="16" />查看需求覆盖
+      </button>
+      <button v-if="item.version > 1" class="link-btn" :disabled="busy" @click="comparing = true">
         <GitCompareArrows :size="16" />版本对比
       </button>
       <button class="link-btn" :disabled="busy" @click="$emit('changes', { requirementId: item.id })">

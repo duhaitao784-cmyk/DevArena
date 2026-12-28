@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowLeftRight, ChevronRight, Download, Flag, Pin, PinOff } from '@lucide/vue'
+import { ArrowLeftRight, ChartPie, ChevronRight, Download, Flag, Pin, PinOff } from '@lucide/vue'
 import CopyCode from './CopyCode.vue'
 import {
   checkLabels,
@@ -19,7 +19,7 @@ const props = defineProps<{
   temporary: boolean
   disabled: boolean
 }>()
-defineEmits<{ pin: [value?: Report]; compare: [] }>()
+defineEmits<{ pin: [value?: Report]; compare: []; coverage: [] }>()
 const selected = ref<CheckStatus>()
 const filters = computed(
   () =>
@@ -83,6 +83,9 @@ const stale = computed(
       <div class="ac-row controls">
         <button class="link-btn" @click="downloadReport(report)"><Download :size="14" />下载报告</button>
         <template v-if="!temporary">
+          <button class="link-btn" :disabled="disabled" @click="$emit('coverage')">
+            <ChartPie :size="14" />本轮覆盖
+          </button>
           <button
             v-if="!baseline"
             class="link-btn"

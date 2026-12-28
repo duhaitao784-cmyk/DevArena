@@ -11,6 +11,7 @@ import {
   Clock3,
   GitPullRequest,
   ClipboardCheck,
+  ChartPie,
   ListChecks,
   MessageSquareText,
   PenLine,
@@ -38,8 +39,10 @@ import ProjectDialog from '../components/ProjectDialog.vue'
 import ProjectSession from '../components/ProjectSession.vue'
 import RequirementBoard from '../components/RequirementBoard.vue'
 import type { ChangeTarget } from '../changes'
+import type { CoverageTarget } from '../coverage'
 const ChangeBoard = defineAsyncComponent(() => import('../components/ChangeBoard.vue'))
 const AcceptanceBoard = defineAsyncComponent(() => import('../components/AcceptanceBoard.vue'))
+const CoverageBoard = defineAsyncComponent(() => import('../components/CoverageBoard.vue'))
 
 const props = defineProps<{ id: string }>()
 const catalog = useCatalog()
@@ -63,11 +66,13 @@ const archived = computed(() => project.value?.status === 'ARCHIVED')
 const writable = computed(() => !archived.value && scene.value !== undefined)
 const projectId = computed(() => project.value?.id)
 const selected = ref(typeof route.query.session === 'string' ? route.query.session : undefined)
-type View = 'interview' | 'requirements' | 'changes' | 'acceptance'
+type View = 'interview' | 'requirements' | 'changes' | 'acceptance' | 'coverage'
+const supportsCoverage = computed(() => project.value?.scenarioId === 'study-room')
 const view = computed<View>(() =>
   route.query.view === 'requirements' ||
   route.query.view === 'changes' ||
-  route.query.view === 'acceptance'
+  route.query.view === 'acceptance' ||
+  route.query.view === 'coverage'
     ? route.query.view
     : 'interview',
 )
@@ -127,11 +132,7 @@ function remember(sessionId?: string) {
     query: { ...route.query, session: sessionId },
   })
 }
-function switchView(
-  next: View,
-  target: ChangeTarget | { runId?: string } = {},
-  sessionId = selected.value,
-) {
+function switchView(next: View, target: ChangeTarget | CoverageTarget = {}, sessionId = selected.value) {
   if (busy.value) return
   const changed = view.value !== next
   if (!changed && next === 'interview') return
@@ -249,6 +250,14 @@ function saved(item: Project) {
           >
             <ClipboardCheck :size="16" />接入验收
           </button>
+          <button
+            v-if="supportsCoverage"
+            :aria-pressed="view === 'coverage'"
+            :disabled="busy"
+            @click="switchView('coverage')"
+          >
+            <ChartPie :size="16" />需求覆盖
+          </button>
         </div>
         <div class="actions">
           <button
@@ -280,7 +289,7 @@ function saved(item: Project) {
       <TriangleAlert :size="18" />
       <div>
         <p v-if="archived">
-          项目已归档，访谈记录仍可查看。恢复项目后才能继续访谈、审核需求、处理变更和发起验收。
+          项目已归档，已有记录仍可查看。恢复项目后才能继续访谈、审核需求、处理变更、关联用例和发起验收。
         </p>
         <p v-if="!scene">
           原场景第
@@ -297,6 +306,7 @@ function saved(item: Project) {
       :available="!!scene"
       :run-id="route.query.runId"
       @report="switchView('acceptance', { runId: $event })"
+      @coverage="switchView('coverage', { runId: $event })"
       @busy="busy = $event"
       @refresh="refresh"
     />
@@ -307,6 +317,18 @@ function saved(item: Project) {
     >
       需求或申请编号无效。<button class="link-btn" @click="switchView(view)">返回列表</button>
     </div>
+    <CoverageBoard
+      v-else-if="view === 'coverage'"
+      :project="project"
+      :writable="writable"
+      :run-id="route.query.runId"
+      :requirement-id="requirementId"
+      @target="switchView('coverage', $event)"
+      @acceptance="switchView('acceptance', { runId: $event })"
+      @requirement="switchView('requirements', { requirementId: $event })"
+      @busy="busy = $event"
+      @refresh="refresh"
+    />
     <ChangeBoard
       v-else-if="view === 'changes'"
       :key="requirementId"
@@ -328,6 +350,8 @@ function saved(item: Project) {
         :follow-up="presentation.followUp"
         :has-draft="!!draft"
         :focus-id="requirementId"
+        :supports-coverage="supportsCoverage"
+        @coverage="switchView('coverage', { requirementId: $event })"
         @changes="switchView('changes', $event)"
         @unpin="switchView('requirements')"
         @suggest="suggestQuestion"
@@ -704,7 +728,7 @@ h2 {
     padding-inline: 4px;
   }
 }
-@media (min-width: 721px) and (max-width: 1410px) {
+@media (min-width: 721px) and (max-width: 1510px) {
   .actions span {
     display: none;
   }
@@ -721,7 +745,7 @@ h2 {
     gap: 8px;
   }
 }
-@media (min-width: 721px) and (max-width: 1270px) {
+@media (min-width: 721px) and (max-width: 1360px) {
   .summary {
     flex-wrap: wrap;
   }
@@ -888,7 +912,7 @@ h2 {
     font-size: 12px;
   }
 }
-@media (max-width: 485px) {
+@media (max-width: 575px) {
   .views button svg {
     display: none;
   }
@@ -898,6 +922,10 @@ h2 {
   }
 }
 @media (max-width: 410px) {
+  .views button {
+    padding-inline: 1px;
+    font-size: 12px;
+  }
   .summary img {
     display: none;
   }

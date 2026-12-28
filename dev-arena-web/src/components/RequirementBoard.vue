@@ -32,6 +32,7 @@ const props = defineProps<{
   followUp: string
   hasDraft: boolean
   focusId?: number
+  supportsCoverage: boolean
 }>()
 const emit = defineEmits<{
   busy: [value: boolean]
@@ -39,6 +40,7 @@ const emit = defineEmits<{
   refresh: []
   suggest: []
   changes: [target: ChangeTarget]
+  coverage: [id: number]
   unpin: []
 }>()
 const size = 8
@@ -278,6 +280,8 @@ async function download() {
           v-if="current"
           :key="current.id"
           :row="current"
+          :supports-coverage="supportsCoverage"
+          @coverage="$emit('coverage', $event)"
           :writable="writable"
           :busy="extracting"
           @interview="$emit('interview', $event)"
