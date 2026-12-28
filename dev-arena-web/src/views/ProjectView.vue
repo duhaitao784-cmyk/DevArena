@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Archive,
@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  GitPullRequest,
   ListChecks,
   MessageSquareText,
   PenLine,
@@ -35,6 +36,8 @@ import ProjectProblem from '../components/ProjectProblem.vue'
 import ProjectDialog from '../components/ProjectDialog.vue'
 import ProjectSession from '../components/ProjectSession.vue'
 import RequirementBoard from '../components/RequirementBoard.vue'
+import type { ChangeTarget } from '../changes'
+const ChangeBoard = defineAsyncComponent(() => import('../components/ChangeBoard.vue'))
 
 const props = defineProps<{ id: string }>()
 const catalog = useCatalog()
@@ -58,7 +61,18 @@ const archived = computed(() => project.value?.status === 'ARCHIVED')
 const writable = computed(() => !archived.value && scene.value !== undefined)
 const projectId = computed(() => project.value?.id)
 const selected = ref(typeof route.query.session === 'string' ? route.query.session : undefined)
-const managing = computed(() => route.query.view === 'requirements')
+type View = 'interview' | 'requirements' | 'changes'
+const view = computed<View>(() =>
+  route.query.view === 'requirements' || route.query.view === 'changes' ? route.query.view : 'interview',
+)
+function addressId(value: unknown) {
+  if (value === undefined) return undefined
+  return typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))
+    ? Number(value)
+    : 0
+}
+const requirementId = computed(() => addressId(route.query.requirementId))
+const requestId = computed(() => addressId(route.query.requestId))
 const panel = shallowRef<{ sessionId?: string; key: number }>()
 let nextKey = 0
 const offset = ref(0)
@@ -104,24 +118,26 @@ watch(
 function remember(sessionId?: string) {
   selected.value = sessionId
   void router.replace({
-    query: { session: sessionId, view: managing.value ? 'requirements' : undefined },
+    query: { ...route.query, session: sessionId },
   })
 }
-function switchView(requirements: boolean, sessionId = selected.value) {
-  if (busy.value || requirements === managing.value) return
+function switchView(next: View, target: ChangeTarget = {}, sessionId = selected.value) {
+  if (busy.value) return
+  const changed = view.value !== next
+  if (!changed && next === 'interview') return
   expanded.value = false
   selected.value = sessionId
-  if (!requirements) panel.value = { sessionId, key: ++nextKey }
+  if (next === 'interview') panel.value = { sessionId, key: ++nextKey }
   void router
-    .replace({ query: { session: sessionId, view: requirements ? 'requirements' : undefined } })
+    .replace({ query: { session: sessionId, view: next === 'interview' ? undefined : next, ...target } })
     .then(() => {
-      window.scrollTo(0, 0)
+      if (changed) window.scrollTo(0, 0)
     })
 }
 function suggestQuestion() {
   if (!writable.value || busy.value || draft.value || !project.value) return
   draft.value = presentation.value.followUp
-  switchView(false)
+  switchView('interview')
 }
 function selectSession(sessionId?: string) {
   if (busy.value) return
@@ -203,11 +219,18 @@ function saved(item: Project) {
           </p>
         </div>
         <div class="segmented views" role="group" aria-label="项目工作台">
-          <button :aria-pressed="!managing" :disabled="busy" @click="switchView(false)">
+          <button :aria-pressed="view === 'interview'" :disabled="busy" @click="switchView('interview')">
             <MessageSquareText :size="16" />访谈
           </button>
-          <button :aria-pressed="managing" :disabled="busy" @click="switchView(true)">
+          <button
+            :aria-pressed="view === 'requirements'"
+            :disabled="busy"
+            @click="switchView('requirements')"
+          >
             <ListChecks :size="17" />需求管理
+          </button>
+          <button :aria-pressed="view === 'changes'" :disabled="busy" @click="switchView('changes')">
+            <GitPullRequest :size="16" />变更申请
           </button>
         </div>
         <div class="actions">
@@ -239,7 +262,7 @@ function saved(item: Project) {
     <div v-if="!writable" class="readonly" role="status">
       <TriangleAlert :size="18" />
       <div>
-        <p v-if="archived">项目已归档，访谈记录仍可查看。恢复项目后才能继续提问、提取和审核需求。</p>
+        <p v-if="archived">项目已归档，访谈记录仍可查看。恢复项目后才能继续访谈、审核需求和处理变更。</p>
         <p v-if="!scene">
           原场景第
           {{ project.scenarioRevision }}
@@ -249,7 +272,26 @@ function saved(item: Project) {
       <button v-if="!scene" class="link-btn" @click="refresh">重新检测</button>
     </div>
 
-    <template v-if="managing">
+    <div
+      v-if="view !== 'interview' && (requirementId === 0 || requestId === 0)"
+      class="panel page-message"
+      role="alert"
+    >
+      需求或申请编号无效。<button class="link-btn" @click="switchView(view)">返回列表</button>
+    </div>
+    <ChangeBoard
+      v-else-if="view === 'changes'"
+      :key="requirementId"
+      :project-id="project.id"
+      :requirement-id="requirementId"
+      :request-id="requestId"
+      :writable="writable"
+      @target="switchView('changes', $event)"
+      @requirement="switchView('requirements', { requirementId: $event })"
+      @interview="switchView('interview', {}, $event)"
+      @refresh="refresh"
+    />
+    <template v-else-if="view === 'requirements'">
       <RequirementBoard
         v-if="panel || sessionProblem"
         :project-id="project.id"
@@ -257,8 +299,11 @@ function saved(item: Project) {
         :writable="writable"
         :follow-up="presentation.followUp"
         :has-draft="!!draft"
+        :focus-id="requirementId"
+        @changes="switchView('changes', $event)"
+        @unpin="switchView('requirements')"
         @suggest="suggestQuestion"
-        @interview="switchView(false, $event)"
+        @interview="switchView('interview', {}, $event)"
         @busy="busy = $event"
         @refresh="refresh"
       />
@@ -354,7 +399,7 @@ function saved(item: Project) {
         :scenario-id="project.scenarioId"
         :scene="writable ? scene : undefined"
         @finished="finished"
-        @requirements="switchView(true)"
+        @requirements="switchView('requirements')"
         @busy="busy = $event"
         @refresh="refresh"
         @back="goToRecent"
@@ -631,7 +676,7 @@ h2 {
     padding-inline: 4px;
   }
 }
-@media (min-width: 721px) and (max-width: 1170px) {
+@media (min-width: 721px) and (max-width: 1280px) {
   .actions span {
     display: none;
   }
@@ -648,6 +693,31 @@ h2 {
     gap: 8px;
   }
 }
+@media (min-width: 821px) and (max-width: 1060px) {
+  .summary {
+    flex-wrap: wrap;
+  }
+  .views {
+    order: 1;
+    width: 100%;
+  }
+  .views button {
+    flex: 1;
+  }
+  .summary img {
+    display: block;
+  }
+  .actions span {
+    display: inline;
+  }
+  .actions .btn {
+    width: auto;
+    padding-inline: 10px;
+  }
+  .workbench {
+    --overhead: 216px;
+  }
+}
 @media (max-width: 820px) {
   .summary img {
     display: block;
@@ -660,6 +730,8 @@ h2 {
   }
   .views button {
     flex: 1;
+    white-space: nowrap;
+    padding-inline: 4px;
   }
   .workbench {
     grid-template-columns: minmax(0, 1fr);
@@ -789,6 +861,12 @@ h2 {
   }
 }
 @media (max-width: 410px) {
+  .views button svg {
+    display: none;
+  }
+  .views button {
+    font-size: 13px;
+  }
   .summary img {
     display: none;
   }

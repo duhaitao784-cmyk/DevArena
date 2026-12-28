@@ -12,6 +12,7 @@ import {
   type RequirementAction,
   type RequirementContent,
   type RequirementStatus,
+  type SourceReference,
 } from '../requirements'
 
 function base(projectId: number) {
@@ -28,9 +29,18 @@ function numberOf(value: unknown) {
   return value === 0 ? 0 : positive(value)
 }
 
-function member<T extends Record<string, string>>(options: T, value: unknown) {
+export function member<T extends Record<string, string>>(options: T, value: unknown) {
   if (typeof value !== 'string' || !Object.hasOwn(options, value)) throw new Error('未知类型或状态')
   return value as keyof T
+}
+
+export function parseSource(raw: Record<string, unknown>): SourceReference {
+  return {
+    sourceQuote: raw.sourceQuote == null ? null : requiredText(raw.sourceQuote),
+    sourceMessageId: raw.sourceMessageId == null ? null : positive(raw.sourceMessageId),
+    sourceSequenceNo: raw.sourceSequenceNo == null ? null : positive(raw.sourceSequenceNo),
+    sourceSessionId: raw.sourceSessionId == null ? null : sessionKey(raw.sourceSessionId),
+  }
 }
 
 export function parseRequirement(raw: unknown, projectId: number, id?: number): Requirement {
@@ -44,10 +54,7 @@ export function parseRequirement(raw: unknown, projectId: number, id?: number): 
     status: member(statusLabels, raw.status),
     kind: member(kindLabels, raw.kind),
     version: positive(raw.version),
-    sourceQuote: raw.sourceQuote == null ? null : requiredText(raw.sourceQuote),
-    sourceMessageId: raw.sourceMessageId == null ? null : positive(raw.sourceMessageId),
-    sourceSequenceNo: raw.sourceSequenceNo == null ? null : positive(raw.sourceSequenceNo),
-    sourceSessionId: raw.sourceSessionId == null ? null : sessionKey(raw.sourceSessionId),
+    ...parseSource(raw),
     createdAt: timestamp(raw.createdAt),
     updatedAt: timestamp(raw.updatedAt),
   }
@@ -181,7 +188,10 @@ export async function reviewRequirement(
 }
 
 // 来源序号只在这段访谈中有意义，还要核对全局消息 ID 和引文，避免展示其他回答。
-export async function originalExchange(item: Requirement, signal: AbortSignal) {
+export async function originalExchange(
+  item: SourceReference & { projectId: number },
+  signal: AbortSignal,
+) {
   const { sourceSequenceNo: no, sourceSessionId: sid, sourceMessageId: id, sourceQuote: quote } = item
   const missing = new ApiError('SOURCE_MISMATCH', '没有找到与引文一致的完整问答，请先核对原会话。')
   if (!no || no % 2 !== 0 || !sid || !id || !quote) throw missing
@@ -204,6 +214,33 @@ export async function originalExchange(item: Requirement, signal: AbortSignal) {
   }
 }
 
+export function parseVersion(
+  row: unknown,
+  item: Pick<Requirement, 'id' | 'projectId'>,
+  expected?: number,
+) {
+  if (!isObject(row) || !isObject(row.snapshot)) throw new Error('版本记录不完整')
+  const snapshot = row.snapshot
+  if (
+    snapshot.id !== item.id ||
+    snapshot.projectId !== item.projectId ||
+    snapshot.version !== row.version ||
+    (expected !== undefined && row.version !== expected)
+  )
+    throw new Error('版本不匹配')
+  return {
+    version: positive(row.version),
+    changeRequestId: row.changeRequestId == null ? undefined : positive(row.changeRequestId),
+    type: member(changeLabels, row.changeType),
+    reason: row.reason == null ? null : requiredText(row.reason),
+    createdAt: timestamp(row.createdAt),
+    title: requiredText(snapshot.title),
+    description: requiredText(snapshot.description),
+    kind: member(kindLabels, snapshot.kind),
+    status: member(statusLabels, snapshot.status),
+  }
+}
+
 export async function requirementHistory(
   item: Requirement,
   offset: number,
@@ -216,31 +253,7 @@ export async function requirementHistory(
       params: { offset, limit },
       signal,
     },
-    (raw) =>
-      rows(
-        raw,
-        (row) => {
-          if (!isObject(row) || !isObject(row.snapshot)) throw new Error('版本记录不完整')
-          const snapshot = row.snapshot
-          if (
-            snapshot.id !== item.id ||
-            snapshot.projectId !== item.projectId ||
-            snapshot.version !== row.version
-          )
-            throw new Error('版本不匹配')
-          return {
-            version: positive(row.version),
-            type: member(changeLabels, row.changeType),
-            reason: row.reason == null ? null : requiredText(row.reason),
-            createdAt: timestamp(row.createdAt),
-            title: requiredText(snapshot.title),
-            description: requiredText(snapshot.description),
-            kind: member(kindLabels, snapshot.kind),
-            status: member(statusLabels, snapshot.status),
-          }
-        },
-        'version',
-      ),
+    (raw) => rows(raw, (row) => parseVersion(row, item), 'version'),
   )
   return result.data
 }

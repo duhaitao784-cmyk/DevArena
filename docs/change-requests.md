@@ -6,6 +6,8 @@ DevArena 将**申请记录**和**需求版本**分开。提出申请时，已确
 
 ## 先跑一次练习
 
+用浏览器练习时，按[工作台指南](../dev-arena-web/README.md#变更申请与版本对比)在「需求管理」选中已确认需求，点「申请变更」，然后到「变更申请」处理。可查看[审批详情](images/changes-v1.1.4.png)和[手机上的版本对比](images/version-compare-mobile-v1.1.4.png)。如果想逐个检查请求，下面用 IDEA 运行相同的练习。
+
 1. 按[数据库指南](database.md)启动 MySQL，使用 `spring.profiles.active=demo,mysql` 启动后端。Flyway 会自动执行尚未应用的迁移，已有需求可直接使用。
 2. 在 IDEA 中打开 [change-requests.http](../dev-arena-server/change-requests.http)，按顺序运行第 1 至 4 步。王经理说希望顾客至少提前 30 分钟取消，时长可以协商。把它作为偏好确认，查看第 2 版清单。
 3. 第 5 至 7 步尝试把时限改为 60 分钟。考虑顾客临时调整行程的需要后驳回申请。

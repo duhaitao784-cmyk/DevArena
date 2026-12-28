@@ -4,6 +4,7 @@ import {
   BookOpen,
   FolderHeart,
   Folders,
+  GitPullRequest,
   ListChecks,
   MessagesSquare,
   RadioTower,
@@ -14,7 +15,7 @@ import { repository } from '../content'
 <template>
   <header class="page-title">
     <h1>使用指南</h1>
-    <p>从第一轮访谈开始，整理出一份有甲方原话可核对的需求清单。</p>
+    <p>从访谈整理出需求清单，核对甲方原话，再练习处理需求变更。</p>
   </header>
   <article class="panel guide">
     <section>
@@ -66,6 +67,17 @@ import { repository } from '../content'
         清单汇总整个项目。选中草稿，点「核对问答」区分硬性约束和可协商的偏好，按需编辑、确认或驳回。误审时写明原因并「重新打开」，可在「版本记录」查看历次操作。「导出已确认」下载
         Markdown 清单。
       </p>
+    </section>
+    <section>
+      <h2><GitPullRequest />变更已确认的需求</h2>
+      <p>
+        在「需求管理」选中已确认的需求，点「申请变更」。例如把取消时限从 30 分钟改为 20
+        分钟，写明原因和对接口、提示、测试的影响。可以从已保存的回答中引用一段原话。提交前先展开预览。
+      </p>
+      <p>
+        在「变更申请」核对方案，自己练习批准或驳回。待审期间和驳回后，原版本继续生效。批准后点「对比生效版本」查看改动。回到需求详情，还能点「版本对比」查看任意两版。
+      </p>
+      <p>提交或审批时断线，先用弹窗里的回查按钮核对处理结果。请在关闭弹窗前复制需要保留的文字。</p>
     </section>
     <section>
       <h2><RadioTower />检查连接</h2>

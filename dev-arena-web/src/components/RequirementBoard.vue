@@ -23,6 +23,7 @@ import {
 import RequirementAnalyst from './RequirementAnalyst.vue'
 import RequirementDetail from './RequirementDetail.vue'
 import RequirementState from './RequirementState.vue'
+import type { ChangeTarget } from '../changes'
 
 const props = defineProps<{
   projectId: number
@@ -30,12 +31,15 @@ const props = defineProps<{
   writable: boolean
   followUp: string
   hasDraft: boolean
+  focusId?: number
 }>()
 const emit = defineEmits<{
   busy: [value: boolean]
   interview: [sessionId?: string]
   refresh: []
   suggest: []
+  changes: [target: ChangeTarget]
+  unpin: []
 }>()
 const size = 8
 const offset = ref(0)
@@ -80,7 +84,21 @@ const filters = computed(() => {
   ]
 })
 const rows = computed(() => items.value?.slice(0, size) ?? [])
-const current = computed(() => rows.value.find((row) => row.id === selected.value) ?? rows.value[0])
+// 从申请链接返回时，原需求可能在清单的其他分页。详情按指定编号单独查询。
+const current = computed(() => {
+  if (!items.value) return
+  if (props.focusId)
+    return (
+      rows.value.find((row) => row.id === props.focusId) ?? {
+        projectId: props.projectId,
+        id: props.focusId,
+      }
+    )
+  return rows.value.find((row) => row.id === selected.value) ?? rows.value[0]
+})
+function unpin() {
+  if (props.focusId) emit('unpin')
+}
 const suggest = computed(() => {
   const session = summary.value?.session
   return (
@@ -109,17 +127,20 @@ function reload() {
   refreshList()
 }
 function changeFilter(status?: RequirementStatus) {
+  unpin()
   if (filter.value === status) return
   selected.value = undefined
   filter.value = status
   offset.value = 0
 }
 function pageBy(direction: number) {
+  unpin()
   selected.value = undefined
   offset.value += size * direction
   if (list.value) list.value.scrollTop = 0
 }
 function select(id: number) {
+  unpin()
   selected.value = id
   if (window.matchMedia('(max-width: 960px)').matches) {
     detail.value?.focus({ preventScroll: true })
@@ -261,6 +282,7 @@ async function download() {
           :busy="extracting"
           @interview="$emit('interview', $event)"
           @saved="saved"
+          @changes="$emit('changes', $event)"
           @reload="reload"
           @refresh="$emit('refresh')"
         />

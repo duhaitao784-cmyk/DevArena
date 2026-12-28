@@ -25,15 +25,17 @@ export interface RequirementContent {
   description: string
   kind: RequirementKind
 }
-export interface Requirement extends RequirementContent {
-  id: number
-  projectId: number
-  status: RequirementStatus
-  version: number
+export interface SourceReference {
   sourceQuote: string | null
   sourceMessageId: number | null
   sourceSessionId: string | null
   sourceSequenceNo: number | null
+}
+export interface Requirement extends RequirementContent, SourceReference {
+  id: number
+  projectId: number
+  status: RequirementStatus
+  version: number
   createdAt: string
   updatedAt: string
 }
@@ -81,6 +83,11 @@ export function reviewBody(
     throw new ApiError('INVALID_REQUEST', '请填写 1 至 500 个字符的原因。')
   const body = { version: item.version, ...(note ? { reason: note } : {}) }
   if (action !== 'edit') return body
+  return { ...body, ...contentPatch(item, edit) }
+}
+
+// 草稿直接编辑、已确认需求发起申请时遵循相同的字段规则。
+export function contentPatch(item: RequirementContent, edit?: RequirementContent) {
   if (!edit || !Object.hasOwn(kindLabels, edit.kind))
     throw new ApiError('INVALID_REQUEST', '请选择需求类型。')
   const title = edit.title.trim(),
@@ -93,5 +100,5 @@ export function reviewBody(
   if (edit.kind !== item.kind) changed.kind = edit.kind
   if (!Object.keys(changed).length)
     throw new ApiError('INVALID_REQUEST', '请至少修改标题、描述或类型中的一项。')
-  return { ...body, ...changed }
+  return changed
 }

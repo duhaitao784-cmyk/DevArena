@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
   ArrowUpRight,
   Check,
@@ -7,6 +7,8 @@ import {
   ChevronLeft,
   ChevronRight,
   History,
+  GitCompareArrows,
+  GitPullRequest,
   PenLine,
   Quote,
   RotateCcw,
@@ -25,9 +27,22 @@ import {
 } from '../requirements'
 import RequirementState from './RequirementState.vue'
 import RequirementDialog from './RequirementDialog.vue'
+import { listChanges } from '../api/changes'
+import { requestCode, type ChangeTarget } from '../changes'
+const ChangeProposal = defineAsyncComponent(() => import('./ChangeProposal.vue'))
+const VersionCompare = defineAsyncComponent(() => import('./VersionCompare.vue'))
 
-const props = defineProps<{ row: Requirement; writable: boolean; busy: boolean }>()
-defineEmits<{ interview: [sessionId: string]; saved: [row: Requirement]; reload: []; refresh: [] }>()
+type Summary = Pick<Requirement, 'projectId' | 'id'> & Partial<Pick<Requirement, 'version' | 'status'>>
+const props = defineProps<{ row: Summary; writable: boolean; busy: boolean }>()
+defineEmits<{
+  interview: [sessionId: string]
+  saved: [row: Requirement]
+  reload: []
+  refresh: []
+  changes: [target: ChangeTarget]
+}>()
+const proposing = ref(false)
+const comparing = ref(false)
 const action = ref<RequirementAction>()
 const showOriginal = ref(false)
 const showHistory = ref(false)
@@ -37,6 +52,24 @@ const { data: item, problem } = useResource(
   () => props.row.id,
   (id, signal) => getRequirement(props.row.projectId, id, signal),
 )
+const {
+  data: pendingChanges,
+  problem: pendingError,
+  reload: checkChanges,
+} = useResource(
+  () =>
+    item.value?.status === 'CONFIRMED'
+      ? {
+          projectId: item.value.projectId,
+          requirementId: item.value.id,
+          status: 'PENDING' as const,
+          limit: 1,
+          offset: 0,
+        }
+      : undefined,
+  listChanges,
+)
+const currentRequest = computed(() => pendingChanges.value?.[0])
 const {
   data: source,
   pending: loading,
@@ -59,7 +92,10 @@ watch(history, (records) => {
 const stale = computed(
   () =>
     item.value &&
-    (item.value.version !== props.row.version || item.value.status !== props.row.status || newer.value),
+    ((props.row.version !== undefined && item.value.version !== props.row.version) ||
+      (props.row.status !== undefined && item.value.status !== props.row.status) ||
+      (currentRequest.value && currentRequest.value.baseVersion !== item.value.version) ||
+      newer.value),
 )
 function toggleHistory() {
   offset.value = 0
@@ -132,6 +168,33 @@ function toggleHistory() {
       清单与最新版本不一致，请刷新后再审核。
       <button class="link-btn" @click="$emit('reload')">刷新清单</button>
     </div>
+    <div v-else-if="item.status === 'CONFIRMED'" class="controls">
+      <p v-if="pendingError" role="alert" class="warning-text">
+        未能核对待审申请。<button class="link-btn" @click="checkChanges">重新核对申请</button>
+      </p>
+      <p v-else-if="!pendingChanges" role="status">正在核对待审申请…</p>
+      <template v-else-if="currentRequest">
+        <button
+          class="btn primary"
+          :disabled="busy"
+          @click="$emit('changes', { requirementId: item.id, requestId: currentRequest.id })"
+        >
+          <GitPullRequest :size="16" />查看待审申请
+        </button>
+        <p class="muted">
+          {{ requestCode(currentRequest.id) }} 待审核，当前仍使用 v{{ item.version }}。
+        </p>
+      </template>
+      <template v-else-if="writable">
+        <button class="btn primary" :disabled="busy" @click="proposing = true">
+          <GitPullRequest :size="16" />申请变更
+        </button>
+        <button class="btn" :disabled="busy" @click="action = 'reopen'">
+          <RotateCcw :size="15" />重新打开
+        </button>
+        <p class="muted">变更批准前，已确认版本继续生效。</p>
+      </template>
+    </div>
     <div v-else-if="writable" class="controls">
       <template v-if="item.status === 'DRAFT'">
         <button class="btn primary" :disabled="busy" @click="action = 'confirm'">
@@ -146,10 +209,16 @@ function toggleHistory() {
         <button class="btn" :disabled="busy" @click="action = 'reopen'">
           <RotateCcw :size="15" />重新打开
         </button>
-        <p class="muted">
-          {{ item.status === 'CONFIRMED' ? '已计入导出清单。' : '已从导出清单排除。' }}重新打开后可编辑。
-        </p>
+        <p class="muted">已从导出清单排除。重新打开后可编辑。</p>
       </template>
+    </div>
+    <div v-if="item.version > 1" class="trace-tools">
+      <button class="link-btn" :disabled="busy" @click="comparing = true">
+        <GitCompareArrows :size="16" />版本对比
+      </button>
+      <button class="link-btn" :disabled="busy" @click="$emit('changes', { requirementId: item.id })">
+        <GitPullRequest :size="15" />本条变更记录
+      </button>
     </div>
     <section class="history">
       <h3>
@@ -175,6 +244,14 @@ function toggleHistory() {
               <p>{{ statusLabels[record.status] }} · {{ kindLabels[record.kind] }}</p>
               <p>{{ record.description }}</p>
               <p class="muted">操作原因　{{ record.reason || '未填写' }}</p>
+              <button
+                v-if="record.changeRequestId"
+                class="link-btn"
+                :disabled="busy"
+                @click="$emit('changes', { requirementId: item.id, requestId: record.changeRequestId })"
+              >
+                查看申请 {{ requestCode(record.changeRequestId) }}<ArrowUpRight :size="14" />
+              </button>
             </div>
           </details>
           <div v-if="offset || history.length > size" class="pager">
@@ -194,6 +271,22 @@ function toggleHistory() {
         </template>
       </template>
     </section>
+    <ChangeProposal
+      v-if="proposing"
+      :item="item"
+      @close="proposing = false"
+      @reload="$emit('reload')"
+      @refresh="$emit('refresh')"
+      @changes="$emit('changes', $event)"
+    />
+    <VersionCompare
+      v-if="comparing"
+      :project-id="item.projectId"
+      :requirement-id="item.id"
+      :latest="item.version"
+      @close="comparing = false"
+      @trace="$emit('changes', $event)"
+    />
     <RequirementDialog
       v-if="action"
       :action="action"
@@ -206,6 +299,18 @@ function toggleHistory() {
   </article>
 </template>
 <style scoped>
+.trace-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  margin: 0 0 16px;
+}
+.snapshot .link-btn {
+  font-size: 13px;
+  margin-top: 8px;
+  color: var(--primary-text);
+}
 .requirement {
   padding: 24px 26px 16px;
   overflow-wrap: anywhere;

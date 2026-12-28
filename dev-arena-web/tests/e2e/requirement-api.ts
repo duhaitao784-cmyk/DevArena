@@ -29,6 +29,7 @@ interface Options {
   messages?: Map<string, SavedMessage[]>
   through?: number
   handle?: (route: Route, path: string) => Promise<boolean>
+  changes?: (route: Route, path: string) => Promise<void>
 }
 
 // 复用访谈测试的会话、分页和请求记录，只补全需求接口。每个写请求由对应场景明确处理。
@@ -40,6 +41,14 @@ export async function requirementServer(page: Page, options: Options = {}) {
     rows: [options.project ?? project()],
     messages,
     intercept: async (route, url) => {
+      const changes = '/api/v1/projects/7/change-requests'
+      if (url.pathname.startsWith(changes)) {
+        if (options.changes) await options.changes(route, url.pathname.slice(changes.length))
+        else if (url.pathname === changes && route.request().method() === 'GET')
+          await route.fulfill({ json: [] })
+        else await route.fulfill({ status: 405, json: { message: '未预期的变更请求' } })
+        return true
+      }
       const root = '/api/v1/projects/7/requirements'
       if (!url.pathname.startsWith(root)) return false
       const path = url.pathname.slice(root.length)
