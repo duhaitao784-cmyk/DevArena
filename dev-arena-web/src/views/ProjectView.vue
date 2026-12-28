@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock3,
   GitPullRequest,
+  ClipboardCheck,
   ListChecks,
   MessageSquareText,
   PenLine,
@@ -38,6 +39,7 @@ import ProjectSession from '../components/ProjectSession.vue'
 import RequirementBoard from '../components/RequirementBoard.vue'
 import type { ChangeTarget } from '../changes'
 const ChangeBoard = defineAsyncComponent(() => import('../components/ChangeBoard.vue'))
+const AcceptanceBoard = defineAsyncComponent(() => import('../components/AcceptanceBoard.vue'))
 
 const props = defineProps<{ id: string }>()
 const catalog = useCatalog()
@@ -61,9 +63,13 @@ const archived = computed(() => project.value?.status === 'ARCHIVED')
 const writable = computed(() => !archived.value && scene.value !== undefined)
 const projectId = computed(() => project.value?.id)
 const selected = ref(typeof route.query.session === 'string' ? route.query.session : undefined)
-type View = 'interview' | 'requirements' | 'changes'
+type View = 'interview' | 'requirements' | 'changes' | 'acceptance'
 const view = computed<View>(() =>
-  route.query.view === 'requirements' || route.query.view === 'changes' ? route.query.view : 'interview',
+  route.query.view === 'requirements' ||
+  route.query.view === 'changes' ||
+  route.query.view === 'acceptance'
+    ? route.query.view
+    : 'interview',
 )
 function addressId(value: unknown) {
   if (value === undefined) return undefined
@@ -121,7 +127,11 @@ function remember(sessionId?: string) {
     query: { ...route.query, session: sessionId },
   })
 }
-function switchView(next: View, target: ChangeTarget = {}, sessionId = selected.value) {
+function switchView(
+  next: View,
+  target: ChangeTarget | { runId?: string } = {},
+  sessionId = selected.value,
+) {
   if (busy.value) return
   const changed = view.value !== next
   if (!changed && next === 'interview') return
@@ -232,6 +242,13 @@ function saved(item: Project) {
           <button :aria-pressed="view === 'changes'" :disabled="busy" @click="switchView('changes')">
             <GitPullRequest :size="16" />变更申请
           </button>
+          <button
+            :aria-pressed="view === 'acceptance'"
+            :disabled="busy"
+            @click="switchView('acceptance')"
+          >
+            <ClipboardCheck :size="16" />接入验收
+          </button>
         </div>
         <div class="actions">
           <button
@@ -262,7 +279,9 @@ function saved(item: Project) {
     <div v-if="!writable" class="readonly" role="status">
       <TriangleAlert :size="18" />
       <div>
-        <p v-if="archived">项目已归档，访谈记录仍可查看。恢复项目后才能继续访谈、审核需求和处理变更。</p>
+        <p v-if="archived">
+          项目已归档，访谈记录仍可查看。恢复项目后才能继续访谈、审核需求、处理变更和发起验收。
+        </p>
         <p v-if="!scene">
           原场景第
           {{ project.scenarioRevision }}
@@ -272,8 +291,17 @@ function saved(item: Project) {
       <button v-if="!scene" class="link-btn" @click="refresh">重新检测</button>
     </div>
 
+    <AcceptanceBoard
+      v-if="view === 'acceptance'"
+      :project="project"
+      :available="!!scene"
+      :run-id="route.query.runId"
+      @report="switchView('acceptance', { runId: $event })"
+      @busy="busy = $event"
+      @refresh="refresh"
+    />
     <div
-      v-if="view !== 'interview' && (requirementId === 0 || requestId === 0)"
+      v-else-if="view !== 'interview' && (requirementId === 0 || requestId === 0)"
       class="panel page-message"
       role="alert"
     >
@@ -484,7 +512,7 @@ header,
   padding-inline: 13px;
 }
 .views button {
-  padding-inline: 12px;
+  padding-inline: 10px;
   font-weight: 550;
 }
 .workbench {
@@ -636,7 +664,7 @@ h2 {
     --overhead: 187px;
   }
 }
-@media (max-width: 1380px) {
+@media (max-width: 1510px) {
   .created {
     display: none;
   }
@@ -676,7 +704,7 @@ h2 {
     padding-inline: 4px;
   }
 }
-@media (min-width: 721px) and (max-width: 1280px) {
+@media (min-width: 721px) and (max-width: 1410px) {
   .actions span {
     display: none;
   }
@@ -693,7 +721,7 @@ h2 {
     gap: 8px;
   }
 }
-@media (min-width: 821px) and (max-width: 1060px) {
+@media (min-width: 721px) and (max-width: 1270px) {
   .summary {
     flex-wrap: wrap;
   }
@@ -860,13 +888,16 @@ h2 {
     font-size: 12px;
   }
 }
-@media (max-width: 410px) {
+@media (max-width: 485px) {
   .views button svg {
     display: none;
   }
   .views button {
+    flex: 1 1 auto;
     font-size: 13px;
   }
+}
+@media (max-width: 410px) {
   .summary img {
     display: none;
   }

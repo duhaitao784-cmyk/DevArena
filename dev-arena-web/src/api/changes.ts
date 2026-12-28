@@ -1,7 +1,7 @@
-import { isObject, requiredText } from './catalog'
+import { isObject, member, requiredText } from './catalog'
 import { positive, rows, timestamp } from './projects'
 import { ApiError, request } from './http'
-import { member, parseSource, parseVersion } from './requirements'
+import { parseSource, parseVersion } from './requirements'
 import { kindLabels, type Requirement } from '../requirements'
 import {
   decisionBody,

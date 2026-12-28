@@ -1,6 +1,13 @@
-import { isObject, requiredText } from './catalog'
+import { isObject, member, requiredText } from './catalog'
 import { ApiError, request } from './http'
-import { listMessages, positive, rows, timestamp, validSession } from './projects'
+import {
+  listMessages,
+  nonNegative as numberOf,
+  positive,
+  rows,
+  timestamp,
+  validSession,
+} from './projects'
 import {
   changeLabels,
   kindLabels,
@@ -23,15 +30,6 @@ function sessionKey(value: unknown) {
   if (typeof value !== 'string' || !validSession(value))
     throw new ApiError('CONVERSATION_NOT_FOUND', '会话编号无效，请返回访谈重新选择。')
   return value
-}
-
-function numberOf(value: unknown) {
-  return value === 0 ? 0 : positive(value)
-}
-
-export function member<T extends Record<string, string>>(options: T, value: unknown) {
-  if (typeof value !== 'string' || !Object.hasOwn(options, value)) throw new Error('未知类型或状态')
-  return value as keyof T
 }
 
 export function parseSource(raw: Record<string, unknown>): SourceReference {

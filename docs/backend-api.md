@@ -1,6 +1,6 @@
-# DevArena V1.1.4 后端接口索引
+# DevArena V1.1.5 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.4 接入已有的[需求变更与版本对比接口](change-requests.md)，后端接口与 V1.1.3 一致。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.5 的[接入验收页](../dev-arena-web/README.md#学员应用接入与自动验收)使用已有的[学员应用接入](integration.md)、[自动验收](acceptance.md)和[历史对比](acceptance-history.md)接口，后端接口与 V1.1.4 一致。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
 从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、82 条路由，含 55 个 GET、21 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 81 条。最后一条由学员应用回调，浏览器不应直接调用。
 

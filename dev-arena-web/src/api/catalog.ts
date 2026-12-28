@@ -32,6 +32,11 @@ export function requiredText(value: unknown): string {
   return value
 }
 
+export function member<T extends Record<string, string>>(options: T, value: unknown) {
+  if (typeof value !== 'string' || !Object.hasOwn(options, value)) throw new Error('未知类型或状态')
+  return value as keyof T
+}
+
 export function validId(value: string) {
   return /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(value)
 }

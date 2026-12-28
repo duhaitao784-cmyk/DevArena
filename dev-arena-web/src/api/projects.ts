@@ -44,6 +44,10 @@ export function positive(raw: unknown) {
   return raw
 }
 
+export function nonNegative(value: unknown) {
+  return value === 0 ? 0 : positive(value)
+}
+
 export function projectNumber(raw: string) {
   const id = Number(raw)
   if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(id)) {
