@@ -1,0 +1,38 @@
+{
+  "name": "dev-arena-web",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.16.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "test": "vitest run && node --test ../dev-arena-examples/web-client/chat.test.mjs",
+    "test:e2e": "playwright test",
+    "format:check": "prettier --check src tests scripts *.ts index.html",
+    "format": "prettier --write src tests scripts *.ts index.html"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.96.0",
+    "axios": "^1.23.0",
+    "element-plus": "^2.14.10",
+    "pinia": "^4.1.1",
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.19.0",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.5",
+    "yaml": "^2.9.1"
+  }
+}

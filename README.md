@@ -2,6 +2,24 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
+## 在浏览器里试问一句
+
+V1.1.0 新增 [Web 工作台](dev-arena-web/README.md)。先[启动本地演示](#启动本地演示)，再从仓库根目录打开另一个终端，使用 Node.js 24 运行以下命令。
+
+```powershell
+Set-Location .\dev-arena-web
+npm ci
+npm run dev
+```
+
+打开[场景大厅](http://localhost:5173/scenarios)，进入「自习室预约系统」，点击示例问题和「发送问题」。后端使用 `demo` 时，回答带有“【本地演示】”。如果后端 `.env` 已配置真实模型，可按[工作台启动指南](dev-arena-web/README.md#第一次启动)临时切换到 `demo`，避免消耗模型额度。
+
+![DevArena 场景大厅](docs/images/workspace-v1.1.0.png)
+
+工作台支持单轮试访。只启动前端也能看公开简介和管理收藏。连续追问、管理项目和回查消息可使用 [IDEA 请求示例](dev-arena-server/requests.http)和[后端接口](docs/backend-api.md)。
+
+## 后端训练流程
+
 当前 [Java 后端](dev-arena-server/) 支持[双角色采访](docs/agents.md)、[需求问答](docs/tools.md)、需求审核、变更追溯、导出清单和 [Agent 自动评测](docs/evaluations.md)。[接入本机学员应用](docs/integration.md)后，可以手动[联调自习室预约](docs/study-room.md)。[自习室自动验收](docs/acceptance.md)一次执行 15 项检查。可以在[验收历史](docs/acceptance-history.md)中对比两次报告，查看修复、退化及清理结果。
 
 还可以[按已确认需求查看验收结果](docs/coverage.md)。例如，把“可提前预约的日期范围”关联到预约窗口末日和超出窗口两项检查，就能追溯这条需求在哪一轮通过、失败或被阻塞。未分配用例的需求单独列出。
@@ -22,7 +40,7 @@ DevArena 是一个软件工程实战平台。你扮演开发者，分别采访�
 
 ## 后端验收与联调
 
-V1.0.8 支持[浏览器直接调用后端](docs/web-integration.md)。本机网页使用 `http://localhost:5173` 或 `http://127.0.0.1:5173` 时无需改配置。用[流式聊天示例](dev-arena-examples/web-client/chat.mjs)可以逐段显示回答、读取会话编号和处理断线。使用其他端口时，在后端 `.env` 中设置 `DEVARENA_CORS_ALLOWED_ORIGINS` 并重启。
+V1.0.8 支持[浏览器直接调用后端](docs/web-integration.md)。工作台默认使用同源代理。自建网页跨域直连后端时，`http://localhost:5173` 和 `http://127.0.0.1:5173` 默认可用。其他来源需在后端 `.env` 中设置 `DEVARENA_CORS_ALLOWED_ORIGINS` 并重启。用[流式聊天示例](dev-arena-examples/web-client/chat.mjs)可以逐段显示回答、读取会话编号和处理断线。
 
 V1.0.7 新增[首轮重试保护](docs/projects.md#first-turn)。客户端提前保留 `sessionId` 并发送 `firstTurnOnly: true`，即可在失败后找回原项目。首轮已经提交时，重发请求不会再次生成或保存回答。可用 `demo,mysql` 在 IDEA 中运行 [8 步重试练习](dev-arena-server/chat-retry.http)。
 

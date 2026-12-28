@@ -1,0 +1,53 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { LayoutGrid, Star, History, Bot, BookOpen } from '@lucide/vue'
+import LibraryView from './views/LibraryView.vue'
+
+export const navigation = [
+  {
+    title: '训练空间',
+    links: [
+      { name: 'scenarios', label: '场景大厅', icon: LayoutGrid },
+      { name: 'favorites', label: '我的收藏', icon: Star },
+      { name: 'recent', label: '最近访问', icon: History },
+    ],
+  },
+  {
+    title: '资源中心',
+    links: [
+      { name: 'agents', label: 'AI 角色', icon: Bot },
+      { name: 'guide', label: '使用指南', icon: BookOpen },
+    ],
+  },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', redirect: { name: 'scenarios' } },
+    { path: '/scenarios', name: 'scenarios', component: LibraryView, props: { shelf: 'scenarios' } },
+    { path: '/favorites', name: 'favorites', component: LibraryView, props: { shelf: 'favorites' } },
+    { path: '/recent', name: 'recent', component: LibraryView, props: { shelf: 'recent' } },
+    {
+      path: '/scenarios/:id',
+      name: 'detail',
+      component: () => import('./views/ScenarioView.vue'),
+      props: true,
+    },
+    { path: '/agents', name: 'agents', component: () => import('./views/AgentsView.vue') },
+    { path: '/guide', name: 'guide', component: () => import('./views/GuideView.vue') },
+    { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue') },
+  ],
+  scrollBehavior: (to, from, savedPosition) =>
+    savedPosition || (to.path === from.path ? false : { top: 0 }),
+})
+
+export function pageTitle(name: unknown) {
+  if (name === 'detail') return '场景详情'
+  return (
+    navigation.flatMap((item) => item.links).find((item) => item.name === name)?.label ?? '页面不存在'
+  )
+}
+router.afterEach((to) => {
+  document.title = `${pageTitle(to.name)} · DevArena`
+})
+export default router

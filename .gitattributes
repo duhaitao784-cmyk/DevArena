@@ -7,3 +7,7 @@
 *.yaml text eol=lf
 mvnw text eol=lf
 *.cmd text eol=crlf
+dev-arena-examples/web-client/chat.d.mts text eol=lf
+dev-arena-web/** text=auto eol=lf
+*.webp binary
+*.png binary

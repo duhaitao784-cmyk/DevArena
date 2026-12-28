@@ -1,0 +1,51 @@
+import { Bot, ClipboardCheck, MessagesSquare, ScanSearch } from '@lucide/vue'
+
+export const version = __APP_VERSION__
+export const repository = 'https://github.com/duhaitao784-cmyk/DevArena'
+
+export const scenes = {
+  'study-room': {
+    cover: '/scenarios/study-room.webp',
+    person: '王经理',
+    role: '自习室店主',
+    question: '平时顾客是怎么预约座位的？',
+  },
+  'tea-shop': {
+    cover: '/scenarios/tea-shop.webp',
+    person: '林店长',
+    role: '茶饮店店长',
+    question: '如果顾客想取消订单，店里怎么处理？',
+  },
+}
+
+export function scenePresentation(id: string) {
+  return Object.hasOwn(scenes, id)
+    ? scenes[id as keyof typeof scenes]
+    : {
+        cover: '/arena.webp',
+        person: 'AI 甲方',
+        role: '业务负责人',
+        question: '您最希望这个系统解决什么问题？',
+      }
+}
+
+export const agentIcon = (id: string) => {
+  switch (id) {
+    case 'client':
+      return MessagesSquare
+    case 'requirement-analyst':
+      return ScanSearch
+    case 'project-reviewer':
+      return ClipboardCheck
+    default:
+      return Bot
+  }
+}
+
+export const capabilityLabels: Record<string, string> = {
+  CHAT: '业务问答',
+  STREAM_CHAT: '流式访谈',
+  EXTRACT_REQUIREMENTS: '提取需求',
+  ASK_REQUIREMENTS: '需求问答',
+  REVIEW_PROJECT: '项目评审',
+}

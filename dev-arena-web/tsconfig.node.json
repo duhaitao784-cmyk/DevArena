@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "*.config.ts",
+    "scripts/**/*.ts",
+    "tests/e2e/**/*.ts"
+  ]
+}
