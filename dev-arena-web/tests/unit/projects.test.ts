@@ -6,11 +6,14 @@ import {
   projectNumber,
   projectsDisabled,
   saveProject,
+  saveConversationTitle,
+  getConversation,
   validSession,
   type Project,
+  type SavedMessage,
 } from '../../src/api/projects'
 import { ApiError } from '../../src/api/http'
-import { projectScene } from '../../src/projects'
+import { projectScene, completeHistory, containsExchange } from '../../src/projects'
 
 const record: Project = {
   id: 7,
@@ -66,6 +69,49 @@ describe('项目契约', () => {
     await expect(
       saveProject({ type: 'rename', project: record }, '长'.repeat(129), ''),
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+  })
+})
+
+describe('访谈记录', () => {
+  const recent: SavedMessage[] = [
+    { id: 9, sequenceNo: 3, role: 'USER', content: '周末呢？', createdAt: record.createdAt },
+    { id: 11, sequenceNo: 4, role: 'ASSISTANT', content: '照常营业。', createdAt: record.createdAt },
+  ]
+  it('未加载完的窗口从奇数问题开始，读到最早处后必须从 1 开始', () => {
+    expect(completeHistory([], false)).toBe(true)
+    expect(completeHistory([], true)).toBe(false)
+    expect(completeHistory(recent, true)).toBe(true)
+    expect(completeHistory(recent, false)).toBe(false)
+    expect(completeHistory(recent.slice(1), true)).toBe(false)
+    expect(completeHistory([{ ...recent[0]!, sequenceNo: 2 }, recent[1]!], true)).toBe(false)
+  })
+  it('拒绝页间跳号、重复消息和角色错位', () => {
+    const first = recent.map((m, i) => ({ ...m, id: i + 1, sequenceNo: i + 1 }))
+    expect(completeHistory([...first, ...recent], false)).toBe(true)
+    expect(
+      completeHistory([...first, ...recent.map((m) => ({ ...m, sequenceNo: m.sequenceNo + 2 }))], false),
+    ).toBe(false)
+    expect(completeHistory([...first, ...recent.map((m) => ({ ...m, id: 2 }))], false)).toBe(false)
+    expect(completeHistory([recent[0]!, { ...recent[1]!, role: 'USER' }], true)).toBe(false)
+  })
+  it('核对完成的流时必须同时匹配问题与完整回答，断流只用问题找回整轮', () => {
+    expect(containsExchange(recent, '周末呢？', '照常营业。')).toBe(true)
+    expect(containsExchange(recent, '周末呢？', '照常')).toBe(false)
+    expect(containsExchange(recent, '周末呢？')).toBe(true)
+    expect(containsExchange(recent, '不同的问题')).toBe(false)
+    expect(containsExchange(recent.slice(0, 1), '周末呢？')).toBe(false)
+  })
+  it('发出请求前拦截无效名称和会话编号', async () => {
+    for (const name of ['   ', '过'.repeat(161)])
+      await expect(saveConversationTitle(7, name)).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+    for (const id of ['', 'a/b', '../bad', 'x'.repeat(65)]) {
+      await expect(saveConversationTitle(7, '服务时间', id)).rejects.toMatchObject({
+        code: 'CONVERSATION_NOT_FOUND',
+      })
+      await expect(getConversation(7, id, new AbortController().signal)).rejects.toMatchObject({
+        code: 'CONVERSATION_NOT_FOUND',
+      })
+    }
   })
 })
 

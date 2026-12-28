@@ -134,6 +134,90 @@ class ProjectChatIT extends MySqlIntegrationTestSupport {
     }
 
     @Test
+    void conversationDetailPagesBackwardsWithoutChangingForwardHistory() throws Exception {
+        var session = sessions.resolve(UUID.randomUUID().toString(), "study-room");
+        String path = PROJECTS + "/" + session.projectId() + "/conversations/" + session.sessionId();
+        var empty = read(path);
+        assertThat(empty.get("messages").size()).isZero();
+        assertThat(empty.get("hasEarlier").asBoolean()).isFalse();
+        for (int n = 1; n <= 21; n++) {
+            store.save(store.load(session), "问题 " + n, "回复 " + n);
+        }
+        var page = read(path);
+        assertThat(page.at("/conversation/sessionId").asString()).isEqualTo(session.sessionId());
+        assertThat(page.at("/conversation/projectId").asLong()).isEqualTo(session.projectId());
+        assertThat(page.at("/conversation/title").asString()).isEqualTo("问题 1");
+        assertThat(page.get("hasEarlier").asBoolean()).isTrue();
+        assertThat(page.get("messages").size()).isEqualTo(40);
+        assertThat(page.at("/messages/0/sequenceNo").asLong()).isEqualTo(3);
+        assertThat(page.at("/messages/39/content").asString()).isEqualTo("回复 21");
+        store.save(store.load(session), "新问题", "新回复");
+        var previous = read(path + "?before=3&limit=2");
+        assertThat(previous.get("hasEarlier").asBoolean()).isFalse();
+        assertThat(previous.get("messages")).isEqualTo(read(path + "/messages?limit=2"));
+        assertThat(read(path + "?before=1").get("messages").size()).isZero();
+        assertThat(read(path + "?limit=2").get("messages")).isEqualTo(read(path + "/messages?after=42"));
+        for (String query : List.of("?before=0", "?before=-1", "?limit=0", "?limit=101")) {
+            mvc.perform(get(path + query)).andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void firstCompleteTurnSuggestsAShortTitleAndNeverReplacesAManualOne() throws Exception {
+        long id = createProject("study-room");
+        String list = PROJECTS + "/" + id + "/conversations";
+        String question = "  预约\n\t" + "位".repeat(24) + "📖是否要实名？  ";
+        var response = postJson(CHAT, Map.of("projectId", id, "message", question), 200);
+        String path = list + "/" + response.get("sessionId").asString();
+        assertThat(read(path).at("/conversation/title").asString()).isEqualTo("预约 " + "位".repeat(24) + "📖…");
+        assertThat(read(path).at("/messages/0/content").asString()).isEqualTo(question);
+
+        var named = postJson(list, Map.of("title", "开门时间"), 201).get("sessionId").asString();
+        postJson(CHAT, Map.of("sessionId", named, "message", "几点开门？"), 200);
+        assertThat(read(list + "/" + named).at("/conversation/title").asString()).isEqualTo("开门时间");
+        var session = sessions.resolve(UUID.randomUUID().toString(), "study-room");
+        var turn = store.load(session);
+        String current = PROJECTS + "/" + session.projectId() + "/conversations/" + session.sessionId();
+        mvc.perform(patch(current).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(
+                        Map.of("title", "生成期间手动设置")))).andExpect(status().isOk());
+        store.save(turn, "随后提交", "保留名称");
+        assertThat(read(current).at("/conversation/title").asString()).isEqualTo("生成期间手动设置");
+    }
+
+    @Test
+    void renamingIsScopedToAWritableProjectAndPreservesHistoryAndExtractionProgress() throws Exception {
+        var session = sessions.resolve(UUID.randomUUID().toString(), "study-room");
+        store.save(store.load(session), "要预约吗？", "需要。");
+        jdbc.update("UPDATE conversation SET extracted_through = 2 WHERE id = ?", session.conversationId());
+        String suffix = "/conversations/" + session.sessionId();
+        String path = PROJECTS + "/" + session.projectId() + suffix;
+        String other = PROJECTS + "/" + createProject("study-room") + suffix;
+        var original = read(path);
+        int calls = provider.requestCount();
+        for (String invalid : List.of("{}", "{\"title\":null}", "{\"title\":\"  \"}",
+                json.writeValueAsString(Map.of("title", "甲".repeat(161))))) {
+            mvc.perform(patch(path).contentType(MediaType.APPLICATION_JSON).content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
+        var body = json.writeValueAsBytes(Map.of("title", "  到店流程  "));
+        mvc.perform(get(other)).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CONVERSATION_NOT_FOUND"));
+        mvc.perform(patch(other).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CONVERSATION_NOT_FOUND"));
+        assertThat(read(path)).isEqualTo(original);
+        mvc.perform(patch(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionId").value(session.sessionId()))
+                .andExpect(jsonPath("$.title").value("到店流程"));
+        update(session.projectId(), Map.of("status", "ARCHIVED"));
+        mvc.perform(patch(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROJECT_ARCHIVED"));
+        assertThat(read(path).at("/conversation/title").asString()).isEqualTo("到店流程");
+        assertThat(read(path).get("messages")).isEqualTo(original.get("messages"));
+        assertThat(jdbc.queryForObject("SELECT extracted_through FROM conversation WHERE id = ?",
+                Long.class, session.conversationId())).isEqualTo(2L);
+        assertThat(provider.requestCount()).isEqualTo(calls);
+    }
+
+    @Test
     void legacyChatCreatesOneProjectAndSavesBothProtocolsAsCompleteExchanges() throws Exception {
         String question = "怎么预约？📚 {seatCount}";
         var first = postJson(CHAT, Map.of("message", question), 200);
@@ -203,6 +287,7 @@ class ProjectChatIT extends MySqlIntegrationTestSupport {
                 .contains("林店长", "event:done");
         assertThat(provider.lastRequest()).isSameAs(previous);
         assertThat(read(path).size()).isZero();
+        assertThat(read(PROJECTS + "/" + bound.projectId() + "/conversations").at("/0/title").isNull()).isTrue();
         postJson(CHAT, Map.of("sessionId", id, "message", "重新聊"), 200);
         assertThat(provider.lastRequest().get("messages").size()).isEqualTo(2);
         assertThat(read(path).size()).isEqualTo(2);

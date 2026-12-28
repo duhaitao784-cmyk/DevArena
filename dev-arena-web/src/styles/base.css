@@ -269,6 +269,19 @@ svg.lucide {
 .el-message {
   max-width: calc(100vw - 32px);
 }
+.el-message--success {
+  --el-message-text-color: var(--success);
+  --el-message-bg-color: var(--success-soft);
+}
+.el-message--info {
+  --el-message-text-color: var(--text);
+  --el-message-bg-color: var(--canvas);
+  --el-message-border-color: var(--border);
+}
+.el-message--warning {
+  --el-message-text-color: var(--warning);
+  --el-message-bg-color: var(--warning-soft);
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

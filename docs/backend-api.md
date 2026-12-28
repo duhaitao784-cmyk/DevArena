@@ -1,8 +1,8 @@
-# DevArena V1.1.1 后端接口索引
+# DevArena V1.1.2 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.1 保留现有路由，增加[项目列表的名称和场景筛选](projects.md)。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.2 新增[会话详情和改名](projects.md#会话详情与双向翻页)，保留原有的增量消息接口。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
-从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、79 条路由，含 53 个 GET、21 个 POST、2 个 PUT、2 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 78 条。最后一条由学员应用回调，浏览器不应直接调用。
+从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、81 条路由，含 54 个 GET、21 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 80 条。最后一条由学员应用回调，浏览器不应直接调用。
 
 - **通用** 支持内存和 MySQL。可用角色、场景能力、演练执行权限随配置变化，以响应为准。
 - **内存** 仅用于未启用 `mysql` 时的本地执行记录。启动 `mysql` 后查询要带项目路径，否则返回 400。
@@ -41,7 +41,7 @@
 | `POST /api/v1/chat` | 同步采访 | 通用 | [requests · 1](../dev-arena-server/requests.http#L7) |
 | `POST /api/v1/chat/stream` | 流式采访（SSE） | 通用 | [requests · 2](../dev-arena-server/requests.http#L17) |
 
-## 项目、会话与采访工作流（8）
+## 项目、会话与采访工作流（10）
 
 [ProjectController](../dev-arena-server/src/main/java/com/devarena/project/controller/ProjectController.java) · [ConversationController](../dev-arena-server/src/main/java/com/devarena/conversation/controller/ConversationController.java) · [WorkflowController](../dev-arena-server/src/main/java/com/devarena/orchestration/controller/WorkflowController.java)
 
@@ -52,6 +52,8 @@
 | `PATCH /api/v1/projects/{projectId}` | 改名、归档或恢复 | MySQL | [projects · 10](../dev-arena-server/projects.http#L68) |
 | `POST /api/v1/projects` | 新建练习 | MySQL | [projects · 1](../dev-arena-server/projects.http#L6) |
 | `GET /api/v1/projects/{projectId}/conversations` | 会话列表 | MySQL | [projects · 9](../dev-arena-server/projects.http#L65) |
+| `GET /api/v1/projects/{projectId}/conversations/{sessionId}` | 会话详情、最近消息和更早记录 | MySQL | [projects · 16](../dev-arena-server/projects.http#L109)、[17](../dev-arena-server/projects.http#L117) |
+| `PATCH /api/v1/projects/{projectId}/conversations/{sessionId}` | 重命名会话 | MySQL | [projects · 15](../dev-arena-server/projects.http#L101) |
 | `GET /api/v1/projects/{projectId}/conversations/{sessionId}/messages` | 按序号增量查消息 | MySQL | [projects · 4](../dev-arena-server/projects.http#L43) |
 | `POST /api/v1/projects/{projectId}/conversations` | 新建会话 | MySQL | [projects · 2](../dev-arena-server/projects.http#L20) |
 | `POST /api/v1/workflows/interview` | 联合采访与需求提取 | MySQL | [agents · 4](../dev-arena-server/agents.http#L15) |

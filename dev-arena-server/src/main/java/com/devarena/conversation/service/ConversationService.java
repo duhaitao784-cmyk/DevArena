@@ -10,6 +10,9 @@ import com.devarena.conversation.entity.Conversation;
 import com.devarena.conversation.mapper.ChatMessageMapper;
 import com.devarena.conversation.mapper.ConversationMapper;
 import com.devarena.conversation.model.ChatSession;
+import com.devarena.conversation.vo.ConversationDetailResponse;
+import com.devarena.conversation.vo.ConversationResponse;
+import com.devarena.conversation.vo.MessageResponse;
 import com.devarena.project.entity.Project;
 import com.devarena.project.service.ProjectService;
 import com.devarena.scenario.model.Scenario;
@@ -58,6 +61,26 @@ public class ConversationService {
             throw new ApiException(HttpStatus.NOT_FOUND, "CONVERSATION_NOT_FOUND", "项目中没有该会话");
         }
         return conversation;
+    }
+
+    @Transactional
+    public Conversation rename(long projectId, String sessionId, String title) {
+        projects.lockWritable(projectId);
+        var conversation = get(projectId, sessionId);
+        conversations.rename(conversation.getId(), title.strip());
+        projects.touch(projectId);
+        return conversations.selectById(conversation.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public ConversationDetailResponse detail(long projectId, String sessionId, Long before, int limit) {
+        var conversation = get(projectId, sessionId);
+        // 从最新一条往前多取一条判断是否还有更早记录，返回时保持正序。
+        var rows = before == null ? messages.latest(conversation.getId(), limit + 1)
+                : messages.listBefore(conversation.getId(), before, limit + 1);
+        var page = rows.subList(0, Math.min(limit, rows.size())).reversed();
+        return new ConversationDetailResponse(ConversationResponse.from(conversation),
+                page.stream().map(MessageResponse::from).toList(), rows.size() > limit);
     }
 
     public List<ChatMessage> messages(long projectId, String sessionId, long after, int limit) {

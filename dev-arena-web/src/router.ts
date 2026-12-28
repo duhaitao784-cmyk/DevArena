@@ -51,7 +51,7 @@ const router = createRouter({
 
 export function pageTitle(name: unknown) {
   if (name === 'detail') return '场景详情'
-  if (name === 'project') return '项目详情'
+  if (name === 'project') return '访谈工作台'
   return (
     navigation.flatMap((item) => item.links).find((item) => item.name === name)?.label ?? '页面不存在'
   )

@@ -20,8 +20,15 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
             """)
     List<Conversation> listRecent(long projectId, int offset, int limit);
 
-    @Update("UPDATE conversation SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = #{id}")
-    void touch(long id);
+    @Update("UPDATE conversation SET title = #{title}, updated_at = CURRENT_TIMESTAMP(3) WHERE id = #{id}")
+    void rename(long id, String title);
+
+    // 模型回答期间也可能有人改名。保存问答时只补空标题，绝不回写旧的提取进度。
+    @Update("""
+            UPDATE conversation SET title = COALESCE(title, #{firstTitle}), updated_at = CURRENT_TIMESTAMP(3)
+            WHERE id = #{id}
+            """)
+    void touch(long id, String firstTitle);
 
     // 比较原进度，防止两个后端重复提交同一批结果。提取操作不改变会话列表排序。
     @Update("""

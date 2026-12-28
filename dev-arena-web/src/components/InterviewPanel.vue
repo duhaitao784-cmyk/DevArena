@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, ref } from 'vue'
 import {
   Check,
   Copy,
@@ -13,46 +13,22 @@ import {
 import { ElMessage } from 'element-plus'
 import { scenePresentation } from '../content'
 import type { Scenario } from '../api/catalog'
-import { ApiError, apiError } from '../api/http'
-import { interview } from '../api/interview'
+import { newSessionId, useInterviewStream } from '../composables/useInterviewStream'
 import { useCatalog } from '../stores/catalog'
 import PixelAvatar from './PixelAvatar.vue'
 
-const props = defineProps<{
-  scene: Scenario
-  project?: { id: number; sessionId?: string; hasHistory: boolean }
-}>()
-const emit = defineEmits<{
-  busy: [value: boolean]
-  finished: [id: string]
-  review: [id: string]
-  refresh: []
-}>()
+const props = defineProps<{ scene: Scenario }>()
 const catalog = useCatalog()
 const contact = computed(() => scenePresentation(props.scene.id))
 const question = ref('')
 const prompt = ref<HTMLTextAreaElement>()
-const answer = ref('')
-const sessionId = ref(props.project?.sessionId ?? '')
-const projectId = ref(props.project ? String(props.project.id) : '')
-const executionId = ref('')
-const phase = ref<'ready' | 'streaming' | 'done' | 'failed'>('ready')
-const problem = shallowRef<ApiError>()
-const busy = computed(() => phase.value === 'streaming')
+const sessionId = ref('')
+const projectId = ref('')
+const { answer, executionId, streaming: busy, problem, run, stop, reset: clear } = useInterviewStream()
 const committed = computed(() => problem.value?.code === 'FIRST_TURN_ALREADY_COMMITTED')
-const stale = computed(
-  () =>
-    !!props.project &&
-    [
-      'PROJECT_ARCHIVED',
-      'PROJECT_SCENARIO_UNAVAILABLE',
-      'PROJECT_NOT_FOUND',
-      'WRONG_SESSION',
-      'SESSION_PROJECT_MISMATCH',
-    ].includes(problem.value?.code ?? ''),
+const phase = computed(() =>
+  busy.value ? 'streaming' : problem.value ? 'failed' : answer.value ? 'done' : 'ready',
 )
-const canRetry = computed(() => !props.project?.hasHistory && !committed.value && !stale.value)
-let active: AbortController | undefined
 
 function fillExample() {
   question.value = contact.value.question
@@ -61,73 +37,28 @@ function fillExample() {
 
 function reset() {
   if (busy.value) return
-  phase.value = 'ready'
-  question.value = answer.value = sessionId.value = projectId.value = executionId.value = ''
-  problem.value = undefined
-}
-
-function newSessionId() {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  // 非 HTTPS 的局域网开发地址可能没有 randomUUID。
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  clear()
+  question.value = sessionId.value = projectId.value = ''
 }
 
 async function send() {
   if (
     !question.value.trim() ||
     busy.value ||
-    (phase.value === 'failed' && !canRetry.value) ||
+    committed.value ||
     !catalog.online ||
     phase.value === 'done'
   )
     return
   sessionId.value ||= newSessionId()
-  phase.value = 'streaming'
-  emit('busy', true)
-  answer.value = ''
-  problem.value = undefined
-  const controller = new AbortController()
-  active = controller
-  const timeout = window.setTimeout(() => controller.abort('timeout'), 120_000)
-  try {
-    const reply = await interview(
-      {
-        sessionId: sessionId.value,
-        message: question.value.trim(),
-        scenarioId: props.scene.id,
-        projectId: props.project?.id,
-      },
-      {
-        signal: controller.signal,
-        hasHistory: props.project?.hasHistory,
-        onHeaders(headers) {
-          if (!props.project) projectId.value = headers.get('X-Project-Id') || projectId.value
-          executionId.value = headers.get('X-Execution-Id') || ''
-        },
-        onDelta(text) {
-          answer.value += text
-        },
-      },
-    )
-    answer.value = reply.content
-    if (!projectId.value && reply.projectId != null) projectId.value = String(reply.projectId)
-    phase.value = 'done'
-    if (props.project) emit('finished', sessionId.value)
-  } catch (error) {
-    const expired = controller.signal.reason === 'timeout'
-    problem.value = controller.signal.aborted
-      ? new ApiError(
-          expired ? 'TIMEOUT' : 'CANCELED',
-          expired ? '等待回答超时，请核对执行记录。' : '已停止接收，回答可能尚未保存。',
-        )
-      : apiError(error)
-    phase.value = 'failed'
-  } finally {
-    window.clearTimeout(timeout)
-    active = undefined
-    emit('busy', false)
-  }
+  const reply = await run(
+    { sessionId: sessionId.value, message: question.value.trim(), scenarioId: props.scene.id },
+    false,
+    (headers) => {
+      projectId.value = headers.get('X-Project-Id') || projectId.value
+    },
+  )
+  if (!projectId.value && reply?.projectId != null) projectId.value = String(reply.projectId)
 }
 
 async function copyIds() {
@@ -141,21 +72,17 @@ async function copyIds() {
     ElMessage.info('浏览器不允许复制，请展开编号手动复制。')
   }
 }
-
-onBeforeUnmount(() => active?.abort())
 </script>
 
 <template>
-  <section class="panel trial" :aria-label="project ? '项目访谈' : '单轮试访'">
+  <section class="panel trial" aria-label="单轮试访">
     <header>
       <PixelAvatar :kind="scene.id" />
       <div>
         <h2>{{ contact.person }}</h2>
         <span class="muted">AI 甲方 · {{ contact.role }}</span>
       </div>
-      <span class="trial-label">{{
-        project ? (project.hasHistory ? '继续访谈' : '首次提问') : '单轮试访'
-      }}</span>
+      <span class="trial-label">单轮试访</span>
     </header>
     <div v-if="!catalog.online && phase === 'ready'" class="offline">
       <WifiOff :size="26" />
@@ -166,8 +93,8 @@ onBeforeUnmount(() => active?.abort())
       </button>
     </div>
     <form v-else-if="phase === 'ready'" @submit.prevent="send">
-      <label for="question">{{ project?.hasHistory ? '接下来想追问什么？' : '你想先了解什么？' }}</label>
-      <button v-if="!project?.hasHistory" type="button" class="sample" @click="fillExample">
+      <label for="question">你想先了解什么？</label>
+      <button type="button" class="sample" @click="fillExample">
         <MessageCircle :size="16" /><span>{{ contact.question }}</span>
       </button>
       <div class="composer">
@@ -188,10 +115,7 @@ onBeforeUnmount(() => active?.abort())
           </button>
         </div>
       </div>
-      <p v-if="project" class="hint">
-        完整问答将保存在本项目中。使用真实模型会消耗额度，追问时会发送最近的对话上下文。
-      </p>
-      <p v-else class="hint">
+      <p class="hint">
         本次只试访一轮。使用真实模型会消耗额度，启用 MySQL 时还会创建练习并保存完整问答。
       </p>
     </form>
@@ -208,52 +132,36 @@ onBeforeUnmount(() => active?.abort())
       </div>
       <div class="trial-actions">
         <span v-if="phase === 'done'" class="complete" role="status"><Check :size="16" />已完成</span>
-        <button v-if="busy" class="btn" @click="active?.abort()"><Square :size="13" />停止接收</button>
+        <button v-if="busy" class="btn" @click="stop"><Square :size="13" />停止接收</button>
         <template v-else>
           <button
-            v-if="problem && canRetry"
+            v-if="problem && !committed"
             class="btn primary"
             :disabled="!catalog.online"
             @click="send"
           >
             用原会话重试
           </button>
-          <template v-if="project">
-            <button v-if="stale" class="btn" @click="$emit('refresh')">刷新项目</button>
-            <button
-              v-else
-              class="btn"
-              :class="{ primary: !problem }"
-              @click="$emit('review', sessionId)"
-            >
-              {{ problem ? '核对会话记录' : '继续访谈' }}
-            </button>
-          </template>
-          <template v-else>
-            <button class="btn" @click="reset">重新试访</button>
-            <RouterLink
-              v-if="projectId && /^[1-9][0-9]*$/.test(projectId)"
-              class="btn primary"
-              :to="{ name: 'project', params: { id: projectId }, query: { session: sessionId } }"
-              >进入项目</RouterLink
-            >
-          </template>
+          <button class="btn" @click="reset">重新试访</button>
+          <RouterLink
+            v-if="projectId && /^[1-9][0-9]*$/.test(projectId)"
+            class="btn primary"
+            :to="{ name: 'project', params: { id: projectId }, query: { session: sessionId } }"
+            >进入项目</RouterLink
+          >
         </template>
       </div>
       <details class="identifiers">
-        <summary>{{ project ? '访谈编号' : '试访编号' }}</summary>
+        <summary>试访编号</summary>
         <p>会话 {{ sessionId }}</p>
         <p v-if="projectId">项目 {{ projectId }}</p>
         <p v-if="executionId">执行 {{ executionId }}</p>
         <button class="link-btn" @click="copyIds"><Copy :size="14" />复制编号</button>
       </details>
-      <p v-if="project && problem && !stale" class="hint">
-        {{ canRetry ? '首轮重试会沿用原问题和会话编号。' : '请先核对已保存的消息，避免重复提问。' }}
-      </p>
-      <p class="hint" v-else-if="!project && committed">
+      <p class="hint" v-if="committed">
         服务器已保存首轮回答。请用试访编号回查记录，重新试访会创建新会话。
       </p>
-      <p class="hint" v-else-if="!project && problem">
+      <p class="hint" v-else-if="problem">
         重试将沿用原问题和会话编号。重新试访会使用新编号，请先核对已保存的记录。
       </p>
     </div>

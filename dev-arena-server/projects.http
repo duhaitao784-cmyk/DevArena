@@ -96,3 +96,22 @@ Content-Type: application/json
 ### 14. 按项目名称片段、场景和状态组合查询，先筛选再分页
 GET {{baseUrl}}/projects?status=ACTIVE&scenarioId=study-room&q=预约&offset=0&limit=10
 Accept: application/json
+
+### 15. 给原会话改名。问答、会话 ID 和需求提取进度保持不变
+PATCH {{baseUrl}}/projects/{{devArenaProjectId}}/conversations/{{devArenaSessionId}}
+Content-Type: application/json
+
+{
+  "title": "预约流程与重复预约"
+}
+
+### 16. 打开会话，取最近一轮。完成上面的两轮采访后应返回序号 3、4
+GET {{baseUrl}}/projects/{{devArenaProjectId}}/conversations/{{devArenaSessionId}}?limit=2
+
+> {%
+    client.assert(response.status === 200 && response.body.messages.length === 2, "未读到最近一轮");
+    client.global.set("devArenaBefore", String(response.body.messages[0].sequenceNo));
+%}
+
+### 17. 从当前页第一条向前翻页，不含该条。未额外追问时应返回序号 1、2
+GET {{baseUrl}}/projects/{{devArenaProjectId}}/conversations/{{devArenaSessionId}}?before={{devArenaBefore}}&limit=2

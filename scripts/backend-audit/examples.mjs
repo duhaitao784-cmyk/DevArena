@@ -58,6 +58,13 @@ function checkResults(name, rows) {
             assert.deepEqual(rows[6].map(m => m.sequenceNo), [3, 4]);
             assert.equal(rows[12].length, 4);
             assert.equal(rows[13].status, 'ACTIVE');
+            assert.equal(rows[15].sessionId, rows[2].sessionId);
+            assert.equal(rows[15].title, '预约流程与重复预约');
+            assert.deepEqual(rows[16].conversation, rows[15]);
+            assert.deepEqual(rows[16].messages, rows[6]);
+            assert.equal(rows[16].hasEarlier, true);
+            assert.deepEqual(rows[17].messages, rows[4]);
+            assert.equal(rows[17].hasEarlier, false);
             break;
         case 'requirements': {
             const source = rows[4].find(m => m.id === rows[7].sourceMessageId);

@@ -24,4 +24,10 @@ public interface ChatMessageMapper extends BaseMapper<ChatMessage> {
             ORDER BY sequence_no DESC LIMIT #{limit}
             """)
     List<ChatMessage> latest(long conversationId, int limit);
+
+    @Select("""
+            SELECT * FROM message WHERE conversation_id = #{conversationId} AND sequence_no < #{before}
+            ORDER BY sequence_no DESC LIMIT #{limit}
+            """)
+    List<ChatMessage> listBefore(long conversationId, long before, int limit);
 }

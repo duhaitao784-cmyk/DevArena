@@ -5,7 +5,7 @@ import {
 } from '../../../dev-arena-examples/web-client/chat.mjs'
 import { apiOrigin, ApiError } from './http'
 
-interface InterviewRequest {
+export interface InterviewRequest {
   scenarioId: string
   sessionId: string
   message: string
@@ -28,7 +28,19 @@ export async function interview(
       request.projectId && hasHistory ? request : { ...request, firstTurnOnly: true },
       {
         signal,
-        onOpen: onHeaders,
+        onOpen(headers) {
+          // 在显示首个分片前先检查可见的绑定信息，结束事件仍需独立校验。
+          const session = headers.get('X-Session-Id')
+          const project = headers.get('X-Project-Id')
+          if (
+            (session !== null && session !== request.sessionId) ||
+            (project !== null &&
+              request.projectId !== undefined &&
+              project !== String(request.projectId))
+          )
+            throw new ApiError('WRONG_SESSION', '响应头中的会话或项目不匹配，请检查执行记录。')
+          onHeaders?.(headers)
+        },
         onDelta,
       },
     )

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -20,6 +21,7 @@ import {
   getProject,
   listConversations,
   projectNumber,
+  type Conversation,
   type Project,
   type ProjectEdit,
 } from '../api/projects'
@@ -37,6 +39,7 @@ const catalog = useCatalog()
 const route = useRoute()
 const router = useRouter()
 const edit = shallowRef<ProjectEdit>()
+const expanded = ref(false)
 const busy = ref(false)
 const {
   data: project,
@@ -65,9 +68,22 @@ const {
   () => (projectId.value ? { id: projectId.value, offset: offset.value } : undefined),
   (query, signal) => listConversations(query.id, query.offset, size + 1, signal),
 )
-const sessions = computed(() => conversations.value?.slice(0, size) ?? [])
+// 草稿随项目页面销毁，不把访谈正文放进浏览器存储。
+const drafts = reactive(new Map<string, string>())
+const draft = computed({
+  get: () => drafts.get(selected.value ?? '') ?? '',
+  set(value: string) {
+    const key = selected.value ?? ''
+    if (value) drafts.set(key, value)
+    else drafts.delete(key)
+  },
+})
+const sessions = shallowRef<Conversation[]>([])
+const listed = computed(() => sessions.value.find((row) => row.sessionId === selected.value))
 watch(conversations, (rows) => {
-  if (!rows || panel.value) return
+  if (!rows) return
+  sessions.value = rows.slice(0, size)
+  if (panel.value) return
   selected.value ??= rows[0]?.sessionId
   panel.value = { sessionId: selected.value, key: ++nextKey }
 })
@@ -87,11 +103,17 @@ function remember(sessionId?: string) {
 }
 function selectSession(sessionId?: string) {
   if (busy.value) return
+  expanded.value = false
+  if (sessionId && panel.value && selected.value === sessionId) return
   remember(sessionId)
   panel.value = { sessionId, key: ++nextKey }
 }
-// 更新左侧活动顺序和可刷新的链接，但保留刚完成的回答，直到用户明确继续或切换会话。
+// 保存命名或完成一轮后保留同一个聊天组件，更新列表和可刷新的地址。
 function finished(id: string) {
+  if (!selected.value && draft.value) {
+    drafts.set(id, draft.value)
+    drafts.delete('')
+  }
   remember(id)
   offset.value = 0
   refreshList()
@@ -105,12 +127,8 @@ function goToRecent() {
 function nextPage(direction: number) {
   remember()
   panel.value = undefined
+  sessions.value = []
   offset.value += direction * size
-}
-function review(id: string) {
-  selectSession(id)
-  offset.value = 0
-  refreshList()
 }
 function refresh() {
   if (busy.value) return
@@ -123,7 +141,10 @@ function saved(item: Project) {
   const action = edit.value?.type
   edit.value = undefined
   project.value = item
-  if (item.status === 'ARCHIVED') selectSession(selected.value ?? sessions.value[0]?.sessionId)
+  if (item.status === 'ARCHIVED') {
+    panel.value = undefined
+    selectSession(selected.value ?? sessions.value[0]?.sessionId)
+  }
   ElMessage.success(
     action === 'rename' ? '项目名称已保存' : item.status === 'ACTIVE' ? '项目已恢复' : '项目已归档',
   )
@@ -131,16 +152,18 @@ function saved(item: Project) {
 </script>
 
 <template>
-  <RouterLink
-    class="back"
-    :to="archived ? { name: 'projects', query: { status: 'ARCHIVED' } } : { name: 'projects' }"
-    ><ArrowLeft :size="16" />返回我的项目</RouterLink
-  >
   <div v-if="!catalog.checkedAt || pending" class="panel page-message" role="status">正在读取项目…</div>
   <ProjectProblem v-else-if="problem || !project" :error="problem" page @retry="refresh" />
   <template v-else>
     <section class="panel overview">
       <div class="summary">
+        <RouterLink
+          class="back icon-btn"
+          aria-label="返回我的项目"
+          title="返回我的项目"
+          :to="archived ? { name: 'projects', query: { status: 'ARCHIVED' } } : { name: 'projects' }"
+          ><ArrowLeft :size="19"
+        /></RouterLink>
         <img :src="scenePresentation(project.scenarioId).cover" alt="" />
         <div class="project-copy">
           <div class="title">
@@ -150,10 +173,10 @@ function saved(item: Project) {
           <p class="muted">
             项目 #{{ project.id }} · {{ scene?.brief.name || project.scenarioId }} · 第
             {{ project.scenarioRevision }} 版
-          </p>
-          <p class="muted">
-            <Clock3 :size="13" />创建于
-            <time :datetime="project.createdAt">{{ localTime(project.createdAt) }}</time>
+            <span class="created"
+              ><Clock3 :size="13" />创建于
+              <time :datetime="project.createdAt">{{ localTime(project.createdAt) }}</time></span
+            >
           </p>
         </div>
         <div class="actions">
@@ -176,11 +199,6 @@ function saved(item: Project) {
           </button>
         </div>
       </div>
-      <div v-if="scene" class="mission">
-        <Target :size="17" />
-        <strong>本次任务</strong>
-        <p>{{ scene.brief.task }}</p>
-      </div>
     </section>
 
     <div v-if="!writable" class="readonly" role="status">
@@ -197,9 +215,14 @@ function saved(item: Project) {
     </div>
 
     <div class="workbench">
-      <section class="panel conversations">
+      <section class="panel conversations" :class="{ expanded }">
         <header>
-          <h2>项目会话</h2>
+          <h2>
+            <span>项目会话</span>
+            <button class="toggle" :aria-expanded="expanded" @click="expanded = !expanded">
+              项目会话<ChevronDown :size="16" />
+            </button>
+          </h2>
           <button
             class="icon-btn"
             title="刷新项目"
@@ -218,12 +241,14 @@ function saved(item: Project) {
         >
           <Plus :size="16" />新会话
         </button>
-        <p v-if="loadingSessions" class="page-message" role="status">正在读取会话…</p>
+        <p v-if="loadingSessions && !sessions.length" class="page-message" role="status">
+          正在读取会话…
+        </p>
         <div v-else-if="sessionProblem" class="page-message" role="alert">
           <p>{{ sessionProblem.message }}</p>
           <button class="link-btn" @click="refreshList">重新读取</button>
         </div>
-        <div v-else-if="sessions.length" class="sessions" aria-label="会话列表">
+        <div v-else-if="sessions.length" class="sessions" role="group" aria-label="会话列表">
           <button
             v-for="item in sessions"
             :key="item.sessionId"
@@ -234,14 +259,16 @@ function saved(item: Project) {
             :title="item.sessionId"
           >
             <MessageSquareText :size="16" />
-            <span
-              >{{ conversationName(item)
-              }}<time :datetime="item.updatedAt">{{ localTime(item.updatedAt) }}</time></span
-            >
+            <span>
+              <span class="session-name">{{ conversationName(item) }}</span>
+              <time :datetime="item.updatedAt"
+                >{{ localTime(item.updatedAt) }}<em v-if="drafts.has(item.sessionId)"> · 草稿</em></time
+              >
+            </span>
           </button>
         </div>
         <p v-else class="aside-hint">
-          {{ writable ? '发送第一个问题后，会话将出现在这里。' : '暂无会话' }}
+          {{ writable ? '命名或提问后，会话将出现在这里。' : '暂无会话' }}
         </p>
         <div v-if="conversations && (offset > 0 || conversations.length > size)" class="pages">
           <button
@@ -262,15 +289,20 @@ function saved(item: Project) {
             <ChevronRight :size="16" />
           </button>
         </div>
+        <div v-if="scene" class="mission">
+          <strong><Target :size="16" />本次任务</strong>
+          <p>{{ scene.brief.task }}</p>
+        </div>
       </section>
       <ProjectSession
         v-if="panel"
         :key="panel.key"
+        v-model:draft="draft"
         :project-id="project.id"
+        :listed="listed"
         :session-id="panel.sessionId"
         :scenario-id="project.scenarioId"
         :scene="writable ? scene : undefined"
-        @review="review"
         @finished="finished"
         @busy="busy = $event"
         @refresh="refresh"
@@ -288,12 +320,18 @@ function saved(item: Project) {
 </template>
 
 <style scoped>
-.back,
+:global(.content:has(> .workbench)) {
+  padding-bottom: 20px;
+}
+.toggle {
+  display: none;
+}
 .summary,
 .title,
 .actions,
-.mission,
+.mission strong,
 .project-copy p,
+.created,
 .readonly,
 header,
 .pages {
@@ -302,29 +340,25 @@ header,
   gap: 10px;
 }
 .back {
-  display: inline-flex;
+  margin-left: -5px;
   color: var(--muted);
-  margin-bottom: 18px;
-}
-.back:hover {
-  color: var(--primary-text);
 }
 .overview {
-  padding: 22px 24px;
-  margin-bottom: 20px;
+  padding: 16px 20px 16px 16px;
+  margin-bottom: 16px;
 }
 .summary {
-  gap: 20px;
+  gap: 16px;
 }
 .summary img {
-  width: 138px;
-  height: 90px;
-  border-radius: 11px;
+  width: 92px;
+  height: 61px;
   object-fit: cover;
+  border-radius: 10px;
 }
 .project-copy {
-  flex: 1;
   min-width: 0;
+  flex: 1;
   overflow-wrap: anywhere;
 }
 .title,
@@ -332,16 +366,20 @@ header,
   flex-wrap: wrap;
 }
 .title h1 {
-  font-size: clamp(20px, 1.8vw, 25px);
-  letter-spacing: -0.4px;
-  line-height: 1.4;
+  font-size: clamp(19px, 1.55vw, 23px);
+  line-height: 1.38;
+  letter-spacing: -0.3px;
 }
 .project-copy p {
   font-size: 13px;
+  gap: 7px;
   line-height: 1.6;
-  gap: 5px;
-  margin-top: 6px;
   flex-wrap: wrap;
+  margin-top: 4px;
+}
+.created {
+  gap: 4px;
+  margin-left: 6px;
 }
 .actions {
   justify-content: flex-end;
@@ -349,31 +387,18 @@ header,
 .actions .btn {
   padding-inline: 13px;
 }
-.mission {
-  border-top: 1px solid var(--line);
-  margin-top: 18px;
-  padding-top: 16px;
-  align-items: flex-start;
-  line-height: 1.75;
-  color: var(--text);
-}
-.mission svg {
-  color: var(--primary-text);
-  margin-top: 4px;
-}
-.mission strong {
-  white-space: nowrap;
-  color: var(--ink);
-}
-.mission p {
-  margin-left: 5px;
-  overflow-wrap: anywhere;
-}
 .workbench {
   display: grid;
-  grid-template-columns: minmax(248px, 28%) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
+  grid-template-columns: clamp(238px, 24%, 304px) minmax(0, 1fr);
+  grid-auto-rows: clamp(
+    486px,
+    calc(100dvh - var(--bar) - var(--overhead, 168px) - var(--notice, 0px)),
+    980px
+  );
+  gap: 18px;
+}
+.readonly + .workbench {
+  --notice: 70px;
 }
 .readonly {
   color: var(--warning);
@@ -392,17 +417,23 @@ header,
   color: inherit;
   text-decoration: underline;
 }
+
 .conversations {
+  display: flex;
+  flex-direction: column;
   padding: 15px;
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
 }
 header,
 .pages {
   justify-content: space-between;
 }
 header {
-  margin-bottom: 8px;
-  padding-left: 6px;
+  padding-left: 5px;
+  margin-bottom: 10px;
 }
 h2 {
   font-size: 16px;
@@ -410,21 +441,26 @@ h2 {
 .new {
   width: 100%;
   background: var(--primary-soft);
-  border-color: transparent;
   color: var(--primary-text);
+  border-color: transparent;
 }
 .sessions {
   display: grid;
+  align-content: start;
   gap: 5px;
-  margin-top: 10px;
+  margin: 12px -3px 0;
+  padding: 3px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  min-height: 98px;
 }
 .sessions button {
   display: flex;
   align-items: flex-start;
   text-align: left;
-  padding: 13px 10px;
-  gap: 8px;
-  border-radius: 9px;
+  padding: 12px 10px;
+  gap: 9px;
+  border-radius: 10px;
   line-height: 1.55;
   min-width: 0;
   font-size: 14px;
@@ -433,6 +469,15 @@ h2 {
 }
 .sessions svg {
   margin-top: 3px;
+}
+.sessions button > span {
+  min-width: 0;
+}
+.session-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .sessions button:hover {
   background: var(--hover);
@@ -449,6 +494,10 @@ h2 {
   font-weight: 400;
   margin-top: 4px;
 }
+.sessions em {
+  color: var(--primary-text);
+  font-style: normal;
+}
 .pages,
 .aside-hint {
   font-size: 13px;
@@ -459,67 +508,141 @@ h2 {
   margin: 12px 4px;
 }
 .pages {
-  padding-top: 9px;
-  margin-top: 10px;
+  padding-block: 8px;
   border-top: 1px solid var(--line);
+}
+.mission {
+  margin-top: auto;
+  padding: 15px 8px 4px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--text);
+}
+.mission strong {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  gap: 7px;
+  color: var(--ink);
+}
+.mission svg {
+  color: var(--primary-text);
+}
+.mission p {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1560px) {
+  .workbench {
+    --overhead: 187px;
+  }
+}
+@media (max-width: 1210px) {
+  .created {
+    display: none;
+  }
 }
 @media (max-width: 1060px) {
   .summary {
-    flex-wrap: wrap;
-    gap: 14px;
+    gap: 11px;
   }
   .summary img {
-    width: 114px;
-    height: 82px;
-  }
-  .workbench {
-    gap: 15px;
-    grid-template-columns: 218px minmax(0, 1fr);
+    width: 72px;
+    height: 54px;
   }
   .overview {
-    padding: 18px;
+    padding: 14px;
+  }
+  .actions {
+    gap: 7px;
+  }
+  .actions .btn {
+    padding-inline: 10px;
+  }
+  .workbench {
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .conversations {
+    padding: 12px;
+  }
+  .sessions button {
+    padding: 10px 7px;
+    gap: 7px;
+  }
+  .mission {
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 940px) {
+  .summary img {
+    display: none;
+  }
+  .summary {
+    gap: 8px;
   }
   .actions {
     flex-direction: column;
     align-items: stretch;
   }
 }
+@media (max-width: 820px) {
+  .actions {
+    flex-direction: row;
+  }
+  .summary img {
+    display: block;
+  }
+}
 @media (max-width: 720px) {
   .workbench {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto clamp(450px, calc(100dvh - 292px), 750px);
+    gap: 12px;
+  }
+  .overview {
+    padding: 12px 14px;
+    margin-bottom: 12px;
+  }
+  .summary {
+    flex-wrap: wrap;
+    gap: 10px;
   }
   .summary img {
-    width: 82px;
-    height: 75px;
+    width: 58px;
+    height: 48px;
   }
   .actions {
-    flex-direction: row;
-    flex-basis: 100%;
-    justify-content: flex-start;
+    gap: 8px;
+  }
+  .actions .btn {
+    min-height: 32px;
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+  .title h1 {
+    font-size: 18px;
   }
   .project-copy p {
     font-size: 12px;
   }
-  .overview {
-    padding: 15px;
-    margin-bottom: 14px;
-  }
-  .mission {
-    display: block;
-    font-size: 13px;
-  }
-  .mission svg {
-    margin: 0 7px 0 0;
-    vertical-align: middle;
-  }
-  .mission p {
-    margin: 6px 0 0;
-  }
   .conversations {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    padding: 12px 15px;
+    padding: 10px 14px;
+  }
+  h2 span,
+  .conversations:not(.expanded) :is(.sessions, .aside-hint, .pages, .mission) {
+    display: none;
+  }
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 34px;
+  }
+  .toggle[aria-expanded='true'] svg {
+    transform: rotate(180deg);
   }
   header {
     justify-content: flex-start;
@@ -528,48 +651,83 @@ h2 {
   }
   .new {
     width: auto;
-    height: 34px;
     min-height: 34px;
   }
   .sessions,
   .conversations p,
   .pages,
-  .conversations .page-message {
+  .conversations .page-message,
+  .mission {
     grid-column: 1/-1;
   }
   .sessions {
     display: flex;
     overflow-x: auto;
+    min-height: 0;
+    margin-top: 6px;
   }
   .sessions button {
-    min-width: 166px;
-    max-width: 200px;
-    flex-shrink: 0;
-    padding: 9px;
+    flex: none;
+    min-width: 145px;
+    max-width: 195px;
+    padding: 8px;
   }
-  .sessions span {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .sessions time {
+    font-size: 11px;
+    margin-top: 2px;
+  }
+  .session-name {
+    display: block;
     white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .aside-hint {
-    margin: 8px 2px 0;
+    margin: 5px 0;
   }
   .pages {
     justify-content: center;
-    gap: 15px;
+    gap: 14px;
+    padding: 2px 0;
+  }
+  .mission {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 12px;
+    padding: 6px 0 0;
+  }
+  .mission strong {
+    white-space: nowrap;
+    padding: 0;
+    border: 0;
+    gap: 4px;
+  }
+  .mission p {
+    margin: 0;
   }
 }
-@media (max-width: 380px) {
+@media (max-width: 585px) {
+  .actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    padding-left: 39px;
+  }
+  .title {
+    gap: 6px;
+  }
+  .actions .btn {
+    font-size: 12px;
+  }
+}
+@media (max-width: 410px) {
   .summary img {
     display: none;
   }
-  .conversations {
-    padding: 10px 12px;
+  .mission strong {
+    display: none;
   }
-  .actions .btn {
-    padding: 0 10px;
-    font-size: 13px;
+  .conversations {
+    padding-inline: 12px;
   }
 }
 </style>

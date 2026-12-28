@@ -109,18 +109,17 @@ test('切换会话后，先前的慢响应不会覆盖当前记录', async ({ pa
       ['newer', newer],
       ['older', history()],
     ]),
-    intercept: async (route, url) => {
-      if (!url.pathname.endsWith('/older/messages')) return false
+    intercept: async (_route, url) => {
+      if (!url.pathname.endsWith('/conversations/older')) return false
       started = true
       await wait
-      await route.fulfill({ json: history(4) })
-      return true
+      return false
     },
   })
   await page.goto('/projects/7')
   await expect.poll(() => started).toBe(true)
   await page.locator('.sessions [title=newer]').click()
-  await expect(page.getByText('新的访谈')).toBeVisible()
+  await expect(page.locator('.transcript')).toContainText('新的访谈')
   release()
   await expect(page.locator('.transcript article')).toHaveCount(2)
   await expect(page.getByText('新的访谈')).toBeVisible()
@@ -154,22 +153,22 @@ test('项目首轮复用保护，完成后立即更新会话，刷新追问沿�
   const api = await projectServer(page)
   await page.goto('/projects/7')
   await send(page, '几点营业？')
-  await expect(page.getByText('已完成', { exact: true })).toBeVisible()
+  await expect(page.getByText('已保存', { exact: true })).toBeVisible()
   await expect(page.locator('.sessions button')).toHaveCount(1)
   const first = api.trials[0]!
   expect(first).toMatchObject({ projectId: 7, scenarioId: 'study-room', firstTurnOnly: true })
   await page.reload()
   await expect(page.locator('.transcript article')).toHaveCount(2)
   await send(page, '周六也一样吗？')
-  await expect(page.getByText('已完成', { exact: true })).toBeVisible()
+  await expect(page.getByText('已保存', { exact: true })).toBeVisible()
   expect(api.trials[1]).toEqual({
     projectId: 7,
     scenarioId: 'study-room',
     sessionId: first.sessionId,
     message: '周六也一样吗？',
   })
-  await button(page, '继续访谈').click()
   await expect(page.locator('.transcript article')).toHaveCount(4)
+  await expect(page.locator('#question')).toBeFocused()
   await button(page, '新会话').click()
   await send(page, '有几张桌子？')
   await expect(page.locator('.sessions button')).toHaveCount(2)
@@ -177,7 +176,7 @@ test('项目首轮复用保护，完成后立即更新会话，刷新追问沿�
   expect(api.trials[2]?.firstTurnOnly).toBe(true)
   await button(page, '新会话').click()
   await expect(page.locator('#question')).toHaveValue('')
-  await expect(page.locator('.transcript')).toHaveCount(0)
+  await expect(page.locator('.transcript article')).toHaveCount(0)
   const saved = await page.evaluate(() => JSON.stringify(localStorage))
   expect(saved).not.toContain(first.sessionId)
   expect(saved).not.toContain('周六')
@@ -221,6 +220,8 @@ test('追问中断时须回查，不能直接重复发送，旧版本只展示�
   await expect(button(page, '用原会话重试')).toHaveCount(0)
   await button(page, '核对会话记录').click()
   await expect(page.locator('#question')).toHaveValue('')
+  await button(page, '取回问题').click()
+  await expect(page.locator('#question')).toHaveValue('还有别的条件吗？')
   expect(api.trials).toHaveLength(1)
   api.rows[0]!.scenarioRevision = 1
   await page.reload()
@@ -229,9 +230,10 @@ test('追问中断时须回查，不能直接重复发送，旧版本只展示�
   await expect(page.getByText('核对开放时间')).toHaveCount(0)
   await expect(page.locator('#question')).toHaveCount(0)
   await expect(button(page, '新会话')).toHaveCount(0)
+  await expect(button(page, '重命名会话')).toHaveCount(0)
 })
 
-test('跨页读取会话和后续消息，缺失或不完整的会话不可追问', async ({ page }) => {
+test('优先打开最近 20 轮，向前翻页，缺失或不完整的会话不可追问', async ({ page }) => {
   const messages = new Map(
     Array.from(
       { length: 9 },
@@ -242,18 +244,22 @@ test('跨页读取会话和后续消息，缺失或不完整的会话不可追�
   await page.goto('/projects/7')
   await expect(page.locator('.sessions button')).toHaveCount(8)
   await expect(page.locator('.transcript article')).toHaveCount(40)
-  await expect(page.locator('#question')).toHaveCount(0)
-  await button(page, '加载后续记录').click()
+  await expect(page.locator('.transcript article').first()).toContainText('已保存的问题3')
+  await expect(page.locator('.transcript article').last()).toBeInViewport()
+  await expect(page.locator('#question')).toBeEditable()
+  await button(page, '加载更早记录').click()
   await expect(page.locator('.transcript article')).toHaveCount(42)
   await expect(page.locator('#question')).toBeVisible()
-  expect(api.urls.at(-1)?.searchParams.get('after')).toBe('40')
+  expect(api.urls.at(-1)?.searchParams.get('before')).toBe('3')
+  await button(page, '回到最新').click()
+  await expect(page.locator('.transcript article').last()).toBeInViewport()
   await button(page, '下一页会话').click()
   await expect(page.getByText(/历史问答不完整/)).toBeVisible()
   await expect(page.locator('#question')).toHaveCount(0)
   await page.goto('/projects/7?session=unknown')
   await expect(page.getByRole('alert')).toContainText('没有该会话')
   await button(page, '回到最近会话').click()
-  await expect(page.getByText('已保存的问题1', { exact: true })).toBeVisible()
+  await expect(page.locator('.transcript article').first()).toContainText('已保存的问题3')
   await page.goto('/projects/999')
   await expect(page.getByText('未找到项目')).toBeVisible()
 })

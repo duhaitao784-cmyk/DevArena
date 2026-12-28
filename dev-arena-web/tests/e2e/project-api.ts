@@ -28,6 +28,7 @@ export function history(count = 2): SavedMessage[] {
 interface Options {
   rows?: Project[]
   messages?: Map<string, SavedMessage[]>
+  titles?: Map<string, string>
   stream?: (route: Route, body: Trial) => Promise<void>
   intercept?: (route: Route, url: URL) => boolean | Promise<boolean>
 }
@@ -36,6 +37,7 @@ interface Options {
 export async function projectServer(page: Page, options: Options = {}) {
   const rows = options.rows ?? [project()]
   const messages = options.messages ?? new Map<string, SavedMessage[]>()
+  const titles = options.titles ?? new Map<string, string>()
   const writes: Record<string, unknown>[] = []
   const urls: URL[] = []
   const trials = await serve(page, {
@@ -46,6 +48,8 @@ export async function projectServer(page: Page, options: Options = {}) {
         const pair = history(transcript.length + 2).slice(-2)
         pair[0]!.content = body.message
         pair[1]!.content = '每天九点开门。'
+        if (!transcript.length && !titles.has(body.sessionId)) titles.set(body.sessionId, body.message)
+        messages.delete(body.sessionId)
         messages.set(body.sessionId, [...transcript, ...pair])
         await success(route, body)
       }),
@@ -89,21 +93,47 @@ export async function projectServer(page: Page, options: Options = {}) {
       return route.fulfill({ json: item })
     }
     if (child !== 'conversations') return route.abort()
+    const metadata = (sessionId: string) => ({
+      projectId: item.id,
+      sessionId,
+      title: titles.get(sessionId) ?? null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })
     if (!sid) {
-      const sessions = [...messages.keys()].reverse().map((sessionId) => ({
-        projectId: item.id,
-        sessionId,
-        title: null,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      }))
+      if (method === 'POST') {
+        const sessionId = 'named-' + messages.size
+        titles.set(sessionId, body.title)
+        messages.set(sessionId, [])
+        return route.fulfill({ status: 201, json: metadata(sessionId) })
+      }
+      const sessions = [...messages.keys()].reverse().map(metadata)
       return route.fulfill({ json: sessions.slice(offset, offset + limit) })
     }
-    if (!messages.has(sid) || leaf !== 'messages')
+    if (!messages.has(sid))
       return route.fulfill({
         status: 404,
         json: { code: 'CONVERSATION_NOT_FOUND', message: '项目中没有该会话' },
       })
+    if (!leaf && method === 'PATCH') {
+      titles.set(sid, body.title)
+      const stored = messages.get(sid)!
+      messages.delete(sid)
+      messages.set(sid, stored)
+      return route.fulfill({ json: metadata(sid) })
+    }
+    if (!leaf && method === 'GET') {
+      const before = Number(searchParams.get('before') || Infinity)
+      const older = messages.get(sid)!.filter((row) => row.sequenceNo < before)
+      return route.fulfill({
+        json: {
+          conversation: metadata(sid),
+          messages: older.slice(-limit),
+          hasEarlier: older.length > limit,
+        },
+      })
+    }
+    if (leaf !== 'messages' || method !== 'GET') return route.abort()
     const after = Number(searchParams.get('after') || 0)
     return route.fulfill({
       json: messages
@@ -112,5 +142,5 @@ export async function projectServer(page: Page, options: Options = {}) {
         .slice(0, limit),
     })
   })
-  return { rows, messages, writes, urls, trials }
+  return { rows, messages, titles, writes, urls, trials }
 }

@@ -79,9 +79,19 @@ public class MySqlChatStore implements ChatStore {
             // 另一进程已基于同一段历史提交一轮。禁止把过期回答接到新历史后面。
             throw ChatException.busy();
         }
-        conversations.touch(session.conversationId());
+        conversations.touch(session.conversationId(), turn.lastSequence() == 0 ? firstTitle(question) : null);
         projects.touch(session.projectId());
         return answerSequence;
+    }
+
+    private String firstTitle(String question) {
+        String title = question.replaceAll("(?U)\\s+", " ").strip();
+        if (title.isEmpty()) {
+            return null;
+        }
+        int length = 28;
+        return title.codePointCount(0, title.length()) <= length ? title
+                : title.substring(0, title.offsetByCodePoints(0, length)) + "…";
     }
 
     private void insert(ChatSession session, long sequence, ChatMessage.Role role, String content) {

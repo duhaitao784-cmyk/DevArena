@@ -174,6 +174,54 @@ export async function listConversations(
   return response.data
 }
 
+function conversationPath(projectId: number, sessionId: string) {
+  if (!validSession(sessionId))
+    throw new ApiError('CONVERSATION_NOT_FOUND', '会话编号无效，请重新选择会话。', 404)
+  return `/projects/${positive(projectId)}/conversations/${sessionId}`
+}
+
+export async function saveConversationTitle(projectId: number, title: string, sessionId?: string) {
+  const name = title.trim()
+  if (!name || name.length > 160)
+    throw new ApiError('INVALID_REQUEST', '会话名称需填写 1 至 160 个字符。')
+  const creating = sessionId === undefined
+  const result = await request(
+    {
+      method: creating ? 'POST' : 'PATCH',
+      url: creating
+        ? `/projects/${positive(projectId)}/conversations`
+        : conversationPath(projectId, sessionId),
+      data: { title: name },
+    },
+    (raw) => conversation(raw, projectId),
+  )
+  if ((!creating && result.data.sessionId !== sessionId) || result.data.title !== name)
+    throw new ApiError('INVALID_RESPONSE', '保存结果与会话不匹配，请重新读取。')
+  return result.data
+}
+
+export async function getConversation(
+  projectId: number,
+  sessionId: string,
+  signal: AbortSignal,
+  before?: number,
+) {
+  const result = await request(
+    { url: conversationPath(projectId, sessionId), params: { before, limit: 40 }, signal },
+    (raw) => {
+      if (!isObject(raw) || typeof raw.hasEarlier !== 'boolean') throw new Error('缺少会话详情')
+      const current = conversation(raw.conversation, projectId)
+      const messages = rows(raw.messages, message, 'id')
+      if (current.sessionId !== sessionId || (raw.hasEarlier && !messages.length))
+        throw new Error('会话详情不匹配')
+      if (before !== undefined && messages.some((row) => row.sequenceNo >= before))
+        throw new Error('历史消息范围错误')
+      return { conversation: current, messages, hasEarlier: raw.hasEarlier }
+    },
+  )
+  return result.data
+}
+
 export async function listMessages(
   projectId: number,
   sessionId: string,
@@ -181,11 +229,9 @@ export async function listMessages(
   limit: number,
   signal?: AbortSignal,
 ) {
-  if (!validSession(sessionId))
-    throw new ApiError('CONVERSATION_NOT_FOUND', '会话编号无效，请重新选择会话。', 404)
   const response = await request(
     {
-      url: `/projects/${positive(projectId)}/conversations/${sessionId}/messages`,
+      url: conversationPath(projectId, sessionId) + '/messages',
       params: { after, limit },
       signal,
     },
