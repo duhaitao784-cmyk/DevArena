@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowRight,
   BookOpen,
+  BookOpenCheck,
   ChartNoAxesCombined,
   ChartPie,
   ClipboardCheck,
@@ -129,6 +130,20 @@ import { repository } from '../content'
       <p>
         在「演练历史」选中一份报告，点「复盘至此」可回看当时的结果。点击「导出
         Markdown」保存复盘。已有演练时，文档以页面显示的演练编号为截止点，未执行的题只说明当时没有记录。
+      </p>
+    </section>
+    <section>
+      <h2><BookOpenCheck />项目复盘与事件时间线</h2>
+      <p>
+        打开「我的项目」，进入一个项目后点「项目复盘」。先看「待核对项」，可以直接找到待分析的问答、待审变更和清理警告。归档项目也能查阅。
+      </p>
+      <p>
+        如果自习室的 15
+        项检查全部通过，为什么还有需求待验收？点「事件时间线」，核对验收之后有没有批准变更。新版本即使已关联用例、覆盖率达到
+        100%，仍需再次验收。点「核对需求覆盖」可以查看这些需求。
+      </p>
+      <p>
+        按类型筛选事件，点一条记录看当时的问答、版本或报告。查看执行记录只读取已保存的内容，不会再次调用模型。
       </p>
     </section>
     <section>

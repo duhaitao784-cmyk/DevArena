@@ -54,6 +54,7 @@ export function pageTitle(name: unknown, view?: unknown) {
   if (name === 'project') {
     if (view === 'acceptance') return '接入与验收'
     if (view === 'incidents') return '故障演练中心'
+    if (view === 'review') return '项目复盘'
     if (view === 'coverage') return '需求覆盖'
     if (view === 'changes') return '变更申请'
     return view === 'requirements' ? '需求管理' : '访谈工作台'

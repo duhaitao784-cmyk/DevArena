@@ -19,7 +19,12 @@ import AcceptancePlan from './AcceptancePlan.vue'
 import '../styles/acceptance.css'
 const RunComparison = defineAsyncComponent(() => import('./RunComparison.vue'))
 
-const props = defineProps<{ project: Project; available: boolean; runId?: unknown }>()
+const props = defineProps<{
+  project: Project
+  available: boolean
+  runId?: unknown
+  cleanupOnly?: boolean
+}>()
 const emit = defineEmits<{
   busy: [value: boolean]
   report: [id?: string]

@@ -21,6 +21,7 @@ const props = defineProps<{
   snapshot?: Snapshot
   runId?: unknown
   delivered?: IncidentReport
+  cleanupOnly?: boolean
   disabled: boolean
 }>()
 const emit = defineEmits<{
@@ -31,7 +32,11 @@ const emit = defineEmits<{
   loaded: []
 }>()
 const size = 6
-const filter = ref<IncidentFilter>({ offset: 0, limit: size + 1 })
+const filter = ref<IncidentFilter>({
+  offset: 0,
+  limit: size + 1,
+  cleanupStatus: props.cleanupOnly ? 'REVIEW_REQUIRED' : undefined,
+})
 const filtered = computed(
   () => !!(filter.value.incidentId || filter.value.status || filter.value.cleanupStatus),
 )

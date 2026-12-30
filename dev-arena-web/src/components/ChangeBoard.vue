@@ -21,6 +21,7 @@ const props = defineProps<{
   writable: boolean
   requirementId?: number
   requestId?: number
+  initialStatus?: RequestStatus
 }>()
 const emit = defineEmits<{
   target: [target: ChangeTarget]
@@ -30,7 +31,7 @@ const emit = defineEmits<{
 }>()
 const size = 8
 const offset = ref(0)
-const filter = ref<RequestStatus>()
+const filter = ref(props.initialStatus)
 const detail = ref<HTMLElement>()
 const revision = ref(0)
 const {

@@ -72,6 +72,17 @@ export interface IncidentReview {
   recommendations: Recommendation[]
 }
 
+// 综合复盘与项目概览来自同一套演练，警告和最近一份结果的优先级应当一致。
+export function incidentConclusion(
+  r: Pick<IncidentReview, 'runCount' | 'total' | 'cleanupReviewCount' | 'failed' | 'blocked' | 'notRun'>,
+) {
+  if (r.runCount === 0) return r.total === 0 ? 'NO_CATALOG' : 'NOT_RUN'
+  if (r.cleanupReviewCount) return 'REVIEW_REQUIRED'
+  if (r.failed) return 'FAILED'
+  if (r.blocked) return 'BLOCKED'
+  return r.total === null || r.notRun ? 'PARTIAL' : 'PASSED'
+}
+
 export function previousChange(
   before: Pick<PreviousResult, 'code' | 'status'>,
   after: Pick<ReviewEntry, 'code' | 'status'>,

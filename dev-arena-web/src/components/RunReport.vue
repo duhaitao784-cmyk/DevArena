@@ -18,6 +18,7 @@ const props = defineProps<{
   baseline?: Report
   temporary: boolean
   disabled: boolean
+  inTimeline?: boolean
 }>()
 defineEmits<{ pin: [value?: Report]; compare: []; coverage: [] }>()
 const selected = ref<CheckStatus>()
@@ -86,26 +87,28 @@ const stale = computed(
           <button class="link-btn" :disabled="disabled" @click="$emit('coverage')">
             <ChartPie :size="14" />本轮覆盖
           </button>
-          <button
-            v-if="!baseline"
-            class="link-btn"
-            title="先选较早的一轮，再打开后续报告对比"
-            :disabled="disabled"
-            @click="$emit('pin', report)"
-          >
-            <Pin :size="14" />设为基准
-          </button>
-          <button
-            v-else-if="baseline.runId === report.runId"
-            class="link-btn"
-            :disabled="disabled"
-            @click="$emit('pin')"
-          >
-            <PinOff :size="14" />取消对比
-          </button>
-          <button v-else class="link-btn" :disabled="disabled" @click="$emit('compare')">
-            <ArrowLeftRight :size="14" />与基准对比
-          </button>
+          <template v-if="!inTimeline">
+            <button
+              v-if="!baseline"
+              class="link-btn"
+              title="先选较早的一轮，再打开后续报告对比"
+              :disabled="disabled"
+              @click="$emit('pin', report)"
+            >
+              <Pin :size="14" />设为基准
+            </button>
+            <button
+              v-else-if="baseline.runId === report.runId"
+              class="link-btn"
+              :disabled="disabled"
+              @click="$emit('pin')"
+            >
+              <PinOff :size="14" />取消对比
+            </button>
+            <button v-else class="link-btn" :disabled="disabled" @click="$emit('compare')">
+              <ArrowLeftRight :size="14" />与基准对比
+            </button>
+          </template>
         </template>
       </div>
     </div>

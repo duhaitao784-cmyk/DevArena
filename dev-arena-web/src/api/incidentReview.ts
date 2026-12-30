@@ -3,6 +3,7 @@ import {
   adviceLabels,
   changeLabels,
   entryLabels,
+  incidentConclusion,
   previousChange,
   reviewLabels,
   scopeLabels,
@@ -135,11 +136,7 @@ function validateCounts(r: IncidentReview) {
     r.cleanupReviewCount !== rows.reduce((sum, t) => sum + t.cleanupReviewCount, 0)
   )
     throw new Error('复盘统计与逐题记录不一致')
-  if (r.runCount === 0) return r.total === 0 ? 'NO_CATALOG' : 'NOT_RUN'
-  if (r.cleanupReviewCount) return 'REVIEW_REQUIRED'
-  if (r.failed) return 'FAILED'
-  if (r.blocked) return 'BLOCKED'
-  return recorded || r.notRun ? 'PARTIAL' : 'PASSED'
+  return incidentConclusion(r)
 }
 
 export function parseReview(raw: unknown, project: Project, anchor?: string): IncidentReview {

@@ -17,6 +17,7 @@ import {
   PenLine,
   Plus,
   Activity,
+  BookOpenCheck,
   RefreshCw,
   Target,
   TriangleAlert,
@@ -42,10 +43,12 @@ import RequirementBoard from '../components/RequirementBoard.vue'
 import type { ChangeTarget } from '../changes'
 import type { CoverageTarget } from '../coverage'
 import type { IncidentTarget } from '../incidents'
+import type { ReviewPreset, ReviewRoute, ReviewVisit } from '../projectReview'
 const ChangeBoard = defineAsyncComponent(() => import('../components/ChangeBoard.vue'))
 const AcceptanceBoard = defineAsyncComponent(() => import('../components/AcceptanceBoard.vue'))
 const CoverageBoard = defineAsyncComponent(() => import('../components/CoverageBoard.vue'))
 const IncidentBoard = defineAsyncComponent(() => import('../components/IncidentBoard.vue'))
+const ProjectReviewBoard = defineAsyncComponent(() => import('../components/ProjectReviewBoard.vue'))
 
 const props = defineProps<{ id: string }>()
 const catalog = useCatalog()
@@ -69,13 +72,15 @@ const archived = computed(() => project.value?.status === 'ARCHIVED')
 const writable = computed(() => !archived.value && scene.value !== undefined)
 const projectId = computed(() => project.value?.id)
 const selected = ref(typeof route.query.session === 'string' ? route.query.session : undefined)
-type View = 'interview' | 'requirements' | 'changes' | 'acceptance' | 'coverage' | 'incidents'
+type View = 'interview' | 'requirements' | 'changes' | 'acceptance' | 'coverage' | 'incidents' | 'review'
+const preset = ref<ReviewPreset>()
 const supportsCoverage = computed(() => project.value?.scenarioId === 'study-room')
 const view = computed<View>(() =>
   route.query.view === 'requirements' ||
   route.query.view === 'changes' ||
   route.query.view === 'acceptance' ||
   route.query.view === 'incidents' ||
+  route.query.view === 'review' ||
   route.query.view === 'coverage'
     ? route.query.view
     : 'interview',
@@ -138,12 +143,14 @@ function remember(sessionId?: string) {
 }
 function switchView(
   next: View,
-  target: ChangeTarget | CoverageTarget | IncidentTarget = {},
+  target: ChangeTarget | CoverageTarget | IncidentTarget | ReviewRoute = {},
   sessionId = selected.value,
+  initialFilter?: ReviewPreset,
 ) {
   if (busy.value) return
   const changed = view.value !== next
   if (!changed && next === 'interview') return
+  preset.value = initialFilter
   expanded.value = false
   selected.value = sessionId
   if (next === 'interview') panel.value = { sessionId, key: ++nextKey }
@@ -152,6 +159,16 @@ function switchView(
     .then(() => {
       if (changed) window.scrollTo(0, 0)
     })
+}
+// 复盘只预选目标工作台第一次展示的筛选条件，后续筛选由各工作台自行管理。
+function visit(destination: ReviewVisit) {
+  if (destination.view === 'interview') return switchView('interview', {}, destination.sessionId)
+  if ('preset' in destination) {
+    const { view, preset, ...query } = destination
+    return switchView(view, query, selected.value, preset)
+  }
+  const { view, ...query } = destination
+  switchView(view, query)
 }
 function suggestQuestion() {
   if (!writable.value || busy.value || draft.value || !project.value) return
@@ -274,6 +291,9 @@ function saved(item: Project) {
           >
             <Activity :size="16" />故障演练
           </button>
+          <button :aria-pressed="view === 'review'" :disabled="busy" @click="switchView('review')">
+            <BookOpenCheck :size="16" />项目复盘
+          </button>
         </div>
         <div class="actions">
           <button
@@ -316,10 +336,20 @@ function saved(item: Project) {
       <button v-if="!scene" class="link-btn" @click="refresh">重新检测</button>
     </div>
 
+    <ProjectReviewBoard
+      v-if="view === 'review'"
+      :project="project"
+      :timeline="route.query.timeline === '1' || route.query.type !== undefined"
+      :event-type="route.query.type"
+      @target="switchView('review', $event)"
+      @visit="visit"
+      @refresh="refresh"
+    />
     <AcceptanceBoard
-      v-if="view === 'acceptance'"
+      v-else-if="view === 'acceptance'"
       :project="project"
       :available="!!scene"
+      :cleanup-only="preset === 'REVIEW_REQUIRED'"
       :run-id="route.query.runId"
       @report="switchView('acceptance', { runId: $event })"
       @coverage="switchView('coverage', { runId: $event })"
@@ -329,6 +359,7 @@ function saved(item: Project) {
     />
     <IncidentBoard
       v-else-if="view === 'incidents'"
+      :cleanup-only="preset === 'REVIEW_REQUIRED'"
       :project="project"
       :available="!!scene"
       :run-id="route.query.runId"
@@ -350,6 +381,7 @@ function saved(item: Project) {
     </div>
     <CoverageBoard
       v-else-if="view === 'coverage'"
+      :initial-status="preset === 'UNCOVERED' || preset === 'NOT_RUN' ? preset : undefined"
       :project="project"
       :writable="writable"
       :run-id="route.query.runId"
@@ -362,6 +394,7 @@ function saved(item: Project) {
     />
     <ChangeBoard
       v-else-if="view === 'changes'"
+      :initial-status="preset === 'PENDING' ? preset : undefined"
       :key="requirementId"
       :project-id="project.id"
       :requirement-id="requirementId"
@@ -375,6 +408,7 @@ function saved(item: Project) {
     <template v-else-if="view === 'requirements'">
       <RequirementBoard
         v-if="panel || sessionProblem"
+        :initial-status="preset === 'DRAFT' ? preset : undefined"
         :project-id="project.id"
         :session-id="selected"
         :writable="writable"
@@ -901,6 +935,14 @@ h2 {
     font-size: 12px;
   }
 }
+@media (max-width: 835px) {
+  .views:has(:nth-child(7)) button svg {
+    display: none;
+  }
+  .views button {
+    padding-inline: 4px;
+  }
+}
 @media (max-width: 640px) {
   .views button svg {
     display: none;
@@ -910,10 +952,28 @@ h2 {
     font-size: 13px;
   }
 }
-@media (max-width: 495px) {
-  .views:has(:nth-child(6)) {
+@media (max-width: 550px) {
+  .views:has(:nth-child(7)) {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .views:has(:nth-child(7)) button {
+    grid-column: span 3;
+  }
+  .views:has(:nth-child(7)) button:nth-child(n + 5) {
+    grid-column: span 4;
+  }
+}
+@media (max-width: 390px) {
+  .views:not(:has(:nth-child(7))) {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .views:not(:has(:nth-child(7))) button {
+    grid-column: span 2;
+  }
+  .views:not(:has(:nth-child(7))) button:nth-child(n + 4) {
+    grid-column: span 3;
   }
 }
 @media (max-width: 410px) {

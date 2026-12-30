@@ -8,10 +8,13 @@ function initial(): RunFilter {
   return { offset: 0, limit: 7 }
 }
 export function useRunHistory(
-  props: { project: Project; runId?: unknown },
+  props: { project: Project; runId?: unknown; cleanupOnly?: boolean },
   select: (id?: string) => void,
 ) {
-  const filter = ref<RunFilter>(initial())
+  const filter = ref<RunFilter>({
+    ...initial(),
+    cleanupStatus: props.cleanupOnly ? 'REVIEW_REQUIRED' : undefined,
+  })
   const delivered = shallowRef<Report>()
   const {
     data: rows,

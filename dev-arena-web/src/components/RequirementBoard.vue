@@ -33,6 +33,7 @@ const props = defineProps<{
   followUp: string
   hasDraft: boolean
   focusId?: number
+  initialStatus?: RequirementStatus
   supportsCoverage: boolean
 }>()
 const emit = defineEmits<{
@@ -46,7 +47,7 @@ const emit = defineEmits<{
 }>()
 const size = 8
 const offset = ref(0)
-const filter = ref<RequirementStatus>()
+const filter = ref(props.initialStatus)
 const selected = ref<number>()
 const extracting = ref(false)
 const downloading = ref(false)

@@ -17,6 +17,7 @@ const props = defineProps<{
   writable: boolean
   runId?: unknown
   requirementId?: number
+  initialStatus?: CoverageStatus
 }>()
 const emit = defineEmits<{
   target: [target: CoverageTarget]
@@ -53,7 +54,7 @@ const incompatible = computed(
     (suite.value.suiteVersion !== report.value.suiteVersion ||
       report.value.requirements.some((row) => !matchesCases(suite.value!, row.caseIds))),
 )
-const filter = ref<CoverageStatus>()
+const filter = ref(props.initialStatus)
 const query = ref('')
 const panel = ref<HTMLElement>()
 const list = ref<HTMLElement>()

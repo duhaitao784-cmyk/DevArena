@@ -31,6 +31,7 @@ const props = defineProps<{
   history: boolean
   review: boolean
   asOfRunId?: unknown
+  cleanupOnly?: boolean
 }>()
 const emit = defineEmits<{
   busy: [value: boolean]
@@ -242,6 +243,7 @@ function start() {
     />
     <IncidentHistory
       v-else-if="past"
+      :cleanup-only="cleanupOnly"
       :key="lookupKey"
       :project="project"
       :topics="catalog?.incidents"
