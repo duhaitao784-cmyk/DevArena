@@ -116,7 +116,7 @@ docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait --n
 
 ## 切换到开发模式
 
-希望在 IDEA 中调试或接入自己开发的服务时，按[前端开发指南](../dev-arena-web/README.md#第一次启动)单独启动后端和前端。要保存项目，按[开发数据库指南](database.md#首次启动)准备开发库。真实模型只需在开发环境按[模型配置说明](../README.md#接入真实模型)启用。不要把个人密钥写进镜像或提交到 Git。
+希望在 IDEA 中调试或接入自己开发的服务时，按[前端开发指南](../dev-arena-web/README.md#第一次启动)单独启动后端和前端。要保存项目，按[开发数据库指南](database.md#首次启动)准备开发库。真实模型只需在开发环境按[模型配置说明](../dev-arena-server/README.md#接入真实模型)启用。不要把个人密钥写进镜像或提交到 Git。
 
 ## 自动验收
 
