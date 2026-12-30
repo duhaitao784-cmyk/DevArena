@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowRight,
   BookOpen,
+  ChartNoAxesCombined,
   ChartPie,
   ClipboardCheck,
   FolderHeart,
@@ -18,7 +19,7 @@ import { repository } from '../content'
 <template>
   <header class="page-title">
     <h1>使用指南</h1>
-    <p>从访谈整理出需求清单，练习处理变更，关联用例，验收自己的应用并开展故障演练。</p>
+    <p>从访谈整理出需求清单，练习处理变更，关联用例，验收自己的应用，再开展故障演练并复盘。</p>
   </header>
   <article class="panel guide">
     <section>
@@ -118,6 +119,16 @@ import { repository } from '../content'
       </p>
       <p>
         在「演练历史」按结果和清理状态筛选。遇到断线先回查历史，保存待核对时先下载报告。点「查看基准验收」可回到该轮演练引用的验收报告。
+      </p>
+    </section>
+    <section>
+      <h2><ChartNoAxesCombined />复盘与导出</h2>
+      <p>
+        在「故障演练」点「综合复盘」。同一轮验收和同一版演练目录下，每题按最近一次结果统计。即使重跑通过，也要点「查看警告报告」核对之前的清理记录。
+      </p>
+      <p>
+        在「演练历史」选中一份报告，点「复盘至此」可回看当时的结果。点击「导出
+        Markdown」保存复盘。已有演练时，文档以页面显示的演练编号为截止点，未执行的题只说明当时没有记录。
       </p>
     </section>
     <section>

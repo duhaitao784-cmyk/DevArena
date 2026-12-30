@@ -55,7 +55,7 @@ export function parseIncidentSummary(raw: unknown, project: Project): IncidentSu
     cleanupStatus,
   }
 }
-function baseline(raw: unknown, project: Project): Baseline {
+export function parseBaseline(raw: unknown, project: Project): Baseline {
   if (
     !isObject(raw) ||
     !runKey(raw.acceptanceRunId) ||
@@ -239,7 +239,7 @@ export function parseIncidentReport(raw: unknown, project: Project, expected?: s
   const report: IncidentReport = {
     ...info,
     title: requiredText(raw.title),
-    baseline: baseline(raw.baseline, project),
+    baseline: parseBaseline(raw.baseline, project),
     message: requiredText(raw.message),
     slot: slot(raw.slot),
     seatId: optional(raw.seatId, requiredText),

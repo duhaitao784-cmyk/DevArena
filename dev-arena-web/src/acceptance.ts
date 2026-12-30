@@ -1,3 +1,4 @@
+import { downloadFile } from './download'
 import {
   capabilityLabel,
   fitsContract,
@@ -145,12 +146,9 @@ export function downloadReport(report: Report) {
   downloadReceipt('acceptance', report)
 }
 export function downloadReceipt(prefix: string, report: { runId: string }) {
-  const href = URL.createObjectURL(
-    new Blob([JSON.stringify(report, null, 2) + '\n'], { type: 'application/json;charset=utf-8' }),
+  downloadFile(
+    prefix + '-' + report.runId + '.json',
+    JSON.stringify(report, null, 2) + '\n',
+    'application/json',
   )
-  const link = document.createElement('a')
-  link.href = href
-  link.download = prefix + '-' + report.runId + '.json'
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(href), 1000)
 }

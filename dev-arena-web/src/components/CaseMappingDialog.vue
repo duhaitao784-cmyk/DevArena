@@ -96,7 +96,7 @@ async function submit() {
     v-model="open"
     title="关联验收用例"
     width="720px"
-    class="arena-dialog acceptance-sheet mapping-dialog"
+    class="arena-dialog acceptance-sheet scroll-dialog"
     align-center
     :close-on-click-modal="false"
     :show-close="!busy"
@@ -232,19 +232,6 @@ async function submit() {
 </template>
 
 <style scoped>
-:global(.el-dialog.mapping-dialog) {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 24px);
-}
-:global(.mapping-dialog .el-dialog__body) {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-:global(.mapping-dialog .el-dialog__footer) {
-  flex-shrink: 0;
-}
 .mapping-form {
   display: grid;
   gap: 12px;
@@ -411,9 +398,6 @@ label input {
   }
   .mapping-form {
     gap: 9px;
-  }
-  :global(.mapping-dialog .el-dialog__footer) {
-    padding-top: 12px;
   }
 }
 </style>

@@ -334,6 +334,8 @@ function saved(item: Project) {
       :run-id="route.query.runId"
       :incident-id="route.query.incidentId"
       :history="route.query.history === '1'"
+      :review="route.query.review === '1' || route.query.asOfRunId !== undefined"
+      :as-of-run-id="route.query.asOfRunId"
       @target="switchView('incidents', $event)"
       @acceptance="switchView('acceptance', { runId: $event })"
       @busy="busy = $event"

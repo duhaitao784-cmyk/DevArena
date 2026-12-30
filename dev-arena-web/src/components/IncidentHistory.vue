@@ -26,6 +26,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [id?: string]
   acceptance: [id: string]
+  review: [id: string]
   task: [id: string]
   loaded: []
 }>()
@@ -255,6 +256,7 @@ function refresh() {
           :disabled="disabled"
           :has-task="!!topics?.some((t) => t.id === report?.incidentId)"
           @acceptance="emit('acceptance', $event)"
+          @review="emit('review', $event)"
           @task="emit('task', $event)"
         />
         <button class="link-btn back" @click="goTo(list)">回到演练历史</button>

@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { ElDialog } from 'element-plus'
-import { ClipboardCheck, History, ListChecks, LoaderCircle, RefreshCw, ShieldAlert } from '@lucide/vue'
+import {
+  ClipboardCheck,
+  History,
+  ListChecks,
+  LoaderCircle,
+  RefreshCw,
+  ShieldAlert,
+  ChartNoAxesCombined,
+} from '@lucide/vue'
 import type { Project } from '../api/projects'
 import { getCatalog, getIncident, getPreflight, getTask, runIncident } from '../api/incidents'
 import { incidentLabel, type IncidentReport, type IncidentTarget } from '../incidents'
@@ -13,6 +21,7 @@ import IncidentTasks from './IncidentTasks.vue'
 import IncidentHistory from './IncidentHistory.vue'
 import IncidentReportView from './IncidentReportView.vue'
 import '../styles/acceptance.css'
+const IncidentReviewBoard = defineAsyncComponent(() => import('./IncidentReviewBoard.vue'))
 
 const props = defineProps<{
   project: Project
@@ -20,6 +29,8 @@ const props = defineProps<{
   incidentId?: unknown
   runId?: unknown
   history: boolean
+  review: boolean
+  asOfRunId?: unknown
 }>()
 const emit = defineEmits<{
   busy: [value: boolean]
@@ -36,7 +47,10 @@ const {
   problem: catalogError,
   pending: loading,
   reload,
-} = useResource(() => (study.value && props.available ? props.project : undefined), getCatalog)
+} = useResource(
+  () => (study.value && props.available && !props.review ? props.project : undefined),
+  getCatalog,
+)
 const {
   data: snapshot,
   problem: checkError,
@@ -79,7 +93,7 @@ const past = computed(
 )
 const { data: task, problem: taskError } = useResource(
   () =>
-    !past.value && catalog.value && chosen.value
+    !props.review && !past.value && catalog.value && chosen.value
       ? { menu: catalog.value, id: chosen.value.id }
       : undefined,
   ({ menu, id }, signal) => getTask(props.project, menu, id, signal),
@@ -89,6 +103,7 @@ const locked = computed(() => running.value || checking.value || !!unconfirmed.v
 const canStart = computed(
   () =>
     writable.value &&
+    !props.review &&
     !past.value &&
     !locked.value &&
     !launchError.value &&
@@ -119,6 +134,13 @@ function openTask(id?: string) {
   if (locked.value || unknown.value) return
   if (past.value) refresh()
   emit('target', { incidentId: id })
+  if (props.review) focusBoard()
+}
+function openReview(asOfRunId?: string) {
+  if (locked.value || unknown.value) return
+  clearError()
+  emit('target', { review: '1', asOfRunId })
+  focusBoard()
 }
 function openHistory() {
   delivered.value = undefined
@@ -150,17 +172,21 @@ function start() {
     <div class="ac-row command">
       <div class="segmented" role="group" aria-label="故障演练中心">
         <button
-          :aria-pressed="!past"
+          :aria-pressed="!past && !review"
           :disabled="locked || !available || unknown"
           @click="openTask(chosen?.id)"
         >
           <ListChecks :size="16" />演练任务
         </button>
-        <button :aria-pressed="past" :disabled="locked" @click="openHistory">
+        <button :aria-pressed="past && !review" :disabled="locked" @click="openHistory">
           <History :size="16" />演练历史
         </button>
+        <button :aria-pressed="review" :disabled="locked || unknown" @click="!review && openReview()">
+          <ChartNoAxesCombined :size="16" />综合复盘
+        </button>
       </div>
-      <div v-if="!unconfirmed" class="ac-row actions">
+      <div v-if="review" id="incident-review-actions"></div>
+      <div v-else-if="!unconfirmed" class="ac-row actions">
         <button class="link-btn" :disabled="locked || unknown" @click="emit('acceptance')">
           <ClipboardCheck :size="16" />管理接入
         </button>
@@ -203,6 +229,17 @@ function start() {
       />
       <IncidentReportView :report="unconfirmed" temporary />
     </template>
+    <IncidentReviewBoard
+      v-else-if="review"
+      :project="project"
+      :available="available"
+      :anchor="runId !== undefined || incidentId !== undefined || history ? null : asOfRunId"
+      @review="openReview"
+      @history="openHistory"
+      @task="openTask"
+      @integration="emit('acceptance')"
+      @acceptance="emit('acceptance', $event)"
+    />
     <IncidentHistory
       v-else-if="past"
       :key="lookupKey"
@@ -213,6 +250,7 @@ function start() {
       :delivered="delivered"
       :disabled="locked || unknown"
       @loaded="recovered = true"
+      @review="openReview"
       @acceptance="emit('acceptance', $event)"
       @task="openTask"
       @select="emit('target', $event ? { runId: $event } : { history: '1' })"
@@ -335,6 +373,9 @@ function start() {
   }
 }
 @media (max-width: 600px) {
+  #incident-review-actions {
+    width: 100%;
+  }
   .drills,
   .drills :deep(.incident-columns) {
     gap: 12px;
@@ -350,10 +391,25 @@ function start() {
     padding-inline: 8px;
   }
 }
-@media (max-width: 350px) {
+@media (max-width: 450px) {
   .command .segmented button svg,
   .actions .btn svg {
     display: none;
+  }
+  .command .segmented {
+    flex: 1;
+  }
+  .command .segmented button {
+    flex: 1;
+    white-space: nowrap;
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 355px) {
+  .command .segmented button,
+  .actions .btn {
+    font-size: 12px;
+    padding-inline: 3px;
   }
 }
 </style>

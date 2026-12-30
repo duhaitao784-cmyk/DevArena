@@ -1,7 +1,8 @@
 import type { Difficulty } from './api/catalog'
 import type { Cleanup, CleanupStatus, RunStatus, Slot } from './acceptance'
 
-export type IncidentTarget = { incidentId?: string; runId?: string; history?: '1' }
+export type IncidentTarget =
+  { incidentId?: string; runId?: string; history?: '1' } | { review: '1'; asOfRunId?: string }
 export const preflightLabels = { READY: '条件满足', BLOCKED: '待处理', UNSUPPORTED: '缺少依赖' }
 export const reservationLabels = { CONFIRMED: '已确认', CANCELLED: '已取消' }
 

@@ -41,6 +41,19 @@
 .acceptance-sheet .el-dialog__footer .ac-row {
   justify-content: flex-end;
 }
+.el-dialog.scroll-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
+}
+.scroll-dialog .el-dialog__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.scroll-dialog .el-dialog__footer {
+  flex-shrink: 0;
+}
 :is(.acceptance, .acceptance-sheet) .ac-tag {
   display: inline-flex;
   align-items: center;
@@ -112,6 +125,11 @@
 }
 :is(.acceptance, .acceptance-sheet) summary::-webkit-details-marker {
   display: none;
+}
+@media (max-height: 740px) {
+  .scroll-dialog .el-dialog__footer {
+    padding-top: 12px;
+  }
 }
 @media (max-width: 600px) {
   .acceptance .panel {

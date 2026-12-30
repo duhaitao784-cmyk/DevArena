@@ -1,6 +1,6 @@
-# DevArena V1.1.7 后端接口索引
+# DevArena V1.1.8 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.7 的[故障演练中心](../dev-arena-web/README.md#故障演练中心与前置检查)使用已有的[题面和预检](incidents.md)、[接入快照](integration.md)、[演练执行和历史](incident-run.md)接口。后端接口与 V1.1.6 一致。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.8 的[故障演练综合复盘与导出](../dev-arena-web/README.md#故障演练综合复盘与导出)使用已有的[复盘与文档](incident-review.md)、[演练历史](incident-run.md)和[验收报告](acceptance-history.md)接口。后端接口与 V1.1.7 一致。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
 从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、82 条路由，含 55 个 GET、21 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 81 条。最后一条由学员应用回调，浏览器不应直接调用。
 
@@ -137,8 +137,8 @@
 | `POST /api/v1/projects/{projectId}/incidents/{incidentId}/run` | 按基线执行一题 | MySQL | [incident-run · 6](../dev-arena-server/incident-run.http#L66) |
 | `GET /api/v1/projects/{projectId}/incidents/runs` | 演练历史 | MySQL | [incident-run · 8](../dev-arena-server/incident-run.http#L101) |
 | `GET /api/v1/projects/{projectId}/incidents/runs/{runId}` | 单题报告 | MySQL | [incident-run · 9](../dev-arena-server/incident-run.http#L109) |
-| `GET /api/v1/projects/{projectId}/incidents/review` | 当前或截至某轮的复盘 | MySQL | [incident-review · 11](../dev-arena-server/incident-review.http#L137) |
-| `GET /api/v1/projects/{projectId}/incidents/review/document` | 导出演练复盘（Markdown） | MySQL | [incident-review · 15](../dev-arena-server/incident-review.http#L177) |
+| `GET /api/v1/projects/{projectId}/incidents/review` | 当前复盘，或用 `asOfRunId` 指定截止演练编号 | MySQL | [incident-review · 11](../dev-arena-server/incident-review.http#L137) |
+| `GET /api/v1/projects/{projectId}/incidents/review/document` | 导出 UTF-8 Markdown，同样支持 `asOfRunId` | MySQL | [incident-review · 15](../dev-arena-server/incident-review.http#L177) |
 
 ## 复盘、评分与评审报告（10）
 

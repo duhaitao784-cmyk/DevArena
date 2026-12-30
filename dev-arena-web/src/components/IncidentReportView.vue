@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { ChevronRight, ClipboardCheck, Download, FileCheck2, ListChecks } from '@lucide/vue'
+import {
+  ChartNoAxesCombined,
+  ChevronRight,
+  ClipboardCheck,
+  Download,
+  FileCheck2,
+  ListChecks,
+} from '@lucide/vue'
 import { downloadReceipt, duration, runLabels, slotText } from '../acceptance'
 import { incidentLabel, reservationLabels, type IncidentReport } from '../incidents'
 import { localTime } from '../projects'
@@ -7,8 +14,14 @@ import CopyCode from './CopyCode.vue'
 import CleanupReceipt from './CleanupReceipt.vue'
 import IncidentEvidence from './IncidentEvidence.vue'
 
-defineProps<{ report: IncidentReport; disabled?: boolean; temporary?: boolean; hasTask?: boolean }>()
-defineEmits<{ acceptance: [id: string]; task: [id: string] }>()
+defineProps<{
+  report: IncidentReport
+  disabled?: boolean
+  temporary?: boolean
+  hasTask?: boolean
+  inReview?: boolean
+}>()
+defineEmits<{ acceptance: [id: string]; task: [id: string]; review: [id: string] }>()
 </script>
 <template>
   <article class="panel incident-report" aria-label="演练报告">
@@ -20,6 +33,14 @@ defineEmits<{ acceptance: [id: string]; task: [id: string] }>()
       <div class="ac-row">
         <button class="link-btn" @click="downloadReceipt('incident', report)">
           <Download :size="14" />下载报告
+        </button>
+        <button
+          v-if="!temporary && !inReview"
+          class="link-btn"
+          :disabled="disabled"
+          @click="$emit('review', report.runId)"
+        >
+          <ChartNoAxesCombined :size="15" />复盘至此
         </button>
         <button
           v-if="hasTask && !temporary"

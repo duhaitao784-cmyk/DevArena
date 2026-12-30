@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { downloadMarkdown } from '../download'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import {
   ChevronLeft,
@@ -171,12 +172,7 @@ async function download() {
   try {
     const markdown = await confirmedDocument(props.projectId)
     if (!active) return
-    const href = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = href
-    link.download = `project-${props.projectId}-requirements.md`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(href), 1000)
+    downloadMarkdown(`project-${props.projectId}-requirements.md`, markdown)
   } catch (e) {
     if (active) exportError.value = apiError(e)
   } finally {
