@@ -96,7 +96,7 @@ function incidents(raw: unknown, runId: string | null) {
     status !== incidentConclusion(r)
   )
     throw new Error('演练统计或验收依据不一致')
-  return { ...r, asOfRunId, catalogRevision, status }
+  return { ...r, acceptanceRunId: r.total ? runId : null, asOfRunId, catalogRevision, status }
 }
 export function parseVerification(raw: unknown, project: Project, confirmed: number) {
   const data = record(raw)
@@ -134,6 +134,7 @@ type Destination = ReviewVisit | { view: 'timeline'; type?: EventType } | { view
 export interface Finding {
   code: string
   message: string
+  source: string
   label: string
   to: Destination
 }
@@ -150,7 +151,7 @@ function finding(raw: unknown, base: string, v: Verification): Finding {
     source = requiredText(data.source)
   function link(path: string, label: string, to: Destination) {
     if (source !== base + path) throw new Error('待核对项来源与当前项目不符')
-    return { code, message, label, to }
+    return { code, message, source, label, to }
   }
   switch (code) {
     case 'ACCEPTANCE_CLEANUP':

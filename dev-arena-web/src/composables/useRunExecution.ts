@@ -3,12 +3,12 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ApiError, apiError } from '../api/http'
 
-// 验收和演练都可能已经写入学员应用。只允许用户确认后发起一次，恢复时只读历史。
-export function useRunExecution<T extends { runId: string }>(
-  view: 'acceptance' | 'incidents',
+// 验收和演练可能已写入学员应用，真实评审可能已计费。确认后只提交一次，恢复时只读历史。
+export function useRunExecution<T>(
+  view: 'acceptance' | 'incidents' | 'review',
   lookup: (copy: T, signal: AbortSignal) => Promise<T>,
   show: (report: T) => void,
-  notify: () => void,
+  notify?: () => void,
 ) {
   const confirming = ref(false),
     running = ref(false),
@@ -45,7 +45,7 @@ export function useRunExecution<T extends { runId: string }>(
       if (!active.signal.aborted) {
         checking.value = false
         openResult(saved)
-        ElMessage.success('已找到本轮报告，清理回执一致')
+        ElMessage.success(view === 'review' ? '已确认评审报告保存成功' : '已找到本轮报告，清理回执一致')
       }
     } catch (e) {
       if (!active.signal.aborted) lookupError.value = apiError(e)
@@ -53,27 +53,27 @@ export function useRunExecution<T extends { runId: string }>(
       checking.value = false
     }
   }
-  async function execute(send: () => Promise<{ stored: boolean; report: T }>) {
+  async function execute(send: (signal: AbortSignal) => Promise<{ stored: boolean; report: T }>) {
     if (!confirming.value || running.value || unconfirmed.value || launchError.value) return
     running.value = true
     seconds.value = 0
     const began = Date.now()
     timer = window.setInterval(() => (seconds.value = Math.floor((Date.now() - began) / 1000)), 1000)
     try {
-      const result = await send()
+      const result = await send(active.signal)
       if (active.signal.aborted) return
       running.value = false
       if (result.stored) openResult(result.report)
       else {
         lookupError.value = undefined
         unconfirmed.value = result.report
-        notify()
+        notify?.()
       }
     } catch (e) {
       if (active.signal.aborted) return
       launchError.value = apiError(e)
       lookedUp.value = false
-      notify()
+      notify?.()
     } finally {
       clearInterval(timer)
       running.value = false
@@ -81,7 +81,7 @@ export function useRunExecution<T extends { runId: string }>(
     }
   }
 
-  // 离开页面不会终止后端的预约和清理。临时回执只放在页面内存中。
+  // 离开页面不会终止后端任务。临时回执只放在页面内存中。
   const atRisk = computed(() => running.value || !!unconfirmed.value)
   function warn(e: BeforeUnloadEvent) {
     e.preventDefault()
@@ -92,7 +92,7 @@ export function useRunExecution<T extends { runId: string }>(
     else window.removeEventListener('beforeunload', warn)
   })
   function canDiscard() {
-    const label = view === 'acceptance' ? '验收' : '演练'
+    const label = { acceptance: '验收', incidents: '演练', review: '评审' }[view]
     return (
       !atRisk.value ||
       window.confirm(
@@ -103,7 +103,13 @@ export function useRunExecution<T extends { runId: string }>(
     )
   }
   onBeforeRouteLeave(canDiscard)
-  onBeforeRouteUpdate((to, from) => (to.path === from.path && to.query.view === view) || canDiscard())
+  onBeforeRouteUpdate((to, from) => {
+    if (to.path === from.path && to.query.view === view) {
+      if (view !== 'review') return true
+      if (to.query.feedback === '1') return !atRisk.value
+    }
+    return canDiscard()
+  })
   onBeforeUnmount(() => {
     active.abort()
     clearInterval(timer)

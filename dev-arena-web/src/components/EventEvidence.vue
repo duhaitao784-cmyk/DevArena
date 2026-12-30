@@ -66,6 +66,7 @@ const {
     v-else-if="detail.type === 'AGENT_EXECUTION'"
     :project-id="project.id"
     :item="detail.execution"
+    @report="emit('visit', { view: 'review', feedback: '1', reportId: $event })"
   />
   <template v-else-if="detail.type === 'INTERVIEW_TURN'">
     <ReviewExchange :turn="detail.turn" />

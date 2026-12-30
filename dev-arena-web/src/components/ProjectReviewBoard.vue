@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import { Gauge, History, LayoutDashboard, RefreshCw } from '@lucide/vue'
+import { Bot, Gauge, History, LayoutDashboard, RefreshCw, Sparkles } from '@lucide/vue'
+import { runKey } from '../acceptance'
 import { getProjectReview } from '../api/projectReview'
 import { getProjectScore } from '../api/projectScore'
 import type { Project } from '../api/projects'
@@ -10,16 +11,42 @@ import ProjectOverview from './ProjectOverview.vue'
 import '../styles/acceptance.css'
 const ProjectTimeline = defineAsyncComponent(() => import('./ProjectTimeline.vue'))
 const ProjectScoreBoard = defineAsyncComponent(() => import('./ProjectScoreBoard.vue'))
+const ProjectFeedbackBoard = defineAsyncComponent(() => import('./ProjectFeedbackBoard.vue'))
 
 const props = defineProps<{
   project: Project
   timeline?: unknown
   eventType?: unknown
   score?: unknown
+  feedback?: unknown
+  reportId?: unknown
 }>()
-const emit = defineEmits<{ target: [route: ReviewRoute]; visit: [target: ReviewVisit]; refresh: [] }>()
+const emit = defineEmits<{
+  target: [route: ReviewRoute]
+  visit: [target: ReviewVisit]
+  refresh: []
+  busy: [value: boolean]
+}>()
 const board = ref<HTMLElement>()
+const reviewer = ref<InstanceType<typeof ProjectFeedbackBoard>>()
+const locked = ref(false)
+const hasFeedback = computed(() => props.feedback !== undefined || props.reportId !== undefined)
+function lock(value: boolean) {
+  locked.value = value
+  emit('busy', value)
+}
+function report(reportId?: string) {
+  emit('target', { feedback: '1', reportId })
+}
 const mode = computed(() => {
+  if (hasFeedback.value)
+    return props.feedback === '1' &&
+      (props.reportId === undefined || runKey(props.reportId)) &&
+      props.timeline === undefined &&
+      props.eventType === undefined &&
+      props.score === undefined
+      ? 'feedback'
+      : 'invalid'
   if (props.score !== undefined)
     return props.score === '1' && props.timeline === undefined && props.eventType === undefined
       ? 'score'
@@ -68,18 +95,42 @@ watch(
   <section class="acceptance project-review" ref="board" tabindex="-1" aria-label="项目复盘">
     <div class="ac-row command">
       <div class="segmented" role="group" aria-label="复盘视图">
-        <button :aria-pressed="mode === 'overview'" @click="emit('target', {})">
+        <button :disabled="locked" :aria-pressed="mode === 'overview'" @click="emit('target', {})">
           <LayoutDashboard :size="16" />项目概览
         </button>
-        <button :aria-pressed="mode === 'timeline'" @click="mode !== 'timeline' && events()">
+        <button
+          :disabled="locked"
+          :aria-pressed="mode === 'timeline'"
+          @click="mode !== 'timeline' && events()"
+        >
           <History :size="16" />事件时间线
         </button>
-        <button :aria-pressed="mode === 'score'" @click="emit('target', { score: '1' })">
+        <button
+          :disabled="locked"
+          :aria-pressed="mode === 'score'"
+          @click="emit('target', { score: '1' })"
+        >
           <Gauge :size="16" />项目评分
+        </button>
+        <button
+          :disabled="locked"
+          :aria-pressed="mode === 'feedback'"
+          @click="mode !== 'feedback' && report()"
+        >
+          <Bot :size="16" />AI 评审
         </button>
       </div>
       <button
-        v-if="mode !== 'invalid'"
+        v-if="mode === 'feedback'"
+        class="btn primary launch"
+        :disabled="!reviewer?.canBegin"
+        aria-haspopup="dialog"
+        @click="reviewer?.begin()"
+      >
+        <Sparkles :size="16" />发起评审
+      </button>
+      <button
+        v-else-if="mode !== 'invalid'"
         class="btn refresh"
         :aria-label="refreshLabel"
         :title="refreshLabel"
@@ -90,9 +141,28 @@ watch(
       </button>
     </div>
     <div v-if="mode === 'invalid'" role="alert" class="ac-alert">
-      评分地址无效，请选择一个复盘视图。
-      <button class="link-btn" @click="emit('target', { score: '1' })">打开项目评分</button>
+      <template v-if="hasFeedback">
+        评审地址无效，请从历史列表重新选择报告。
+        <button class="link-btn" @click="report()">打开评审历史</button>
+      </template>
+      <template v-else>
+        评分地址无效，请选择一个复盘视图。
+        <button class="link-btn" @click="emit('target', { score: '1' })">打开项目评分</button>
+      </template>
     </div>
+    <ProjectFeedbackBoard
+      v-else-if="mode === 'feedback'"
+      ref="reviewer"
+      :key="project.id"
+      :project="project"
+      :report-id="runKey(reportId) ? reportId : undefined"
+      @busy="lock"
+      @report="report"
+      @score="emit('target', { score: '1' })"
+      @events="events"
+      @visit="emit('visit', $event)"
+      @overview="emit('target', {})"
+    />
     <template v-else-if="mode === 'score'">
       <div v-if="scoreProblem" class="ac-alert" role="alert">
         <strong>无法读取项目评分 · {{ scoreProblem.code }}</strong>
@@ -107,6 +177,7 @@ watch(
         @visit="emit('visit', $event)"
         @events="events"
         @overview="emit('target', {})"
+        @feedback="report()"
       />
     </template>
     <template v-else-if="mode === 'timeline'">
@@ -158,7 +229,8 @@ watch(
   font-weight: 550;
   padding-inline: 16px;
 }
-.refresh {
+.refresh,
+.launch {
   min-height: 36px;
   padding-inline: 13px;
   font-size: 13px;
@@ -166,7 +238,7 @@ watch(
 .project-review :deep(.link-btn) {
   font-size: 13px;
 }
-@media (max-width: 600px) {
+@media (max-width: 740px) {
   .project-review {
     gap: 12px;
   }
@@ -174,11 +246,12 @@ watch(
     font-size: 13px;
     padding-inline: 10px;
   }
-  .refresh {
+  .refresh,
+  .launch {
     padding-inline: 9px;
   }
 }
-@media (max-width: 530px) {
+@media (max-width: 610px) {
   .command .segmented button svg {
     display: none;
   }
@@ -190,7 +263,7 @@ watch(
     padding-inline: 8px;
   }
 }
-@media (max-width: 418px) {
+@media (max-width: 500px) {
   .refresh span {
     display: none;
   }
@@ -198,11 +271,19 @@ watch(
     min-width: 36px;
     padding: 0;
   }
-}
-@media (max-width: 350px) {
+  .command .segmented {
+    flex: 1;
+    min-width: 0;
+  }
   .command .segmented button {
+    flex: 1;
+    padding-inline: 2px;
+    min-height: 32px;
     font-size: 12px;
-    padding-inline: 5px;
+  }
+  .command .launch {
+    flex-basis: 100%;
+    min-height: 36px;
   }
 }
 </style>

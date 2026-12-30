@@ -20,7 +20,7 @@ import { nonNegative, positive, rows, type Project } from './projects'
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('评分与分项依据不一致')
 }
-function version(raw: unknown) {
+export function rulesVersion(raw: unknown) {
   const value = requiredText(raw)
   check(/^\d+\.\d+\.\d+$/.test(value))
   return value
@@ -167,7 +167,7 @@ export function parseProjectScore(raw: unknown, project: Project) {
       data.scenarioId === project.scenarioId &&
       data.scenarioRevision === project.scenarioRevision,
   )
-  const rulesVersion = version(data.rulesVersion)
+  const version = rulesVersion(data.rulesVersion)
   const p = points(data.points)
   const groups = rows(data.dimensions, dimension, 'id')
   const all = groups.flatMap((d) => d.items)
@@ -193,7 +193,9 @@ export function parseProjectScore(raw: unknown, project: Project) {
   const dimensions: Dimension[] = groups
   return {
     projectId: project.id,
-    rulesVersion,
+    scenarioId: project.scenarioId,
+    scenarioRevision: project.scenarioRevision,
+    rulesVersion: version,
     points: p,
     dimensions,
     verification,
@@ -234,7 +236,7 @@ function ruleDimension(raw: unknown) {
 }
 export function parseScoringRules(raw: unknown, score?: ProjectScore) {
   const data = record(raw),
-    v = version(data.version)
+    v = rulesVersion(data.version)
   const dimensions = rows(data.dimensions, ruleDimension, 'id')
   check(Array.isArray(data.policy) && data.policy.length > 0)
   const policy = data.policy.map((t) => requiredText(t))

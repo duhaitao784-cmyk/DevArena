@@ -28,7 +28,12 @@ import ScoreMeter from './ScoreMeter.vue'
 
 const ScoreLosses = defineAsyncComponent(() => import('./ScoreLosses.vue'))
 const props = defineProps<{ project: Project; result: ProjectScore }>()
-const emit = defineEmits<{ visit: [target: ReviewVisit]; overview: []; events: [type?: EventType] }>()
+const emit = defineEmits<{
+  visit: [target: ReviewVisit]
+  overview: []
+  events: [type?: EventType]
+  feedback: []
+}>()
 const icons = {
   REQUIREMENTS: ListChecks,
   CHANGES: GitPullRequest,
@@ -168,7 +173,8 @@ function open({ to }: ReturnType<typeof evidenceTarget>) {
       @events="emit('events', $event)"
     />
     <p class="muted small scope">
-      本次评分使用已保存的项目记录，不调用模型，不生成评审报告。得分反映处理进度和验证结果，沟通质量与排障思路需另行复盘。
+      评分使用已保存的项目记录。想了解先改哪一项、如何验证，可以单独发起评审或查阅历史报告。
+      <button class="link-btn" @click="emit('feedback')">打开 AI 评审<ArrowRight :size="14" /></button>
     </p>
   </div>
 </template>

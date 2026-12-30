@@ -12,6 +12,7 @@ const props = defineProps<{
   item: Extract<Evidence, { type: 'AGENT_EXECUTION' }>['execution']
 }>()
 const show = ref(false)
+defineEmits<{ report: [id: string] }>()
 const {
   data: summary,
   problem,
@@ -59,6 +60,7 @@ const {
       </li>
     </ol>
     <template v-if="item.hasReport">
+      <button class="link-btn" @click="$emit('report', item.executionId)">查看完整评审报告</button>
       <button v-if="!show" class="link-btn" @click="show = true">查看已保存的评审摘要</button>
       <div v-else-if="problem" class="ac-alert" role="alert">
         {{ problem.message }} <button class="link-btn" @click="reload">重试</button>

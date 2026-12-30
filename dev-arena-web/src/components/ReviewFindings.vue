@@ -8,7 +8,12 @@ import { useResource } from '../composables/useResource'
 import type { EventType, ReviewVisit, TurnRef } from '../projectReview'
 import ReviewExchange from './ReviewExchange.vue'
 
-const props = defineProps<{ projectId: number; findings: Finding[]; wide?: boolean }>()
+const props = defineProps<{
+  projectId: number
+  findings: Finding[]
+  wide?: boolean
+  backLabel?: string
+}>()
 const emit = defineEmits<{ visit: [to: ReviewVisit]; events: [type?: EventType] }>()
 const pendingTurn = shallowRef<TurnRef>()
 const {
@@ -66,7 +71,7 @@ function follow(finding: Finding) {
     <template #footer>
       <div class="ac-row">
         <button class="btn" @click="pendingTurn = undefined">
-          {{ wide ? '返回评分' : '返回概览' }}
+          {{ backLabel ?? (wide ? '返回评分' : '返回概览') }}
         </button>
         <button
           v-if="turn"

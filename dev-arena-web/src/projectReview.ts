@@ -36,10 +36,17 @@ export const executionLabels = {
   CANCELLED: '已取消',
 }
 export const eventStatusLabels = { ...runLabels, ...requestStates, ...executionLabels, ...statusLabels }
-export type ReviewRoute = { timeline?: '1'; type?: EventType; score?: '1' }
+export type ReviewRoute = {
+  timeline?: '1'
+  type?: EventType
+  score?: '1'
+  feedback?: '1'
+  reportId?: string
+}
 export type ReviewPreset =
   'DRAFT' | 'CONFIRMED' | 'PENDING' | 'UNCOVERED' | 'NOT_RUN' | 'REVIEW_REQUIRED'
 export type ReviewVisit =
+  | { view: 'review'; feedback: '1'; reportId: string }
   | { view: 'interview'; sessionId?: string }
   | { view: 'requirements'; requirementId?: number; preset?: 'DRAFT' | 'CONFIRMED' }
   | { view: 'changes'; requestId?: number; preset?: 'PENDING' }

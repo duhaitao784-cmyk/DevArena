@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BookOpen,
   BookOpenCheck,
+  Bot,
   ChartNoAxesCombined,
   ChartPie,
   ClipboardCheck,
@@ -156,6 +157,19 @@ import ScoringRules from '../components/ScoringRules.vue'
         没有变更申请时，变更管理的权重不计入适用分。已有验收记录、还有演练未做时，可以查看分数区间。清理待核对时先检查预约回执。评分只读取项目记录，不调用模型。
       </p>
       <div class="guide-rules"><ScoringRules /></div>
+    </section>
+    <section>
+      <h2><Bot />AI 项目评审与历史报告</h2>
+      <p>
+        在「我的项目 → 项目复盘 → AI
+        评审」点「发起评审」。默认使用本地评审。选择「真实模型」并确认后，可评审时会请求一次后端配置的模型，可能计费。
+      </p>
+      <p>
+        优先核对第一条练习的依据，完成后按「如何验证」复测。打开评审历史可回看当时的评分和建议，查看、筛选和下载不会调用模型。
+      </p>
+      <p>
+        断线后先回查评审历史和时间线里的执行记录。如果显示保存待核对，先下载临时回执，再按编号回查，避免重复付费。
+      </p>
     </section>
     <section>
       <h2><RadioTower />检查连接</h2>
