@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Page, type Route } from '@playwright/test'
+import { chooseOption } from './chooseOption'
 import { room } from '../acceptance-data'
 import { drill } from '../incident-data'
 import { base, executionId, overview, timeline, trace } from '../project-review-data'
@@ -235,16 +236,16 @@ test('历史按保存顺序和服务端游标翻页，条件变化清除旧游�
   await expect(rows(page)).toHaveCount(6)
   await button(page, '下一页').click()
   await expect(rows(page)).toHaveCount(3)
-  await page.getByLabel('评审方式').selectOption('LIVE')
+  await chooseOption(page.getByLabel('评审方式'), '真实模型')
   await expect(rows(page)).toHaveCount(1)
   await expect(report(page)).toContainText(reportKey(8))
   expect(Object.fromEntries(get(reports).at(-1)!.searchParams)).toEqual({ limit: '6', mode: 'LIVE' })
-  await page.getByLabel('评分状态').selectOption('PARTIAL')
+  await chooseOption(page.getByLabel('评分状态'), '分数区间')
   await expect(panel(page)).toContainText('没有符合条件')
   await expect(report(page)).toHaveCount(0)
   await button(page, '查看全部报告').click()
   await expect(rows(page)).toHaveCount(6)
-  await page.getByLabel('评分状态').selectOption('SCORED')
+  await chooseOption(page.getByLabel('评分状态'), '正式得分')
   await expect(rows(page)).toHaveCount(1)
   await expect(report(page)).toContainText('90.20')
   expect(writes).toEqual([])

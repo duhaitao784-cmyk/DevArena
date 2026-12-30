@@ -1,4 +1,5 @@
 import { downloadFile } from './download'
+import { filterOptions } from './selectOptions'
 import {
   capabilityLabel,
   fitsContract,
@@ -10,6 +11,8 @@ import {
 export const runLabels = { PASSED: '通过', FAILED: '失败', BLOCKED: '阻塞' }
 export const checkLabels = { ...runLabels, SKIPPED: '跳过' }
 export const cleanupLabels = { NOT_NEEDED: '无需清理', VERIFIED: '已清理', REVIEW_REQUIRED: '待复核' }
+export const runOptions = filterOptions('全部状态', runLabels)
+export const cleanupOptions = filterOptions('全部清理结果', cleanupLabels)
 export const deltaLabels = {
   FIXED: '已修复',
   REGRESSED: '发生退化',

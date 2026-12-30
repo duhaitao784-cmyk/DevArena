@@ -5,7 +5,6 @@ import {
   Archive,
   ArchiveRestore,
   ArrowRight,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -23,6 +22,7 @@ import { scenePresentation } from '../content'
 import { localTime, projectScene } from '../projects'
 import { useCatalog } from '../stores/catalog'
 import { useResource } from '../composables/useResource'
+import ArenaSelect from '../components/ArenaSelect.vue'
 import ProjectDialog from '../components/ProjectDialog.vue'
 import ProjectProblem from '../components/ProjectProblem.vue'
 import ProjectStatusTag from '../components/ProjectStatus.vue'
@@ -40,6 +40,13 @@ const tabs = [
 type Tab = ProjectStatus | 'ALL'
 const status = ref<Tab>('ACTIVE')
 const scene = ref('')
+const sceneOptions = computed(() => {
+  const options = catalog.scenarios.map((item) => ({ value: item.id, label: item.brief.name }))
+  // 旧项目链接中可能包含已经从场景目录移除的 ID。
+  if (scene.value && !options.some((item) => item.value === scene.value))
+    options.unshift({ value: scene.value, label: scene.value })
+  return [{ value: '', label: '全部场景' }, ...options]
+})
 const q = ref('')
 const search = ref('')
 const page = ref(1)
@@ -190,19 +197,17 @@ function changeStatus(project: Project) {
             <X :size="15" />
           </button>
         </label>
-        <label class="filter">
-          <SlidersHorizontal :size="16" />
-          <select v-model="scene" aria-label="按场景筛选项目">
-            <option value="">全部场景</option>
-            <option v-if="scene && !catalog.scenarios.some((item) => item.id === scene)" :value="scene">
-              {{ scene }}
-            </option>
-            <option v-for="item in catalog.scenarios" :value="item.id" :key="item.id">
-              {{ item.brief.name }}
-            </option>
-          </select>
-          <ChevronDown :size="14" />
-        </label>
+        <ArenaSelect
+          v-model="scene"
+          class="filter"
+          label="按场景筛选项目"
+          :options="sceneOptions"
+          align="end"
+        >
+          <template #prefix
+            ><SlidersHorizontal class="sliders" :size="16" aria-hidden="true"
+          /></template>
+        </ArenaSelect>
         <button
           class="icon-btn reload"
           aria-label="刷新项目"
@@ -331,26 +336,21 @@ time,
 .segmented button {
   padding: 0 16px;
 }
-.search,
-.filter {
+.search {
   display: flex;
   align-items: center;
   gap: 8px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  color: var(--text);
   background: var(--surface);
   position: relative;
   height: 40px;
-}
-.search {
   width: min(260px, 32%);
   margin-left: auto;
   padding: 0 12px;
   color: var(--muted);
 }
-.search input,
-.filter select {
+.search input {
   background: none;
   border: 0;
   outline: none;
@@ -367,29 +367,10 @@ time,
 .search button {
   display: flex;
 }
-.filter select {
-  appearance: none;
-  padding: 0 32px 0 37px;
-  height: 100%;
-  color: var(--text);
-  cursor: pointer;
-}
-.filter select option {
-  background: var(--surface);
-}
 .filter {
-  width: 171px;
+  --select-height: 40px;
+  width: 196px;
 }
-.filter svg {
-  pointer-events: none;
-  position: absolute;
-  left: 12px;
-}
-.filter svg:last-child {
-  left: auto;
-  right: 10px;
-}
-.filter:focus-within,
 .search:focus-within {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
@@ -534,6 +515,9 @@ time {
   .filter {
     width: 156px;
   }
+  .filter .sliders {
+    display: none;
+  }
 }
 @media (max-width: 680px) {
   .page-title {
@@ -621,12 +605,6 @@ time {
   }
   .page-title {
     align-items: center;
-  }
-  .filter select {
-    padding-inline: 10px 24px;
-  }
-  .filter svg:first-child {
-    display: none;
   }
 }
 @media (max-width: 350px) {

@@ -3,13 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, History, RefreshCw, SlidersHorizontal } from '@lucide/vue'
 import type { ApiError } from '../api/http'
 import type { RunFilter } from '../api/acceptance'
-import {
-  runLabels,
-  cleanupLabels,
-  type RunSummary,
-  type RunStatus,
-  type CleanupStatus,
-} from '../acceptance'
+import { runLabels, runOptions, cleanupOptions, type RunSummary } from '../acceptance'
+import ArenaSelect from './ArenaSelect.vue'
 import { validApplicationVersion } from '../integration'
 import { localTime } from '../projects'
 const props = defineProps<{
@@ -61,33 +56,21 @@ function clear() {
       </button>
     </header>
     <div class="filters">
-      <select
-        aria-label="按验收状态筛选"
-        :value="filter.status ?? ''"
+      <ArenaSelect
+        label="按验收状态筛选"
+        :options="runOptions"
+        :model-value="filter.status ?? ''"
         :disabled="disabled"
-        @change="
-          search({
-            status: (($event.target as HTMLSelectElement).value || undefined) as RunStatus | undefined,
-          })
-        "
-      >
-        <option value="">全部状态</option>
-        <option v-for="(label, key) in runLabels" :key="key" :value="key">{{ label }}</option>
-      </select>
-      <select
-        aria-label="按清理状态筛选"
-        :value="filter.cleanupStatus ?? ''"
+        @update:model-value="search({ status: $event || undefined })"
+      />
+      <ArenaSelect
+        label="按清理状态筛选"
+        align="end"
+        :options="cleanupOptions"
+        :model-value="filter.cleanupStatus ?? ''"
         :disabled="disabled"
-        @change="
-          search({
-            cleanupStatus: (($event.target as HTMLSelectElement).value || undefined) as
-              CleanupStatus | undefined,
-          })
-        "
-      >
-        <option value="">全部清理结果</option>
-        <option v-for="(label, key) in cleanupLabels" :key="key" :value="key">{{ label }}</option>
-      </select>
+        @update:model-value="search({ cleanupStatus: $event || undefined })"
+      />
     </div>
     <div class="extra ac-row">
       <details>
@@ -176,7 +159,7 @@ header,
   gap: 8px;
   margin-top: 10px;
 }
-.filters select,
+.filters,
 input,
 .pin,
 .pages {

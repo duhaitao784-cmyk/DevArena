@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { chooseOption } from './chooseOption'
 import { readFile } from 'node:fs/promises'
 import { receipt, room } from '../acceptance-data'
 import { blocked, drill, duplicate, preflight } from '../incident-data'
@@ -178,9 +179,9 @@ test('演练历史按题目、状态和清理结果组合筛选，分页不漏�
   await expect(report(page)).toContainText(history[6]!.runId)
   await button(page, '上一页演练').click()
   await expect(rows(page)).toHaveCount(6)
-  await page.getByLabel('按演练题目筛选').selectOption('booking-01')
-  await page.getByLabel('按演练状态筛选').selectOption('FAILED')
-  await page.getByLabel('按清理状态筛选').selectOption('REVIEW_REQUIRED')
+  await chooseOption(page.getByLabel('按演练题目筛选'), '重复提交 · booking-01')
+  await chooseOption(page.getByLabel('按演练状态筛选'), '失败')
+  await chooseOption(page.getByLabel('按清理状态筛选'), '待复核')
   await expect(rows(page)).toHaveCount(1)
   await expect(report(page)).toContainText('演练失败')
   await expect(report(page)).toContainText('清理待复核')
@@ -196,7 +197,7 @@ test('演练历史按题目、状态和清理结果组合筛选，分页不漏�
         u.searchParams.get('cleanupStatus') === 'REVIEW_REQUIRED',
     ),
   ).toBe(true)
-  await page.getByLabel('按演练状态筛选').selectOption('PASSED')
+  await chooseOption(page.getByLabel('按演练状态筛选'), '通过')
   await expect(page.getByText('没有符合筛选条件的演练。')).toBeVisible()
   await expect(report(page)).toHaveCount(0)
   await button(page, '重置筛选').click()

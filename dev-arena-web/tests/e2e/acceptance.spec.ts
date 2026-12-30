@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { chooseOption } from './chooseOption'
 import { readFile } from 'node:fs/promises'
 import { acceptanceServer } from './acceptance-api'
 import {
@@ -313,11 +314,11 @@ test('响应丢失后清除旧筛选，回查最新报告与清理状态，不�
   })
   await page.goto(board)
   const filter = page.getByLabel('按验收状态筛选')
-  await filter.selectOption('FAILED')
+  await chooseOption(filter, '失败')
   await expect(report(page)).toContainText('验收失败')
   await start(page)
   await button(page, '回查验收历史').click()
-  await expect(filter).toHaveValue('')
+  await expect(filter).toHaveText('全部状态')
   await expect(history(page)).toHaveCount(2)
   await expect(report(page)).toContainText(receipt(2).runId)
   await expect(button(page, '开始验收')).toBeDisabled()
@@ -335,9 +336,9 @@ test('按状态、清理结果和版本组合筛选，翻页并定位不在首�
   await expect(report(page)).toContainText(receipt(4).runId)
   await page.reload()
   await expect(report(page)).toContainText(receipt(4).runId)
-  await page.getByLabel('按验收状态筛选').selectOption('BLOCKED')
+  await chooseOption(page.getByLabel('按验收状态筛选'), '阻塞')
   await expect(page).not.toHaveURL(/runId=/)
-  await page.getByLabel('按清理状态筛选').selectOption('REVIEW_REQUIRED')
+  await chooseOption(page.getByLabel('按清理状态筛选'), '待复核')
   await page.locator('.history summary').click()
   await page.getByLabel('应用版本', { exact: true }).fill('0.3.0+qa')
   await button(page, '筛选').click()

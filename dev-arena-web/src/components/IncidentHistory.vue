@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, History, RefreshCw } from '@lucide/vue'
 import type { Project } from '../api/projects'
 import { getIncident, listIncidents, type Snapshot } from '../api/incidents'
-import { runKey, runLabels, cleanupLabels, type RunStatus, type CleanupStatus } from '../acceptance'
+import { runKey, runLabels, cleanupLabels, runOptions, cleanupOptions } from '../acceptance'
 import {
   incidentLabel,
   matchesSummary,
@@ -14,6 +14,7 @@ import {
 import { localTime } from '../projects'
 import { useResource } from '../composables/useResource'
 import IncidentReportView from './IncidentReportView.vue'
+import ArenaSelect from './ArenaSelect.vue'
 
 const props = defineProps<{
   project: Project
@@ -63,6 +64,13 @@ const ids = computed(() => [
     ...(rows.value?.map((row) => row.incidentId) ?? []),
     ...(filter.value.incidentId ? [filter.value.incidentId] : []),
   ]),
+])
+const topicOptions = computed(() => [
+  { value: '', label: '全部题目' },
+  ...ids.value.map((id) => {
+    const name = incidentLabel(id)
+    return { value: id, label: name === id ? id : name + ' · ' + id }
+  }),
 ])
 const invalid = computed(() => props.runId !== undefined && !runKey(props.runId))
 const selected = computed(() =>
@@ -139,41 +147,26 @@ function refresh() {
         </button>
       </div>
       <div class="filters small">
-        <select
-          aria-label="按演练题目筛选"
-          :value="filter.incidentId ?? ''"
-          @change="search({ incidentId: ($event.target as HTMLSelectElement).value || undefined })"
-        >
-          <option value="">全部题目</option>
-          <option v-for="id in ids" :key="id" :value="id">
-            {{ incidentLabel(id) }}{{ incidentLabel(id) !== id ? ' · ' + id : '' }}
-          </option>
-        </select>
-        <select
-          aria-label="按演练状态筛选"
-          :value="filter.status ?? ''"
-          @change="
-            search({
-              status: (($event.target as HTMLSelectElement).value || undefined) as RunStatus | undefined,
-            })
-          "
-        >
-          <option value="">全部状态</option>
-          <option v-for="(label, key) in runLabels" :key="key" :value="key">{{ label }}</option>
-        </select>
-        <select
-          aria-label="按清理状态筛选"
-          :value="filter.cleanupStatus ?? ''"
-          @change="
-            search({
-              cleanupStatus: (($event.target as HTMLSelectElement).value || undefined) as
-                CleanupStatus | undefined,
-            })
-          "
-        >
-          <option value="">全部清理结果</option>
-          <option v-for="(label, key) in cleanupLabels" :key="key" :value="key">{{ label }}</option>
-        </select>
+        <ArenaSelect
+          class="topic-filter"
+          label="按演练题目筛选"
+          :model-value="filter.incidentId ?? ''"
+          :options="topicOptions"
+          @update:model-value="search({ incidentId: $event || undefined })"
+        />
+        <ArenaSelect
+          label="按演练状态筛选"
+          :model-value="filter.status ?? ''"
+          :options="runOptions"
+          @update:model-value="search({ status: $event || undefined })"
+        />
+        <ArenaSelect
+          label="按清理状态筛选"
+          align="end"
+          :model-value="filter.cleanupStatus ?? ''"
+          :options="cleanupOptions"
+          @update:model-value="search({ cleanupStatus: $event || undefined })"
+        />
       </div>
       <button
         v-if="filtered"
@@ -286,7 +279,7 @@ function refresh() {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 12px 0;
 }
-.filters select:first-child {
+.topic-filter {
   grid-column: 1/-1;
 }
 .reset {

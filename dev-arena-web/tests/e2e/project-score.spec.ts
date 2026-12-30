@@ -159,7 +159,7 @@ test('回看访谈只打开原问答类型，返回评分时清除时间线参�
   await page.goto(url)
   await area(page, '需求分析').click()
   await button(page, '回看访谈问答').click()
-  await expect(page.getByLabel('事件类型')).toHaveValue('INTERVIEW_TURN')
+  await expect(page.getByLabel('事件类型')).toHaveText('访谈问答')
   await expect(region(page, '事件详情')).toContainText('已保存的回答2')
   await button(page, '项目评分').click()
   await expect(result(page)).toHaveCount(1)
@@ -174,7 +174,7 @@ test('清理警告阻止公布总分和区间，可直接核对需复查的报�
   await expect(result(page).locator('.value')).toHaveCount(0)
   await expect(detail(page)).toContainText('先核对本轮的清理警告')
   await button(page, '核对演练清理').click()
-  await expect(page.getByLabel('按清理状态筛选')).toHaveValue('REVIEW_REQUIRED')
+  await expect(page.getByLabel('按清理状态筛选')).toHaveText('待复核')
   await expect
     .poll(() => requests(base + '/incidents/runs')[0]?.searchParams.get('cleanupStatus'))
     .toBe('REVIEW_REQUIRED')

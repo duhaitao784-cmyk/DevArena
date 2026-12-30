@@ -213,7 +213,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .search-bar {
   margin-top: clamp(18px, 6vh - 28px, 28px);
-  padding: 0 9px 0 21px;
+  padding-left: 21px;
   height: 64px;
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -370,7 +370,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   .search-bar {
     margin-top: 20px;
     height: 54px;
-    padding: 0 5px 0 14px;
+    padding-left: 14px;
     border-radius: 15px;
   }
   .searchbox {

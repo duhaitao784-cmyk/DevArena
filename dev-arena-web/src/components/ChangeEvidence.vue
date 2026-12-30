@@ -5,6 +5,7 @@ import { getConversation, listConversations } from '../api/projects'
 import { completeHistory, conversationName } from '../projects'
 import { useResource } from '../composables/useResource'
 import type { Proposal } from '../changes'
+import ArenaSelect from './ArenaSelect.vue'
 
 const props = defineProps<{ projectId: number; disabled: boolean }>()
 const evidence = defineModel<Proposal['evidence']>()
@@ -25,6 +26,12 @@ const {
 )
 // 多读取的一条会话仅用于判断下一页，不能作为当前页的默认引用来源。
 const visibleSessions = computed(() => sessions.value?.slice(0, size) ?? [])
+const sessionOptions = computed(() =>
+  visibleSessions.value.map((s) => ({
+    value: s.sessionId,
+    label: conversationName(s) + ' · ' + s.sessionId.slice(0, 8),
+  })),
+)
 const sessionId = computed(
   () =>
     (visibleSessions.value.find((s) => s.sessionId === selected.value) ?? visibleSessions.value[0])
@@ -53,6 +60,16 @@ const answers = computed(
   () => conversation.value?.messages.filter((m) => m.role === 'ASSISTANT').reverse() ?? [],
 )
 const answer = computed(() => answers.value.find((m) => m.id === message.value) ?? answers.value[0])
+const answerOptions = computed(() =>
+  answers.value.map((a) => ({
+    value: a.id,
+    label:
+      '第 ' +
+      a.sequenceNo / 2 +
+      ' 轮 · ' +
+      (a.content.length > 44 ? a.content.slice(0, 44) + '…' : a.content),
+  })),
+)
 watch(
   answer,
   (row) => {
@@ -109,17 +126,14 @@ function excerpt() {
           </button>
         </div>
       </div>
-      <select
+      <ArenaSelect
         v-if="sessions.length"
         id="change-session"
-        :value="sessionId"
+        :model-value="sessionId"
+        :options="sessionOptions"
         :disabled="disabled"
-        @change="selected = ($event.target as HTMLSelectElement).value"
-      >
-        <option v-for="s in visibleSessions" :key="s.sessionId" :value="s.sessionId">
-          {{ conversationName(s) }} · {{ s.sessionId.slice(0, 8) }}
-        </option>
-      </select>
+        @update:model-value="selected = $event"
+      />
       <p v-if="!sessionId" class="muted">还没有可用的访谈，请取消引用。</p>
       <div v-else-if="messageError" role="alert">
         {{ messageError.message }}
@@ -149,16 +163,13 @@ function excerpt() {
             </button>
           </div>
         </div>
-        <select
+        <ArenaSelect
           id="change-answer"
-          :value="answer.id"
+          :model-value="answer.id"
+          :options="answerOptions"
           :disabled="disabled"
-          @change="message = Number(($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="a in answers" :key="a.id" :value="a.id">
-            第 {{ a.sequenceNo / 2 }} 轮 · {{ a.content.slice(0, 44) }}
-          </option>
-        </select>
+          @update:model-value="message = $event"
+        />
         <textarea
           ref="answerInput"
           :value="answer.content"
@@ -213,7 +224,6 @@ label {
   font-weight: 550;
   color: var(--ink);
 }
-select,
 textarea {
   width: 100%;
   min-width: 0;

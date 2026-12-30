@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { chooseOption } from './chooseOption'
 import { projectServer, project, history } from './project-api'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -70,7 +71,7 @@ test('进行中与归档分开分页，名称与场景筛选作用于全部项�
   await expect(page.getByRole('article')).toHaveCount(1)
   expect(api.urls.at(-1)?.searchParams.get('offset')).toBe('0')
   expect(api.urls.at(-1)?.searchParams.get('q')).toBe('50%_')
-  await page.getByRole('combobox').selectOption('study-room')
+  await chooseOption(page.getByRole('combobox'), '线上自习室')
   await expect(page.getByText('没有匹配的项目')).toBeVisible()
   await button(page, '清空筛选').click()
   await button(page, '已归档').click()
@@ -82,6 +83,22 @@ test('进行中与归档分开分页，名称与场景筛选作用于全部项�
   expect(api.urls.at(-1)?.searchParams.has('status')).toBe(false)
   await page.getByRole('link', { name: '我的项目', exact: true }).click()
   await expect(button(page, '进行中')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('旧链接中已下架的场景保留编号，点外部取消，切回全部场景时清除筛选', async ({ page }) => {
+  const api = await projectServer(page)
+  await page.goto('/projects?scenarioId=retired-scene')
+  const scene = page.getByRole('combobox', { name: '按场景筛选项目' })
+  await expect(scene).toHaveText('retired-scene')
+  await scene.click()
+  await expect(page.getByRole('option', { selected: true })).toHaveText('retired-scene')
+  await page.getByRole('searchbox').click()
+  await expect(page.getByRole('listbox')).toBeHidden()
+  await expect(page).toHaveURL('/projects?scenarioId=retired-scene')
+  await chooseOption(scene, '全部场景')
+  await expect(page).toHaveURL('/projects')
+  await expect(page.getByRole('article')).toHaveCount(1)
+  expect(api.urls.at(-1)?.searchParams.has('scenarioId')).toBe(false)
 })
 
 test('从单轮试访打开服务器绑定的会话，直接读取历史且不重发', async ({ page }) => {

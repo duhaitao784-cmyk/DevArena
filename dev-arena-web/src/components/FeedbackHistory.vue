@@ -11,6 +11,11 @@ import {
 import type { ApiError } from '../api/http'
 import { reportMark } from '../projectFeedback'
 import { eventDay, eventTime } from '../projectReview'
+import { filterOptions } from '../selectOptions'
+import ArenaSelect from './ArenaSelect.vue'
+
+const modeOptions = filterOptions('全部方式', reviewModes)
+const statusOptions = filterOptions('全部状态', reportStates)
 const props = defineProps<{
   rows?: ReportSummary[]
   selected?: string
@@ -60,22 +65,19 @@ function choose(id: string) {
     </header>
     <div class="entries" :class="{ show }">
       <div class="filters">
-        <select
-          aria-label="评审方式"
-          :value="mode ?? ''"
-          @change="emit('filter', 'mode', ($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">全部方式</option>
-          <option v-for="(name, key) in reviewModes" :key="key" :value="key">{{ name }}</option>
-        </select>
-        <select
-          aria-label="评分状态"
-          :value="status ?? ''"
-          @change="emit('filter', 'status', ($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">全部状态</option>
-          <option v-for="(name, key) in reportStates" :key="key" :value="key">{{ name }}</option>
-        </select>
+        <ArenaSelect
+          label="评审方式"
+          :model-value="mode ?? ''"
+          :options="modeOptions"
+          @update:model-value="emit('filter', 'mode', $event)"
+        />
+        <ArenaSelect
+          label="评分状态"
+          align="end"
+          :model-value="status ?? ''"
+          :options="statusOptions"
+          @update:model-value="emit('filter', 'status', $event)"
+        />
       </div>
       <div class="ac-alert" role="alert" v-if="problem">
         <strong>无法读取评审历史 · {{ problem.code }}</strong>
@@ -143,17 +145,6 @@ h2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin: 10px 0 12px;
-}
-.filters select {
-  min-width: 0;
-  width: 100%;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px;
-  cursor: pointer;
-  font-size: 13px;
 }
 .hint {
   padding: 22px 0;

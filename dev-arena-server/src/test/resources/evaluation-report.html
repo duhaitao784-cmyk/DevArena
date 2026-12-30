@@ -17,7 +17,30 @@
   .stats div { border-left: 3px solid #c7d4dc; padding-left: 16px }
   strong { display: block; font-size: 25px; font-weight: 650 }
   form { flex-wrap: wrap; margin: 32px 0 12px }
-  select { color: inherit; font: inherit; background: white; border: 1px solid #bfccd6; padding: 7px; border-radius: 5px }
+  .picker { position: relative; width: 184px; max-width: 100%; color: #484741 }
+  .picker button, .picker li { display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 8px 12px; border-radius: 9px; cursor: pointer; overflow-wrap: anywhere }
+  .picker button { width: 100%; font: inherit; color: inherit; text-align: left; background: white;
+    border: 1px solid #dad8cf; border-radius: 10px }
+  .picker button::after, .picker [aria-selected="true"]::after { content: ""; flex: none; width: 7px;
+    height: 7px; margin: 0 3px 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) }
+  .picker button:hover, .picker .active { background: #eeede6 }
+  .picker button[value]:not([value=""]), .picker button[aria-expanded="true"] { color: #a44425 }
+  .picker button:focus-visible, .picker button[aria-expanded="true"] { outline: none;
+    border-color: #cf6745; box-shadow: 0 0 0 3px #cf67452e }
+  .picker button[aria-expanded="true"] { background: #f9eae2 }
+  .picker button[aria-expanded="true"]::after { transform: rotate(225deg); margin-bottom: -4px }
+  .picker ul { position: absolute; z-index: 1; top: calc(100% + 8px); width: 100%; margin: 0;
+    padding: 6px; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 6px; list-style: none;
+    border: 1px solid #dad8cf; border-radius: 15px; background: white; box-shadow: 0 5px 16px #3629140e, 0 12px 28px #22190912 }
+  .picker ul.above { top: auto; bottom: calc(100% + 8px) }
+  .picker li + li { margin-top: 2px }
+  .picker [aria-selected="true"] { font-weight: 550; color: #a44425; background: #f9eae2 }
+  .picker [aria-selected="true"]::after { width: 5px; height: 10px }
+  @media(max-width: 440px) {
+    .picker { width: calc(50% - 6px); font-size: 14px }
+    .picker button, .picker li { min-height: 44px; padding-inline: 8px }
+  }
   output { margin-left: auto; color: #536779 }
   details { background: white; border-bottom: 1px solid #dce3e9 }
   summary { display: grid; grid-template-columns: minmax(240px, 2fr) 1fr 1fr 86px 76px 20px;
@@ -56,8 +79,16 @@
   </header>
   <div class="stats" id="stats"></div>
   <form>
-    <select id="scenario" aria-label="筛选场景"><option value="">全部场景</option></select>
-    <select id="operation" aria-label="筛选操作"><option value="">全部操作</option></select>
+    <div class="picker">
+      <button type="button" id="scenario" role="combobox" aria-label="筛选场景"
+        aria-expanded="false" aria-controls="scenarios">全部场景</button>
+      <ul id="scenarios" role="listbox" aria-labelledby="scenario" hidden></ul>
+    </div>
+    <div class="picker">
+      <button type="button" id="operation" role="combobox" aria-label="筛选操作"
+        aria-expanded="false" aria-controls="operations">全部操作</button>
+      <ul id="operations" role="listbox" aria-labelledby="operation" hidden></ul>
+    </div>
     <label><input type="checkbox" id="failed"> 仅看未通过</label>
     <output id="count"></output>
   </form>
@@ -87,11 +118,77 @@
     add(metric, 'small', label)
     add(metric, 'strong', value)
   }
-  for (const [id, field] of [['scenario','scenarioId'],['operation','operation']]) {
-    for (const key of new Set(report.results.map(row => row[field]))) {
-      byId(id).add(new Option(names[key] || key, key))
+  // 报告可直接从磁盘打开，不依赖工作台的脚本和样式。
+  function setupFilter(id, field) {
+    const button = byId(id)
+    const menu = byId(button.getAttribute('aria-controls'))
+    const keys = ['', ...new Set(report.results.map(row => row[field]))]
+    let selected = 0, active = 0
+    const options = keys.map((key, index) => {
+      const option = add(menu, 'li', key ? names[key] || key : button.textContent)
+      option.id = id + '-' + index
+      option.setAttribute('role', 'option')
+      option.setAttribute('aria-selected', index === selected)
+      option.onpointermove = () => highlight(index, false)
+      option.onclick = () => choose(index)
+      return option
+    })
+    function highlight(index, scroll = true) {
+      options[active].classList.remove('active')
+      active = (index + keys.length) % keys.length
+      const option = options[active]
+      option.classList.add('active')
+      button.setAttribute('aria-activedescendant', option.id)
+      if (scroll) option.scrollIntoView({block: 'nearest'})
     }
+    function position() {
+      if (menu.hidden) return
+      const rect = button.getBoundingClientRect()
+      const below = innerHeight - rect.bottom - 16, above = rect.top - 16
+      const flip = below < menu.scrollHeight + 2 && above > below
+      menu.classList.toggle('above', flip)
+      menu.style.maxHeight = Math.min(432, flip ? above : below) + 'px'
+    }
+    function open(index = selected) {
+      button.focus({preventScroll: true})
+      button.setAttribute('aria-expanded', 'true')
+      menu.hidden = false
+      position()
+      highlight(index)
+    }
+    function close() {
+      menu.hidden = true
+      button.setAttribute('aria-expanded', 'false')
+      button.removeAttribute('aria-activedescendant')
+    }
+    function choose(index) {
+      close()
+      options[selected].setAttribute('aria-selected', 'false')
+      selected = index
+      options[index].setAttribute('aria-selected', 'true')
+      button.textContent = options[index].textContent
+      button.value = keys[index]
+      filter()
+    }
+    menu.onmousedown = event => event.preventDefault()
+    button.onblur = close
+    button.onclick = () => menu.hidden ? open() : close()
+    button.onkeydown = event => {
+      switch (event.key) {
+        case 'Escape': close(); break
+        case 'Home': open(0); break
+        case 'End': open(keys.length - 1); break
+        case 'ArrowUp': menu.hidden ? open() : highlight(active - 1); break
+        case 'ArrowDown': menu.hidden ? open() : highlight(active + 1); break
+        case 'Enter': case ' ': menu.hidden ? open() : choose(active); break
+        default: return
+      }
+      event.preventDefault()
+    }
+    window.addEventListener('resize', position)
   }
+  setupFilter('scenario', 'scenarioId')
+  setupFilter('operation', 'operation')
   const rows = []
   for (const row of report.results) {
     const item = add(byId('results'), 'details')

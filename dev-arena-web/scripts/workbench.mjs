@@ -264,7 +264,8 @@ export async function exercise(page, learner) {
 
   console.log('6. 核对时间线、正式成绩、评审对比和两份 Markdown')
   await click('项目复盘', '事件时间线')
-  await page.getByLabel('事件类型').selectOption('ACCEPTANCE_RUN')
+  await page.getByRole('combobox', { name: '事件类型' }).click()
+  await page.getByRole('option', { name: '自动验收', exact: true }).click()
   await expect(page.locator('.ledger .event')).toHaveCount(2)
   await click('项目评分')
   await expect(score).toContainText('正式得分')

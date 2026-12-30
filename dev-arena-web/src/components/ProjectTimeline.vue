@@ -27,7 +27,10 @@ import {
   type ReviewVisit,
 } from '../projectReview'
 import EventEvidence from './EventEvidence.vue'
+import { filterOptions } from '../selectOptions'
+import ArenaSelect from './ArenaSelect.vue'
 
+const eventOptions = filterOptions('全部事件', eventLabels)
 const props = defineProps<{ project: Project; filter?: EventType }>()
 const emit = defineEmits<{ filter: [type?: EventType]; visit: [target: ReviewVisit] }>()
 const icons = {
@@ -68,9 +71,6 @@ function focus(el?: HTMLElement) {
   el?.focus({ preventScroll: true })
   el?.scrollIntoView({ block: 'start' })
 }
-function changeFilter(value: string) {
-  emit('filter', Object.hasOwn(eventLabels, value) ? (value as EventType) : undefined)
-}
 function changePage(direction: number) {
   if (pending.value) return
   const last = page.value?.events.at(-1)
@@ -91,17 +91,20 @@ function choose(item: ProjectEvent) {
     <section class="panel ledger" tabindex="-1" ref="list" aria-label="事件列表">
       <header class="ac-row">
         <h2><History :size="18" />事件时间线</h2>
-        <label class="ac-row"
-          ><ListFilter :size="16" />
-          <select
-            aria-label="事件类型"
-            :value="filter ?? ''"
-            @change="changeFilter(($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">全部事件</option>
-            <option v-for="(label, type) in eventLabels" :key="type" :value="type">{{ label }}</option>
-          </select>
-        </label>
+        <ArenaSelect
+          class="event-filter"
+          label="事件类型"
+          align="end"
+          :model-value="filter ?? ''"
+          :options="eventOptions"
+          @update:model-value="emit('filter', $event || undefined)"
+        >
+          <template #prefix><ListFilter :size="16" aria-hidden="true" /></template>
+          <template #option="{ item }">
+            <component :is="item.value ? icons[item.value] : ListFilter" :size="16" aria-hidden="true" />
+            {{ item.label }}
+          </template>
+        </ArenaSelect>
       </header>
       <p class="muted note">按发生时间从早到晚排列，时间为本机时区。</p>
       <div v-if="problem" role="alert" class="ac-alert">
@@ -189,12 +192,9 @@ header,
 .pages {
   justify-content: space-between;
 }
-label {
+.event-filter {
+  width: 144px;
   font-size: 13px;
-  color: var(--muted);
-}
-label select {
-  padding-inline: 9px;
 }
 .note {
   font-size: 12px;
@@ -330,7 +330,10 @@ li:not(:last-child) .event::before {
   .event .text strong {
     font-size: 13px;
   }
-  label svg {
+  .event-filter {
+    width: 116px;
+  }
+  .event-filter svg {
     display: none;
   }
   .pages button {

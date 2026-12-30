@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { chooseOption } from './chooseOption'
 import { history, project } from './project-api'
 import { draft, requirementServer } from './requirement-api'
 
@@ -190,7 +191,7 @@ test('只提交实际改动，按顺序驳回、重新打开和确认，导出�
   await button(page, '编辑草稿').click()
   await expect(button(page, '保存修改')).toBeDisabled()
   await page.locator('#req-title').fill('  明确预约时段  ')
-  await page.locator('#req-kind').selectOption('FEATURE')
+  await chooseOption(page.locator('#req-kind'), '功能诉求')
   await note.fill('  补充细节 ')
   await button(page, '保存修改').click()
   await expect(detail).toContainText('v2 ·')

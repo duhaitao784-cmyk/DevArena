@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
+import { chooseOption } from './chooseOption'
 import { receipt, room } from '../acceptance-data'
 import { assigned, coverage, preference } from '../coverage-data'
 import { drill } from '../incident-data'
@@ -98,7 +99,7 @@ test('统计卡片仅取对应类型，原问答按两条消息回查，并能�
   const { reads, pages, writes } = await server(page)
   await page.goto(center)
   await page.getByRole('button', { name: /访谈轮次/ }).click()
-  await expect(filter(page)).toHaveValue('INTERVIEW_TURN')
+  await expect(filter(page)).toHaveText('访谈问答')
   await expect(detail(page)).toContainText('已保存的问题1')
   await expect(detail(page)).toContainText('已保存的回答2')
   expect(pages().map((q) => q.searchParams.get('type'))).toEqual(['INTERVIEW_TURN'])
@@ -106,7 +107,7 @@ test('统计卡片仅取对应类型，原问答按两条消息回查，并能�
     '?after=0&limit=2',
   ])
   await page.reload()
-  await expect(filter(page)).toHaveValue('INTERVIEW_TURN')
+  await expect(filter(page)).toHaveText('访谈问答')
   await button(page, '打开原会话').click()
   await expect(page).toHaveURL(/session=client/)
   await expect(region(page, '项目复盘')).toHaveCount(0)
@@ -146,7 +147,7 @@ test('从第二页切换类型会清空游标，保留键盘焦点，重刷从�
   await button(page, '下一页').click()
   await expect(detail(page)).toContainText('第 3 版快照')
   await filter(page).focus()
-  await filter(page).selectOption('REQUIREMENT_VERSION')
+  await chooseOption(filter(page), '需求版本')
   await expect(detail(page)).toContainText('第 1 版快照')
   await expect(filter(page)).toBeFocused()
   await find(page, '第 2 版').click()
@@ -169,7 +170,7 @@ test('归档项目可查两种原报告并跳到历史，时间线中不提供�
   await page.goto(typeUrl('ACCEPTANCE_RUN'))
   await expect(detail(page).getByRole('article', { name: '验收报告' })).toContainText('顾客 B 抢座')
   await expect(detail(page).getByRole('button', { name: /对比|执行验收|重新验收/ })).toHaveCount(0)
-  await filter(page).selectOption('INCIDENT_RUN')
+  await chooseOption(filter(page), '故障演练')
   await expect(detail(page).getByRole('article', { name: '演练报告' })).toContainText(
     '回执指向同一笔预约',
   )
@@ -279,7 +280,7 @@ test('历史清理提醒不会因后一次成功消失，可进入两种历史�
     await page.goto(center)
     await button(page, label).click()
     const requests = () => reads.filter((q) => q.pathname.endsWith('/' + area + '/runs'))
-    await expect(page.getByLabel('按清理状态筛选')).toHaveValue('REVIEW_REQUIRED')
+    await expect(page.getByLabel('按清理状态筛选')).toHaveText('待复核')
     await expect.poll(() => requests()[0]?.searchParams.get('cleanupStatus')).toBe('REVIEW_REQUIRED')
     await button(page, '重置筛选').click()
     await expect.poll(() => requests().at(-1)?.searchParams.has('cleanupStatus')).toBe(false)
@@ -310,7 +311,7 @@ test('未知和重复类型不发事件请求，查看全部与空筛选均能�
   expect(pages()).toHaveLength(0)
   await button(page, '查看全部事件').click()
   await expect(detail(page)).toContainText('创建时场景')
-  await filter(page).selectOption('INCIDENT_RUN')
+  await chooseOption(filter(page), '故障演练')
   await expect(ledger(page)).toContainText('该类型暂无事件')
   await expect(detail(page)).toHaveCount(0)
   await button(page, '查看全部事件').click()
@@ -382,7 +383,7 @@ test('切换类型时取消在途消息，迟到的回答不覆盖当前详情',
   await page.goto(typeUrl('INTERVIEW_TURN'))
   await waiting
   await expect(detail(page)).toContainText('正在读取原记录')
-  await filter(page).selectOption('CHANGE_DECIDED')
+  await chooseOption(filter(page), '审批变更')
   await expect(detail(page)).toContainText('第 3 版生效')
   release()
   await cancelled

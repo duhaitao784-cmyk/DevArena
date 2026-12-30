@@ -5,6 +5,8 @@ import { apiError, type ApiError } from '../api/http'
 import { getRequirement, reviewRequirement } from '../api/requirements'
 import { useResource } from '../composables/useResource'
 import { projectUnavailable } from '../projects'
+import { selectOptions } from '../selectOptions'
+import ArenaSelect from './ArenaSelect.vue'
 import {
   actions,
   kindLabels,
@@ -20,6 +22,7 @@ const emit = defineEmits<{ saved: [row: Requirement]; close: []; reload: []; ref
 // 打开窗口时固定审核依据，发生冲突也不替换提交版本。
 const original = props.item
 const editing = props.action === 'edit'
+const kinds = selectOptions(kindLabels)
 const required = needsReason(props.action)
 const captions = {
   edit: '保存修改',
@@ -138,9 +141,12 @@ function closed() {
           :readonly="pending || needsCheck"
         />
         <div class="row"><label for="req-kind">需求类型</label></div>
-        <select id="req-kind" v-model="fields.kind" :disabled="pending || needsCheck">
-          <option v-for="(label, kind) in kindLabels" :key="kind" :value="kind">{{ label }}</option>
-        </select>
+        <ArenaSelect
+          id="req-kind"
+          v-model="fields.kind"
+          :options="kinds"
+          :disabled="pending || needsCheck"
+        />
         <div class="row">
           <label for="req-description">需求描述</label
           ><span>{{ fields.description.length }} / 1000</span>
@@ -215,6 +221,7 @@ function closed() {
 </template>
 <style scoped>
 form {
+  --select-height: 43px;
   color: var(--text);
   font-size: 14px;
   line-height: 1.65;
@@ -247,8 +254,7 @@ span,
   font-size: 13px;
 }
 input,
-textarea,
-select {
+textarea {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 9px;

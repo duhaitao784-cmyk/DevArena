@@ -16,8 +16,12 @@ import {
 import { kindLabels, requirementCode, type Requirement } from '../requirements'
 import { projectUnavailable } from '../projects'
 import { useResource } from '../composables/useResource'
+import { selectOptions } from '../selectOptions'
+import ArenaSelect from './ArenaSelect.vue'
 import ChangeEvidence from './ChangeEvidence.vue'
 import ChangeDiff from './ChangeDiff.vue'
+
+const kinds = selectOptions(kindLabels)
 
 const props = defineProps<{ item: Requirement }>()
 const emit = defineEmits<{ close: []; reload: []; refresh: []; changes: [target: ChangeTarget] }>()
@@ -134,9 +138,13 @@ async function submit() {
         </div>
         <div>
           <div class="row"><label for="proposal-kind">拟议类型</label></div>
-          <select id="proposal-kind" v-model="form.content.kind" :disabled="locked">
-            <option v-for="(label, kind) in kindLabels" :key="kind" :value="kind">{{ label }}</option>
-          </select>
+          <ArenaSelect
+            id="proposal-kind"
+            v-model="form.content.kind"
+            :options="kinds"
+            :disabled="locked"
+            align="end"
+          />
         </div>
       </div>
       <div class="row">
@@ -277,6 +285,7 @@ form {
   font-size: 13px;
 }
 .fields {
+  --select-height: 43px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 160px;
   gap: 14px;
@@ -299,7 +308,6 @@ label {
   margin-top: 4px;
 }
 input:not([type='checkbox']),
-select,
 textarea {
   width: 100%;
   display: block;
