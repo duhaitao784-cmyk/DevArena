@@ -327,6 +327,11 @@ a.crumb-parent:hover {
   .mobile-brand {
     font-size: 18px;
   }
+  .top-actions .status-button {
+    padding-inline: 0;
+    gap: 4px;
+    white-space: nowrap;
+  }
   .profile-btn {
     display: none;
   }

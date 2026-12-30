@@ -1,25 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
-import {
-  ArrowRight,
-  ChevronDown,
-  History,
-  LayoutGrid,
-  List,
-  RefreshCw,
-  Search,
-  SearchX,
-  SlidersHorizontal,
-  Star,
-  X,
-} from '@lucide/vue'
+import { ArrowRight, History, LayoutGrid, List, RefreshCw, Search, SearchX, Star, X } from '@lucide/vue'
 import { difficulties, type Difficulty } from '../api/catalog'
 import { useCatalog } from '../stores/catalog'
 import { usePreferences } from '../stores/preferences'
 import { filterScenarios, onShelf, type Shelf } from '../library'
 import { pageTitle } from '../router'
 import { arenaMark, bundledDemo } from '../content'
+import DifficultyFilter from '../components/DifficultyFilter.vue'
 import ScenarioCard from '../components/ScenarioCard.vue'
 import EmptyState from '../components/EmptyState.vue'
 
@@ -106,14 +95,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <button v-if="search" type="button" class="icon-btn" aria-label="清除搜索" @click="clearSearch">
           <X :size="16" />
         </button>
-        <label class="level-filter" :class="{ chosen: difficulty }">
-          <SlidersHorizontal :size="16" />
-          <select v-model="difficulty" aria-label="按难度筛选">
-            <option value="">全部难度</option>
-            <option v-for="(text, key) in difficulties" :key="key" :value="key">{{ text }}</option>
-          </select>
-          <ChevronDown :size="15" />
-        </label>
+        <DifficultyFilter v-model="difficulty" />
       </div>
       <div class="library-note">
         <template v-if="bundledDemo && shelf === 'scenarios'">
@@ -222,7 +204,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .search-bar,
 .searchbox,
-.level-filter,
 .library-note,
 .library-toolbar,
 .library-toolbar h2,
@@ -282,48 +263,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     14px ui-monospace,
     Consolas,
     monospace;
-}
-.level-filter {
-  position: relative;
-  color: var(--text);
-  margin-left: 26px;
-}
-.level-filter::before {
-  content: '';
-  position: absolute;
-  left: -8px;
-  height: 22px;
-  border-left: 1px solid var(--line);
-}
-.level-filter select {
-  appearance: none;
-  outline: none;
-  height: 42px;
-  background: transparent;
-  padding: 0 34px 0 37px;
-  border-radius: 10px;
-  border: none;
-  cursor: pointer;
-}
-.level-filter select:hover,
-.level-filter select:focus-visible {
-  background: var(--hover);
-}
-.level-filter option {
-  color: var(--ink);
-  background: var(--surface);
-}
-.level-filter svg {
-  position: absolute;
-  pointer-events: none;
-  left: 12px;
-}
-.level-filter svg:last-child {
-  left: auto;
-  right: 11px;
-}
-.level-filter.chosen {
-  color: var(--primary-text);
 }
 .library-note {
   justify-content: center;
@@ -437,19 +376,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   .searchbox {
     gap: 8px;
   }
-  .searchbox kbd,
-  .level-filter svg:first-child {
+  .searchbox kbd {
     display: none;
-  }
-  .level-filter {
-    margin-left: 10px;
-  }
-  .level-filter::before {
-    left: -3px;
-  }
-  .level-filter select {
-    padding-inline: 10px 28px;
-    font-size: 13px;
   }
   .library-note {
     margin-top: 9px;

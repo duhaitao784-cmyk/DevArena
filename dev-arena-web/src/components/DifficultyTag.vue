@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { difficulties, type Difficulty } from '../api/catalog'
-defineProps<{ level: Difficulty }>()
+defineProps<{ level: Difficulty; plain?: boolean }>()
 </script>
 
 <template>
-  <span class="level-tag" :data-difficulty="level">
+  <span class="level-tag" :class="{ plain }" :data-difficulty="level">
     <span class="level-icon" aria-hidden="true"><i></i><i></i><i></i></span>
     {{ difficulties[level] }}
   </span>
@@ -12,23 +12,39 @@ defineProps<{ level: Difficulty }>()
 
 <style scoped>
 .level-tag {
+  --level-color: var(--success);
+  --level-bg: var(--success-soft);
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.level-tag:not(.plain) {
   padding: 3px 8px;
-  background: var(--success-soft);
-  color: var(--success);
+  background: var(--level-bg);
+  color: var(--level-color);
   border-radius: 6px;
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
 }
 .level-icon {
+  color: var(--level-color);
   height: 11px;
   display: inline-flex;
   gap: 2px;
   align-items: flex-end;
+}
+.plain {
+  gap: 10px;
+}
+.plain .level-icon {
+  width: 16px;
+  height: 14px;
+  justify-content: center;
+}
+.plain .level-icon i {
+  width: 3px;
 }
 .level-icon i {
   display: block;
@@ -48,11 +64,11 @@ defineProps<{ level: Difficulty }>()
   opacity: 0.36;
 }
 [data-difficulty='INTERMEDIATE'] {
-  color: var(--warning);
-  background: var(--warning-soft);
+  --level-color: var(--warning);
+  --level-bg: var(--warning-soft);
 }
 [data-difficulty='ADVANCED'] {
-  color: var(--primary-text);
-  background: var(--primary-soft);
+  --level-color: var(--primary-text);
+  --level-bg: var(--primary-soft);
 }
 </style>
