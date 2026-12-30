@@ -22,7 +22,13 @@ const sides = computed(() =>
     dest: {
       name: 'project',
       params: { id: props.result.projectId },
-      query: { session: route.query.session, view: 'review', feedback: '1', reportId: report.reportId },
+      query: {
+        session: route.query.session,
+        newSession: route.query.newSession,
+        view: 'review',
+        feedback: '1',
+        reportId: report.reportId,
+      },
     },
   })),
 )

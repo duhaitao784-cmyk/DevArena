@@ -19,6 +19,7 @@ import ChangeState from './ChangeState.vue'
 const props = defineProps<{
   projectId: number
   writable: boolean
+  supportsCoverage: boolean
   requirementId?: number
   requestId?: number
   initialStatus?: RequestStatus
@@ -26,6 +27,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   target: [target: ChangeTarget]
   requirement: [id?: number]
+  coverage: [id: number]
   interview: [id: string]
   refresh: []
 }>()
@@ -180,10 +182,12 @@ function trace(target: ChangeTarget) {
         :key="activeId + '-' + revision"
         :id="activeId"
         :project-id="projectId"
+        :supports-coverage="supportsCoverage"
         :requirement-id="requirementId"
         :writable="writable"
         @interview="$emit('interview', $event)"
         @requirement="$emit('requirement', $event)"
+        @coverage="$emit('coverage', $event)"
         @trace="trace"
         @saved="saved"
         @reload="refresh"

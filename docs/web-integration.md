@@ -89,6 +89,8 @@ DEVARENA_CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 
 ## 复测
 
+需要从浏览器验证完整训练流程时，见[工作台全流程验收](workbench-acceptance.md)。其中第二轮验收会模拟回包丢失，再从历史取回已保存的报告。
+
 在仓库根目录用 Node.js 22.16+ 执行。第一条只测事件解析。第二条需要已构建的后端 JAR、JDK 21、Docker 和本机 `mysql:8.4` 镜像，自动启动隔离环境。详见[后端验收](backend-acceptance.md)。
 
 ```powershell

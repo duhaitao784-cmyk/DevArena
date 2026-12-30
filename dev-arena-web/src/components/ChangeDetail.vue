@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowUpRight, Check, ChevronDown, GitCompareArrows, Quote, X } from '@lucide/vue'
+import { ArrowUpRight, Check, ChevronDown, GitCompareArrows, Link2, Quote, X } from '@lucide/vue'
 import { getChange } from '../api/changes'
 import { getRequirement, originalExchange } from '../api/requirements'
 import {
@@ -18,10 +18,17 @@ import ChangeDiff from './ChangeDiff.vue'
 import ChangeDecision from './ChangeDecision.vue'
 import VersionCompare from './VersionCompare.vue'
 
-const props = defineProps<{ projectId: number; id: number; requirementId?: number; writable: boolean }>()
+const props = defineProps<{
+  projectId: number
+  id: number
+  requirementId?: number
+  writable: boolean
+  supportsCoverage: boolean
+}>()
 const emit = defineEmits<{
   interview: [id: string]
   requirement: [id: number]
+  coverage: [id: number]
   trace: [target: ChangeTarget]
   saved: [row: ChangeRequest]
   reload: []
@@ -80,6 +87,20 @@ function trace(target: ChangeTarget) {
       本次变更已生成 v{{ item.appliedVersion }}，下方保留当时的方案。
     </p>
     <p class="muted intro" v-else>本次申请未生效，未生成新的需求版本。</p>
+    <div
+      v-if="
+        supportsCoverage &&
+        item.status === 'APPROVED' &&
+        current?.status === 'CONFIRMED' &&
+        current.version === item.appliedVersion
+      "
+      class="version-coverage"
+    >
+      <span>v{{ current.version }} 需单独关联用例并验收，旧版本的结果仅供回查。</span>
+      <button class="link-btn" @click="$emit('coverage', item.requirementId)">
+        <Link2 :size="15" />核对新版覆盖
+      </button>
+    </div>
     <p
       v-if="
         current &&
@@ -192,6 +213,18 @@ function trace(target: ChangeTarget) {
   </article>
 </template>
 <style scoped>
+.version-coverage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  padding: 10px 13px;
+  font-size: 13px;
+  background: var(--primary-soft);
+}
 .application {
   padding: 23px 26px;
   overflow-wrap: anywhere;

@@ -1,6 +1,6 @@
 {
   "name": "dev-arena-web",
-  "version": "1.1.12",
+  "version": "1.1.13",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test": "vitest run && node --test ../dev-arena-examples/web-client/chat.test.mjs",
     "test:e2e": "playwright test",
+    "test:workbench": "node ../scripts/backend-audit/run.mjs --check-workbench",
     "format:check": "prettier --check src tests scripts *.ts index.html",
     "format": "prettier --write src tests scripts *.ts index.html"
   },

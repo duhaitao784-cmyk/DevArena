@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import {
   Archive,
   ArchiveRestore,
@@ -71,9 +71,14 @@ const presentation = computed(() => scenePresentation(project.value?.scenarioId 
 const archived = computed(() => project.value?.status === 'ARCHIVED')
 const writable = computed(() => !archived.value && scene.value !== undefined)
 const projectId = computed(() => project.value?.id)
-const selected = ref(typeof route.query.session === 'string' ? route.query.session : undefined)
+const addressSession = computed(() =>
+  typeof route.query.session === 'string' ? route.query.session : undefined,
+)
+const selected = ref(addressSession.value)
+// 只有主动点了「新会话」才应在后退时打开空白会话。普通项目地址仍默认进入最近访谈。
+const newSession = computed(() => route.query.newSession === '1' && !addressSession.value)
 type View = 'interview' | 'requirements' | 'changes' | 'acceptance' | 'coverage' | 'incidents' | 'review'
-const preset = ref<ReviewPreset>()
+const preset = computed(() => route.query.preset)
 const supportsCoverage = computed(() => project.value?.scenarioId === 'study-room')
 const view = computed<View>(() =>
   route.query.view === 'requirements' ||
@@ -122,7 +127,7 @@ watch(conversations, (rows) => {
   if (!rows) return
   sessions.value = rows.slice(0, size)
   if (panel.value) return
-  selected.value ??= rows[0]?.sessionId
+  if (!newSession.value) selected.value ??= rows[0]?.sessionId
   panel.value = { sessionId: selected.value, key: ++nextKey }
 })
 
@@ -135,11 +140,41 @@ watch(
     }
   },
 )
-function remember(sessionId?: string) {
+function remember(sessionId?: string, fresh = false) {
   selected.value = sessionId
   void router.replace({
-    query: { ...route.query, session: sessionId },
+    query: { ...route.query, session: sessionId, newSession: fresh ? '1' : undefined },
   })
+}
+// 访谈和提取可能已写入数据库。验收、演练和评审由 useRunExecution 保护。
+function canLeaveSession() {
+  if (!busy.value || (view.value !== 'interview' && view.value !== 'requirements')) return true
+  return window.confirm(
+    view.value === 'interview'
+      ? '这轮访谈还未核对完成。离开后请先查看会话记录，避免重复提问。确定离开吗？'
+      : '需求提取可能仍在执行。离开后请先核对分析进度和需求清单。确定离开吗？',
+  )
+}
+onBeforeRouteLeave(canLeaveSession)
+onBeforeRouteUpdate((to, from) => {
+  if (to.path !== from.path || to.query.view !== from.query.view) return canLeaveSession()
+})
+// 仅在导航成功后切换会话和解除旧面板的锁。取消后退时保留正在编辑的内容。
+watch(view, (next) => {
+  expanded.value = false
+  busy.value = false
+  edit.value = undefined
+  selected.value = newSession.value ? undefined : (addressSession.value ?? sessions.value[0]?.sessionId)
+  if (next === 'interview' && panel.value) panel.value = { sessionId: selected.value, key: ++nextKey }
+  window.scrollTo(0, 0)
+})
+function reviewPage(target: object) {
+  if (Object.hasOwn(target, 'type')) return 'timeline'
+  return ['timeline', 'score', 'feedback', 'compare'].find((key) => Object.hasOwn(target, key))
+}
+function focusRequirement(requirementId?: number) {
+  // 提取结果返回时分析员仍持有工作台锁，同页定位不能被跨页导航的保护拦下。
+  void router.replace({ query: { ...route.query, requirementId, preset: undefined } })
 }
 function switchView(
   next: View,
@@ -150,15 +185,16 @@ function switchView(
   if (busy.value) return
   const changed = view.value !== next
   if (!changed && next === 'interview') return
-  preset.value = initialFilter
-  expanded.value = false
-  selected.value = sessionId
-  if (next === 'interview') panel.value = { sessionId, key: ++nextKey }
-  void router
-    .replace({ query: { session: sessionId, view: next === 'interview' ? undefined : next, ...target } })
-    .then(() => {
-      if (changed) window.scrollTo(0, 0)
-    })
+  // 跨工作台或复盘页保留来路。同页选记录、筛选和自动补齐报告编号不增加后退次数。
+  const push = changed || (next === 'review' && reviewPage(target) !== reviewPage(route.query))
+  const query = {
+    session: sessionId,
+    newSession: !sessionId && newSession.value ? '1' : undefined,
+    view: next === 'interview' ? undefined : next,
+    ...target,
+    preset: initialFilter,
+  }
+  void (push ? router.push({ query }) : router.replace({ query }))
 }
 // 复盘只预选目标工作台第一次展示的筛选条件，后续筛选由各工作台自行管理。
 function visit(destination: ReviewVisit) {
@@ -179,7 +215,7 @@ function selectSession(sessionId?: string) {
   if (busy.value) return
   expanded.value = false
   if (sessionId && panel.value && selected.value === sessionId) return
-  remember(sessionId)
+  remember(sessionId, !sessionId)
   panel.value = { sessionId, key: ++nextKey }
 }
 // 保存命名或完成一轮后保留同一个聊天组件，更新列表和可刷新的地址。
@@ -360,6 +396,7 @@ function saved(item: Project) {
       :run-id="route.query.runId"
       @report="switchView('acceptance', { runId: $event })"
       @coverage="switchView('coverage', { runId: $event })"
+      @current-coverage="switchView('coverage', { requirementId: $event })"
       @incidents="switchView('incidents')"
       @busy="busy = $event"
       @refresh="refresh"
@@ -401,6 +438,7 @@ function saved(item: Project) {
     />
     <ChangeBoard
       v-else-if="view === 'changes'"
+      :supports-coverage="supportsCoverage"
       :initial-status="preset === 'PENDING' ? preset : undefined"
       :key="requirementId"
       :project-id="project.id"
@@ -408,6 +446,7 @@ function saved(item: Project) {
       :request-id="requestId"
       :writable="writable"
       @target="switchView('changes', $event)"
+      @coverage="switchView('coverage', { requirementId: $event })"
       @requirement="switchView('requirements', { requirementId: $event })"
       @interview="switchView('interview', {}, $event)"
       @refresh="refresh"
@@ -425,7 +464,7 @@ function saved(item: Project) {
         :supports-coverage="supportsCoverage"
         @coverage="switchView('coverage', { requirementId: $event })"
         @changes="switchView('changes', $event)"
-        @unpin="switchView('requirements')"
+        @focus-requirement="focusRequirement"
         @suggest="suggestQuestion"
         @interview="switchView('interview', {}, $event)"
         @busy="busy = $event"

@@ -2,6 +2,15 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V1.1.13 · 工作台全流程联调与验收（2026-12-30）
+
+- 在「使用指南」新增[自习室五步练习](docs/images/workbench-guide-v1.1.13.png)，从预约日期范围访谈开始，串联需求确认、变更、两轮验收、三项演练、项目评分和评审对比，补充[手动验收与恢复步骤](docs/workbench-acceptance.md)。
+- 选中需求后刷新可回到同一条详情，确认最后一条草稿后保留新版。批准变更后可直接[核对新版覆盖](docs/images/workbench-change-v1.1.13.png)。跨工作台和复盘页支持浏览器后退与前进，返回新会话时保留当前页面内未发送的草稿。
+- 自动验收页[分开展示当前需求与本轮快照](docs/images/workbench-acceptance-v1.1.13.png)，可定位待验收或已失效的关联。旧报告通过后仍能发现新版待验证的需求。当前覆盖加载失败可单独重试。
+- 访谈、提取、验收、演练或评审结果尚未核实时，跨页离开前提醒先查记录。补充取消导航、切换会话、深链刷新、历史回查和异常恢复的浏览器测试。
+- 新增 `npm run test:workbench`，在临时 MySQL、Spring Boot、示例学员应用和浏览器中完成训练，模拟回包丢失后取回同一份报告，核对写入次数、清理结果与两种 Markdown 导出。运行前按[自动验收说明](docs/workbench-acceptance.md#自动跑一遍)准备后端 JAR 和 Docker 镜像。
+- 从 V1.1.12 升级时，继续使用启用 `mysql` 的后端和 V10 数据库。在 `dev-arena-web` 执行 `npm ci` 和 `npm run dev`。使用本地预览时，在 `npm ci` 后执行 `npm run build` 和 `npm run preview`。无需迁移数据、修改 `.env` 或更新学员应用。
+
 ## V1.1.12 · 评审对比与进步分析（2026-12-30）
 
 - 在「项目复盘」新增[评审对比](dev-arena-web/README.md#评审对比与进步分析)。默认显示最近两份报告，可[跨页选择](docs/images/project-comparison-mobile-v1.1.12.png)同一项目的任意两份，按保存顺序区分前后。地址保留报告编号，支持归档项目和跨评审方式对比。

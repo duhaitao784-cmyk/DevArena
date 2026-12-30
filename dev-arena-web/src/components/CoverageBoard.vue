@@ -118,7 +118,7 @@ function choose(id?: number) {
 }
 function selectFilter(status?: CoverageStatus) {
   filter.value = status
-  if (props.requirementId !== undefined) choose()
+  if (props.requirementId !== undefined || props.initialStatus) choose()
 }
 function search() {
   if (props.requirementId !== undefined) choose()

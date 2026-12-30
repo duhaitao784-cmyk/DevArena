@@ -85,7 +85,7 @@ onBeforeRouteUpdate(allowLeave)
 async function submit() {
   if (await save()) {
     ElMessage.success(
-      clearing.value ? '关联已清空，历史快照仍可查看' : '用例关联已保存，请重新验收以验证当前选择',
+      clearing.value ? '关联已清空，历史快照仍可查看' : '用例关联已保存，请执行验收以验证当前选择',
     )
     emit('saved')
   }

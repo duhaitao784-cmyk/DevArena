@@ -43,7 +43,7 @@ const emit = defineEmits<{
   suggest: []
   changes: [target: ChangeTarget]
   coverage: [id: number]
-  unpin: []
+  focusRequirement: [id?: number]
 }>()
 const size = 8
 const offset = ref(0)
@@ -101,7 +101,7 @@ const current = computed(() => {
   return rows.value.find((row) => row.id === selected.value) ?? rows.value[0]
 })
 function unpin() {
-  if (props.focusId) emit('unpin')
+  if (props.focusId || props.initialStatus) emit('focusRequirement')
 }
 const suggest = computed(() => {
   const session = summary.value?.session
@@ -144,7 +144,7 @@ function pageBy(direction: number) {
   if (list.value) list.value.scrollTop = 0
 }
 function select(id: number) {
-  unpin()
+  emit('focusRequirement', id)
   selected.value = id
   if (window.matchMedia('(max-width: 960px)').matches) {
     detail.value?.focus({ preventScroll: true })
@@ -161,6 +161,13 @@ function extracted(id?: number) {
 }
 function saved(row: Requirement) {
   selected.value = row.id
+  // 多条草稿可连续审核。最后一条离开筛选范围时，回到全部并保留它的新版详情。
+  if (filter.value && filter.value !== row.status) {
+    if (!offset.value && rows.value.length === 1 && rows.value[0]?.id === row.id) {
+      filter.value = undefined
+      emit('focusRequirement', row.id)
+    } else unpin()
+  }
   ElMessage.success(
     '已保存 ' + requirementCode(row.id) + ' · ' + statusLabels[row.status] + ' · v' + row.version,
   )

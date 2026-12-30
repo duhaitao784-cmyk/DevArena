@@ -14,14 +14,16 @@ import { checkWeb, checkWebChat } from './web.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-    console.log('node scripts/backend-audit/run.mjs [--check-stream-end | --check-first-turn | --check-web]');
+    console.log('node scripts/backend-audit/run.mjs [--check-stream-end | --check-first-turn | --check-web | --check-workbench]');
     console.log('默认回放全部 .http 文件。--check-stream-end 检查流式结束状态与用量。');
     console.log('--check-first-turn 检查首轮失败恢复、重复提交和字段校验。两种专项都使用本机模拟模型。');
     console.log('--check-web 使用本地演示模式检查跨域、错误、流式聊天和文件下载。');
+    console.log('--check-workbench 用真实浏览器完成自习室项目全流程，需要先安装工作台依赖和浏览器。');
     process.exit(0);
 }
 const checks = new Map([['--check-stream-end', checkStreamEnd], ['--check-first-turn', checkFirstTurn]]);
-assert(!args.length || args.length === 1 && (checks.has(args[0]) || args[0] === '--check-web'),
+const workbench = args[0] === '--check-workbench';
+assert(!args.length || args.length === 1 && (checks.has(args[0]) || args[0] === '--check-web' || workbench),
     '不支持的参数，使用 --help 查看');
 const root = resolve(import.meta.dirname, '../..');
 const directory = join(root, 'dev-arena-server');
@@ -122,7 +124,7 @@ async function audit() {
         assert.equal(mock.calls, 0);
         return;
     }
-    if (args.length) {
+    if (checks.has(args[0])) {
         let failures = 0;
         for (const name of ['deepseek', 'openai']) {
             const app = await serve(name + ',mysql');
@@ -137,6 +139,15 @@ async function audit() {
         join(root, 'dev-arena-examples/learner-app/LearnerApp.java'), 'study-room', '0'],
         /DevArena study-room\s+http:\/\/127\.0\.0\.1:(\d+)/);
     env.DEVARENA_INTEGRATION_ALLOWED_PORTS = learner.port;
+    if (workbench) {
+        // 仅此专项需要前端依赖。端口来自本进程创建的服务，不能指向开发实例。
+        const { checkWorkbench } = await import('../../dev-arena-web/scripts/workbench.mjs');
+        const app = await serve('demo,mysql');
+        await checkWorkbench(origin, 'http://127.0.0.1:' + learner.port);
+        await stop(app.child);
+        assert.equal(mock.calls, 0, '本地演练不应调用模型');
+        return;
+    }
     const files = readdirSync(directory).filter(file => file.endsWith('.http')).map(file => file.slice(0, -5));
     let count = 0, fbProject;
     for (const profile of ['demo', 'demo,mysql', 'deepseek,mysql']) {
@@ -156,13 +167,16 @@ async function audit() {
 }
 
 function cleanup() {
+    process.off('exit', cleanup);
     for (const child of children) child.kill();
     mock.server.closeAllConnections();
     mock.server.close();
-    if (database) docker(['stop', '--time', '5', database]);
+    if (database) docker(['stop', '-t', '5', database]);
     rmdirSync(work);
 }
 
+// 浏览器异常退出时也只回收本进程创建的容器和子进程。
+process.once('exit', cleanup);
 process.once('SIGINT', () => { cleanup(); process.exit(130); });
 process.once('SIGTERM', () => { cleanup(); process.exit(143); });
 try {

@@ -44,7 +44,7 @@ const metrics = computed(() => {
     '--block': ((passed + failed + blocked) * 100) / total + '%',
   }
 })
-const conclusion = { PASSED: '验收通过', FAILED: '验收失败', BLOCKED: '验收阻塞' }
+const conclusion = { PASSED: '本轮验收通过', FAILED: '本轮验收失败', BLOCKED: '本轮验收阻塞' }
 const stale = computed(
   () => props.currentVersion !== undefined && props.currentVersion !== props.report.integrationVersion,
 )

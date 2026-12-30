@@ -4,6 +4,7 @@ import type { Report } from '../../src/acceptance'
 import type { Connection } from '../../src/integration'
 import { contract, room, connected, fresh, receipt, suite, summary } from '../acceptance-data'
 import { projectServer } from './project-api'
+import { coverage } from '../coverage-data'
 interface Options {
   project?: Project
   connection?: Connection
@@ -30,6 +31,8 @@ export async function acceptanceServer(page: Page, options: Options = {}) {
         return true
       }
       const current = state.current
+      if (path === '/acceptance/coverage' && method === 'GET')
+        return send(coverage([], state.reports[0]))
       if (path === '/integration' && method === 'GET') return send(current)
       if (
         method !== 'GET' &&

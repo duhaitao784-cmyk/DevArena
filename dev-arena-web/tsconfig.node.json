@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "allowJs": true,
     "types": [
       "node",
       "vite/client"
@@ -10,6 +11,7 @@
   "include": [
     "*.config.ts",
     "scripts/**/*.ts",
+    "scripts/**/*.mjs",
     "tests/e2e/**/*.ts"
   ]
 }

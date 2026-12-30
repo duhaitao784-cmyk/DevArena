@@ -147,6 +147,8 @@ V1.0.5 中，[AgentActivity](../dev-arena-server/src/main/java/com/devarena/exec
 
 ## 如何复测
 
+如需从工作台验证项目访谈、需求变更、验收、演练和评审的衔接，可另跑 [V1.1.13 自习室全流程验收](workbench-acceptance.md#自动跑一遍)。以下命令用于复测后端基线。
+
 本次从基线提交导出干净副本，在 Windows 11 使用 JDK 21.0.13.1、Maven 3.10.3、Docker、MySQL 8.4.13 和 Node.js 26.15.1。实际构建使用了已缓存依赖和本机 Maven，参数为 `-o -ntp -B "-Pmysql-it" clean verify`。以下提供从仓库根目录使用 Maven Wrapper 的等效步骤。若要保留本机 `target` 下的其他输出，请在独立检出中执行。
 
 ```powershell

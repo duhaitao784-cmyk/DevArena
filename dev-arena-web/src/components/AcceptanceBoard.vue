@@ -15,6 +15,7 @@ import { useRunHistory } from '../composables/useRunHistory'
 import IntegrationPanel from './IntegrationPanel.vue'
 import RunHistory from './RunHistory.vue'
 import RunReport from './RunReport.vue'
+import CurrentCoverage from './CurrentCoverage.vue'
 import AcceptancePlan from './AcceptancePlan.vue'
 import '../styles/acceptance.css'
 const RunComparison = defineAsyncComponent(() => import('./RunComparison.vue'))
@@ -29,6 +30,7 @@ const emit = defineEmits<{
   busy: [value: boolean]
   report: [id?: string]
   coverage: [id: string]
+  currentCoverage: [requirementId?: number]
   incidents: []
   refresh: []
 }>()
@@ -275,18 +277,26 @@ async function start() {
         >
           正在读取验收记录…
         </p>
-        <RunReport
-          v-else-if="result && !plan"
-          :key="result.runId"
-          :report="result"
-          :current-version="current?.version"
-          :baseline="baseline"
-          :disabled="busy"
-          :temporary="!!unconfirmed"
-          @pin="baseline = $event"
-          @compare="comparing = true"
-          @coverage="$emit('coverage', result.runId)"
-        />
+        <template v-else-if="result && !plan">
+          <CurrentCoverage
+            v-if="available && !unconfirmed && !unknown && !running"
+            :report="result"
+            :version="current?.version"
+            :disabled="busy || paused"
+            @open="emit('currentCoverage', $event)"
+          />
+          <RunReport
+            :key="result.runId"
+            :report="result"
+            :current-version="current?.version"
+            :baseline="baseline"
+            :disabled="busy"
+            :temporary="!!unconfirmed"
+            @pin="baseline = $event"
+            @compare="comparing = true"
+            @coverage="$emit('coverage', result.runId)"
+          />
+        </template>
         <AcceptancePlan v-else-if="suite" :suite="suite" />
         <p v-else-if="!available" class="page-message">此项目还没有验收记录。</p>
         <RunComparison

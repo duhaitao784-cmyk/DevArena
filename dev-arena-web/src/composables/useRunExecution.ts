@@ -82,7 +82,7 @@ export function useRunExecution<T>(
   }
 
   // 离开页面不会终止后端任务。临时回执只放在页面内存中。
-  const atRisk = computed(() => running.value || !!unconfirmed.value)
+  const atRisk = computed(() => running.value || !!unconfirmed.value || unknown.value)
   function warn(e: BeforeUnloadEvent) {
     e.preventDefault()
     e.returnValue = true
@@ -93,6 +93,8 @@ export function useRunExecution<T>(
   })
   function canDiscard() {
     const label = { acceptance: '验收', incidents: '演练', review: '评审' }[view]
+    if (unknown.value)
+      return window.confirm(`本次${label}结果尚未确认。请先回查${label}历史，避免重复提交。确定离开吗？`)
     return (
       !atRisk.value ||
       window.confirm(
@@ -106,7 +108,8 @@ export function useRunExecution<T>(
   onBeforeRouteUpdate((to, from) => {
     if (to.path === from.path && to.query.view === view) {
       if (view !== 'review') return true
-      if (to.query.feedback === '1') return !atRisk.value
+      if (to.query.feedback === '1') return !running.value && !unconfirmed.value
+      if (unknown.value && to.query.timeline === '1' && to.query.type === 'AGENT_EXECUTION') return true
     }
     return canDiscard()
   })

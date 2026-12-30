@@ -15,9 +15,14 @@ import {
   ListChecks,
   MessagesSquare,
   RadioTower,
+  Route,
+  ChevronDown,
 } from '@lucide/vue'
 import { repository } from '../content'
+import { useRoute } from 'vue-router'
 import ScoringRules from '../components/ScoringRules.vue'
+
+const route = useRoute()
 </script>
 
 <template>
@@ -26,6 +31,54 @@ import ScoringRules from '../components/ScoringRules.vue'
     <p>从访谈整理出需求清单，练习处理变更，关联用例，验收自己的应用，再开展故障演练并复盘。</p>
   </header>
   <article class="panel guide">
+    <details id="study-room" class="walkthrough" :open="route.hash === '#study-room'">
+      <summary><Route :size="21" />跑通一次自习室训练<ChevronDown :size="17" /></summary>
+      <p>用 <code>demo,mysql</code> 后端和示例学员应用练习。验收和演练会创建并取消测试预约。</p>
+      <ol>
+        <li>
+          <b>确认规则</b>
+          <span
+            >在新项目问「最多可以提前几天预约？」提取并确认需求，关联「预约窗口末日」和「超出预约窗口」。</span
+          >
+        </li>
+        <li>
+          <b>首次验收</b
+          ><span>接入学员应用，检查连接并验收。确认测试预约已清理，在「本轮覆盖」核对第 2 版需求。</span>
+        </li>
+        <li>
+          <b>澄清边界</b>
+          <span
+            >申请变更，补充「超出第 7 天的请求应拒绝」。批准后点「核对新版覆盖」，给第 3
+            版重新关联两项用例，先不验收。</span
+          >
+        </li>
+        <li>
+          <b>查看待评项</b>
+          <span
+            >到「项目复盘 → AI 评审」生成本地报告。沿建议回看验收页，旧报告的 15
+            项检查都通过了，新版需求仍待验收。</span
+          >
+        </li>
+        <li>
+          <b>验证进步</b>
+          <span
+            >复测后按新验收编号完成三项故障演练，再做一次本地评审。打开「评审对比」，查看证据并导出成长报告。</span
+          >
+        </li>
+      </ol>
+      <div class="walkthrough-links">
+        <RouterLink class="btn primary" to="/scenarios/study-room"
+          >打开自习室场景<ArrowRight :size="15"
+        /></RouterLink>
+        <a
+          class="link-btn"
+          :href="repository + '/blob/main/docs/workbench-acceptance.md'"
+          target="_blank"
+          rel="noreferrer"
+          >查看全流程验收步骤</a
+        >
+      </div>
+    </details>
     <section>
       <h2><FolderHeart />选择场景</h2>
       <p>
@@ -97,7 +150,7 @@ import ScoringRules from '../components/ScoringRules.vue'
         分钟取消，而用例没有验证这个边界，先留作未覆盖。此时只覆盖了两条中的一条，覆盖率为 50%。
       </p>
       <p>
-        点击「前往验收」，检查连接后再确认执行。回到「需求覆盖」按状态筛选，核对每项实际响应。验收报告里的「本轮覆盖」保留当时的版本与关联。批准变更后要为新版本重新选择用例并验收。
+        点击「前往验收」，检查连接后再确认执行。「本轮覆盖」保留所选验收当时的版本与关联。「核对当前覆盖」可以定位现在仍待验收的需求。沿评审建议回查时，用浏览器后退键逐步返回。
       </p>
     </section>
     <section>
@@ -214,6 +267,65 @@ import ScoringRules from '../components/ScoringRules.vue'
 .guide {
   padding: 0 28px;
 }
+.walkthrough {
+  padding: 21px 0;
+  border-bottom: 1px solid var(--line);
+}
+.walkthrough summary,
+.walkthrough-links {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.walkthrough summary {
+  font-size: 17px;
+  font-weight: 650;
+  cursor: pointer;
+  color: var(--ink);
+  list-style: none;
+}
+.walkthrough summary svg {
+  color: var(--primary-text);
+}
+.walkthrough summary svg:last-child {
+  margin-left: auto;
+}
+.walkthrough[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.walkthrough ol {
+  display: grid;
+  gap: 14px;
+  padding-left: 33px;
+  max-width: 71em;
+  line-height: 1.75;
+  margin-block: 20px 22px;
+  counter-reset: step;
+}
+.walkthrough li {
+  display: grid;
+  grid-template-columns: 25px 5.2em minmax(0, 1fr);
+  gap: 4px 12px;
+  counter-increment: step;
+}
+.walkthrough li::before {
+  content: counter(step);
+  height: 25px;
+  border-radius: 7px;
+  text-align: center;
+  line-height: 25px;
+  color: var(--primary-text);
+  background: var(--primary-soft);
+  font-weight: 650;
+}
+.walkthrough b {
+  color: var(--ink);
+}
+.walkthrough-links {
+  margin-left: 33px;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+}
 .guide h2 {
   display: flex;
   align-items: center;
@@ -250,7 +362,21 @@ import ScoringRules from '../components/ScoringRules.vue'
   border-radius: 4px;
   background: var(--canvas);
 }
+@media (max-width: 730px) {
+  .walkthrough li {
+    grid-template-columns: 25px minmax(0, 1fr);
+  }
+  .walkthrough li span {
+    grid-column: 2;
+  }
+}
 @media (max-width: 600px) {
+  .walkthrough ol {
+    padding-left: 0;
+  }
+  .walkthrough-links {
+    margin-left: 0;
+  }
   .guide {
     padding-inline: 20px;
   }
