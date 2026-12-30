@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { Bot, Cloud, MonitorCheck, LoaderCircle } from '@lucide/vue'
 import { ElDialog } from 'element-plus'
 import type { ReviewMode } from '../api/projectFeedback'
+import { bundledDemo } from '../content'
 const visible = defineModel<boolean>({ required: true })
 defineProps<{ projectName: string; running: boolean; seconds: number }>()
 const emit = defineEmits<{ generate: [mode: ReviewMode]; closed: [] }>()
@@ -36,7 +37,7 @@ watch(visible, (open) => {
           ><strong><MonitorCheck :size="17" />本地评审</strong>使用内置规则生成建议，不调用模型。</span
         >
       </label>
-      <label :class="{ chosen: mode === 'LIVE' }">
+      <label v-if="!bundledDemo" :class="{ chosen: mode === 'LIVE' }">
         <input type="radio" name="review-mode" v-model="mode" value="LIVE" aria-label="真实模型" />
         <span
           ><strong><Cloud :size="17" />真实模型</strong>使用后端配置的 DeepSeek 或

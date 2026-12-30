@@ -1,0 +1,105 @@
+name: devarena-demo
+
+x-build: &build
+  context: .
+  dockerfile: deploy/demo/Dockerfile
+
+x-health: &health
+  interval: 5s
+  timeout: 4s
+  retries: 24
+  start_period: 15s
+
+# All application processes see the same 127.0.0.1. Only Nginx has a published port.
+x-web-ready: &web-ready
+  condition: service_healthy
+  restart: true
+
+x-learner: &learner
+  network_mode: service:web
+  depends_on:
+    web: *web-ready
+  build:
+    <<: *build
+    target: learner
+
+services:
+  web:
+    build:
+      <<: *build
+      target: web
+    ports:
+      - "127.0.0.1:${DEVARENA_DEMO_PORT:-8090}:8088"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8088/"]
+
+  mysql:
+    image: mysql:8.4
+    entrypoint: ["/bin/bash", "/mysql-init.sh"]
+    command: ["mysqld", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--default-time-zone=+00:00"]
+    configs:
+      - source: mysql-init
+        target: /mysql-init.sh
+    environment:
+      MYSQL_DATABASE: devarena
+      MYSQL_USER: devarena_app
+      MYSQL_PASSWORD_FILE: /run/app/DEVARENA_DB_PASSWORD
+      MYSQL_ROOT_PASSWORD_FILE: /run/admin/root
+      MYSQL_ROOT_HOST: localhost
+      TZ: UTC
+    volumes:
+      - data:/var/lib/mysql
+      - app-key:/run/app
+      - admin-key:/run/admin
+    healthcheck:
+      <<: *health
+      test:
+        - CMD-SHELL
+        - 'MYSQL_PWD="$$(cat "$$MYSQL_PASSWORD_FILE")" mysql -h 127.0.0.1 -u "$$MYSQL_USER" -D "$$MYSQL_DATABASE" -e "SELECT 1" >/dev/null'
+
+  server:
+    network_mode: service:web
+    build:
+      <<: *build
+      target: server
+    depends_on:
+      web: *web-ready
+      mysql:
+        condition: service_healthy
+    volumes:
+      - app-key:/run/app:ro
+    environment:
+      SPRING_PROFILES_ACTIVE: demo,mysql
+      SPRING_CONFIG_IMPORT: "configtree:/run/app/"
+      SPRING_AI_MODEL_CHAT: none
+      DEVARENA_DB_HOST: mysql
+      DEVARENA_DB_PORT: "3306"
+      DEVARENA_INTEGRATION_ALLOWED_PORTS: "8081,8082"
+      DEVARENA_CORS_ALLOWED_ORIGINS: ""
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8088/api/v1/projects?limit=1"]
+
+  study-room:
+    <<: *learner
+    command: ["study-room", "8081"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8081/dev-arena/v1/manifest"]
+
+  tea-shop:
+    <<: *learner
+    command: ["tea-shop", "8082"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8082/dev-arena/v1/manifest"]
+
+configs:
+  mysql-init:
+    file: ./deploy/demo/mysql-init.sh
+
+volumes:
+  data:
+  app-key:
+  admin-key:

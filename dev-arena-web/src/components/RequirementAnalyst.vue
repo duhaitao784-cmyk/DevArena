@@ -12,6 +12,7 @@ import {
 import { apiError, type ApiError } from '../api/http'
 import { extractRequirements, type requirementSummary } from '../api/requirements'
 import { batchFor } from '../requirements'
+import { bundledDemo } from '../content'
 import { conversationName, projectUnavailable } from '../projects'
 
 const props = defineProps<{
@@ -108,7 +109,11 @@ function check() {
       </div>
       <div v-if="writable" class="controls">
         <template v-if="batch?.pending">
-          <p>仅分析本会话已保存的问答<br />使用真实模型会消耗额度</p>
+          <p>
+            仅分析本会话已保存的问答<br />{{
+              bundledDemo ? '由本地演示模型提取' : '使用真实模型会消耗额度'
+            }}
+          </p>
           <button class="btn primary" :disabled="!canExtract" @click="extract">
             <LoaderCircle v-if="working" class="spin" :size="17" /><Sparkles v-else :size="17" />
             {{ working ? '分析中…' : outcome?.hasMore ? '继续提取' : '提取需求' }}

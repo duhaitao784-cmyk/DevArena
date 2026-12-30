@@ -25,7 +25,7 @@ import {
 } from '../integration'
 import { duration, type Suite } from '../acceptance'
 import { localTime, projectUnavailable } from '../projects'
-import { repository } from '../content'
+import { bundledDemo, repository } from '../content'
 import CopyCode from './CopyCode.vue'
 const props = defineProps<{
   project: Project
@@ -45,6 +45,12 @@ const emit = defineEmits<{
   pause: [value: boolean]
 }>()
 const example = computed(() => ['study-room', 'tea-shop'].includes(props.project.scenarioId))
+const bundled = computed(() => bundledDemo && example.value)
+const defaultAddress = computed(() =>
+  bundled.value && props.project.scenarioId === 'tea-shop'
+    ? 'http://127.0.0.1:8082'
+    : 'http://127.0.0.1:8081',
+)
 const command = computed(
   () =>
     'java ./dev-arena-examples/learner-app/LearnerApp.java' +
@@ -52,7 +58,7 @@ const command = computed(
 )
 const editing = ref(false),
   remove = ref(false),
-  address = ref('http://127.0.0.1:8081')
+  address = ref(defaultAddress.value)
 const normalized = computed(() => learnerAddress(address.value))
 const working = ref<IntegrationAction>()
 const problem = shallowRef<ApiError>()
@@ -74,7 +80,7 @@ onBeforeUnmount(() => {
 function edit(on: boolean) {
   editing.value = on
   problem.value = undefined
-  address.value = props.current?.baseUrl ?? 'http://127.0.0.1:8081'
+  address.value = bundled.value ? defaultAddress.value : (props.current?.baseUrl ?? defaultAddress.value)
 }
 function reload() {
   problem.value = undefined
@@ -152,6 +158,7 @@ async function save(action: IntegrationAction) {
           检查连接时，后端只会读取应用清单。
         </p>
       </template>
+      <p v-else-if="bundled" class="muted">直接绑定内置应用，再点「检查连接」。</p>
       <p v-else class="muted">先在后端所在的电脑启动学员应用。绑定地址只保存配置，不会访问应用。</p>
       <template v-if="writable">
         <form v-if="!current.baseUrl || editing" @submit.prevent="save('bind')">
@@ -163,17 +170,19 @@ async function save(action: IntegrationAction) {
             required
             autocomplete="off"
             spellcheck="false"
-            placeholder="http://127.0.0.1:8081"
-            :readonly="locked"
+            :placeholder="defaultAddress"
+            :readonly="locked || bundled"
             aria-describedby="address-hint"
           />
           <p id="address-hint" class="small" :class="normalized ? 'muted' : 'warning-text'">
             {{
-              !normalized
-                ? '仅支持本机 HTTP 地址，主机为 localhost 或 127.0.0.1，端口范围 1024 至 65535。'
-                : current.baseUrl
-                  ? '更换地址将清空上次连接检查，历史报告仍可查看。'
-                  : '默认允许端口 8081。其他端口需在后端配置。'
+              bundled
+                ? '内置应用地址仅供演示后端访问。'
+                : !normalized
+                  ? '仅支持本机 HTTP 地址，主机为 localhost 或 127.0.0.1，端口范围 1024 至 65535。'
+                  : current.baseUrl
+                    ? '更换地址将清空上次连接检查，历史报告仍可查看。'
+                    : '默认允许端口 8081。其他端口需在后端配置。'
             }}
           </p>
           <div class="ac-row">
@@ -209,7 +218,14 @@ async function save(action: IntegrationAction) {
               working === 'check' ? '检查中…' : '检查连接'
             }}
           </button>
-          <button class="link-btn" :disabled="locked" @click="edit(true)">更换地址</button>
+          <button
+            v-if="!bundled || current.baseUrl !== defaultAddress"
+            class="link-btn"
+            :disabled="locked"
+            @click="edit(true)"
+          >
+            {{ bundled ? '改用内置应用' : '更换地址' }}
+          </button>
           <button
             class="icon-btn"
             :disabled="locked"
@@ -266,7 +282,21 @@ async function save(action: IntegrationAction) {
     </div>
     <details v-if="contract" class="contract" :open="current?.status === 'UNBOUND'">
       <summary><ChevronRight :size="14" />接入说明</summary>
-      <template v-if="example">
+      <p v-if="bundled">
+        {{
+          project.scenarioId === 'tea-shop'
+            ? '茶饮店示例支持核对应用清单。'
+            : '自习室示例支持自动验收和三项故障演练。'
+        }}
+        要接入自己电脑上的应用，请按<a
+          class="link-btn"
+          :href="repository + '/blob/main/docs/local-demo.md'"
+          target="_blank"
+          rel="noreferrer"
+          >本地演示指南</a
+        >切换到开发环境。
+      </p>
+      <template v-else-if="example">
         <p>在仓库根目录用 JDK 17 或 21 启动示例</p>
         <CopyCode class="example-command" label="复制示例命令" :value="command" />
         <p v-if="project.scenarioId === 'study-room'">
@@ -275,7 +305,7 @@ async function save(action: IntegrationAction) {
           换成后端实际端口。重启示例后重新检查连接并验收。
         </p>
       </template>
-      <p>自己的应用需提供以下清单</p>
+      <p>{{ bundled ? '内置应用的清单接口' : '自己的应用需提供以下清单' }}</p>
       <code>GET {{ contract.manifestPath }}</code>
       <p>
         协议 v{{ contract.protocolVersion }} · {{ contract.scenarioId }} 第

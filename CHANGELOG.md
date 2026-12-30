@@ -2,6 +2,15 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V1.2.0 · 本地一键启动与部署体验优化（2026-12-30）
+
+- 新增根目录 [Docker Compose 演示环境](compose.yaml)，一次启动工作台、Spring Boot、MySQL 8.4 和自习室、茶饮店两个学员应用。首次构建在容器里完成，电脑无需单独安装 JDK、Maven 或 Node.js。
+- Windows 支持双击 [demo.cmd](demo.cmd)，五个服务就绪后自动打开[场景大厅](http://127.0.0.1:8090/)。也可用 `start`、`status`、`logs` 和 `stop` 分别启动、查看状态、查看日志和停止。
+- 使用独立的演示数据库和随机生成的应用、管理员凭据，保存在分开的数据卷中。只向本机发布工作台端口，保留后端和学员应用的回环地址限制。通过 Nginx 同源转发接口与流式访谈，支持直接刷新场景和项目链接。
+- [演示版工作台](docs/images/local-demo-v1.2.0.png)新增五步练习入口，按场景预填[内置学员应用地址](docs/images/local-demo-learner-v1.2.0.png)，只提供本地评审。分开运行前后端时仍可配置真实模型、接入自己的应用。
+- 在 `dev-arena-web` 新增 [`npm run test:demo`](docs/local-demo.md#自动验收)。在临时环境核对页面刷新、自习室全流程、茶饮店清单和容器重建后的评审记录。补充端口冲突处理、数据保留和开发模式说明。
+- 从 V1.1.13 升级时，更新代码并启动 Docker，在仓库根目录运行 `docker compose up -d --build --wait` 或双击 `demo.cmd`。运行 `docker compose stop` 可停止并保留练习。原开发库仍为 V10，无需手动迁移、修改 `.env` 或导入原有数据。演示库与开发库相互独立。
+
 ## V1.1.13 · 工作台全流程联调与验收（2026-12-30）
 
 - 在「使用指南」新增[自习室五步练习](docs/images/workbench-guide-v1.1.13.png)，从预约日期范围访谈开始，串联需求确认、变更、两轮验收、三项演练、项目评分和评审对比，补充[手动验收与恢复步骤](docs/workbench-acceptance.md)。

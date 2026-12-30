@@ -1,6 +1,8 @@
 import { Bot, ClipboardCheck, MessagesSquare, ScanSearch } from '@lucide/vue'
 
 export const version = __APP_VERSION__
+// Only the Compose image ships with both learner processes and the local model.
+export const bundledDemo = import.meta.env.MODE === 'compose'
 export const repository = 'https://github.com/duhaitao784-cmyk/DevArena'
 
 export const scenes = {

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import {
+  ArrowRight,
   ChevronDown,
   History,
   LayoutGrid,
@@ -18,6 +19,7 @@ import { useCatalog } from '../stores/catalog'
 import { usePreferences } from '../stores/preferences'
 import { filterScenarios, onShelf, type Shelf } from '../library'
 import { pageTitle } from '../router'
+import { bundledDemo } from '../content'
 import ScenarioCard from '../components/ScenarioCard.vue'
 import EmptyState from '../components/EmptyState.vue'
 
@@ -84,7 +86,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <header class="scene-banner">
       <div class="banner-copy">
         <h1>{{ pageTitle(shelf) }}</h1>
-        <p>{{ descriptions[shelf] }}</p>
+        <template v-if="bundledDemo && shelf === 'scenarios'">
+          <p>本地演示 · 无需模型密钥</p>
+          <RouterLink class="tour" to="/guide#study-room"
+            >自习室五步练习<ArrowRight :size="16"
+          /></RouterLink>
+        </template>
+        <p v-else>{{ descriptions[shelf] }}</p>
       </div>
     </header>
     <div class="library-toolbar">
@@ -245,6 +253,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .dark .banner-copy p {
   color: #cccde8;
+}
+.tour {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  margin-top: 6px;
+  color: #4936c5;
+  font-size: 14px;
+  font-weight: 600;
+}
+.tour:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.dark .tour {
+  color: #d3cdff;
 }
 .library-toolbar,
 .searchbox,

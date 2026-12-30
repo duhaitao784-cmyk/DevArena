@@ -18,7 +18,7 @@ import {
   Route,
   ChevronDown,
 } from '@lucide/vue'
-import { repository } from '../content'
+import { bundledDemo, repository } from '../content'
 import { useRoute } from 'vue-router'
 import ScoringRules from '../components/ScoringRules.vue'
 
@@ -33,7 +33,10 @@ const route = useRoute()
   <article class="panel guide">
     <details id="study-room" class="walkthrough" :open="route.hash === '#study-room'">
       <summary><Route :size="21" />跑通一次自习室训练<ChevronDown :size="17" /></summary>
-      <p>用 <code>demo,mysql</code> 后端和示例学员应用练习。验收和演练会创建并取消测试预约。</p>
+      <p v-if="bundledDemo">
+        本地演示已包含数据库和示例学员应用，使用内置回答，无需密钥。验收和演练会创建并取消测试预约。
+      </p>
+      <p v-else>用 <code>demo,mysql</code> 后端和示例学员应用练习。验收和演练会创建并取消测试预约。</p>
       <ol>
         <li>
           <b>确认规则</b>
@@ -42,8 +45,12 @@ const route = useRoute()
           >
         </li>
         <li>
-          <b>首次验收</b
-          ><span>接入学员应用，检查连接并验收。确认测试预约已清理，在「本轮覆盖」核对第 2 版需求。</span>
+          <b>首次验收</b>
+          <span
+            >{{
+              bundledDemo ? '保留预填地址，点「绑定应用」' : '接入学员应用'
+            }}，检查连接并验收。确认测试预约已清理，在「本轮覆盖」核对第 2 版需求。</span
+          >
         </li>
         <li>
           <b>澄清边界</b>
@@ -100,8 +107,8 @@ const route = useRoute()
     <section>
       <h2><Folders />在项目中连续访谈</h2>
       <p>
-        启动数据库并用 demo,mysql
-        运行后端，在「我的项目」点「新建项目」，选择场景、填写名称。首轮问答保存后会用问题开头命名。点击标题旁的铅笔可以提前命名或修改名称。
+        <template v-if="!bundledDemo">启动数据库并用 demo,mysql 运行后端。</template
+        >在「我的项目」点「新建项目」，选择场景、填写名称。首轮问答保存后会用问题开头命名。点击标题旁的铅笔可以提前命名或修改名称。
       </p>
       <p>
         看到「已保存」后可以直接追问。默认展示最近 20
@@ -121,8 +128,9 @@ const route = useRoute()
         在自习室项目里问「最多可以提前几天预约？」和「顾客需要提前多久取消预约？这个时间能商量吗？」。保存后点「分析需求」，进入「需求管理」。
       </p>
       <p>
-        点「提取需求」才会启动分析。每次最多分析当前会话新增的 10
-        轮问答，使用真实模型时会消耗额度。中途断线先点「刷新并核对」，查看进度和清单后再决定是否继续。
+        点「提取需求」才会启动分析。每次最多分析当前会话新增的 10 轮问答。<template v-if="!bundledDemo"
+          >使用真实模型时会消耗额度。</template
+        >中途断线先点「刷新并核对」，查看进度和清单后再决定是否继续。
       </p>
       <p>
         清单汇总整个项目。选中草稿，点「核对问答」区分硬性约束和可协商的偏好，按需编辑、确认或驳回。误审时写明原因并「重新打开」，可在「版本记录」查看历次操作。「导出已确认」下载
@@ -155,7 +163,11 @@ const route = useRoute()
     </section>
     <section>
       <h2><ClipboardCheck />接入学员应用与自动验收</h2>
-      <p>
+      <p v-if="bundledDemo">
+        在项目中点「接入验收」，直接绑定预填的地址，再点「检查连接」。自习室和茶饮店分别使用容器内的 8081
+        和 8082 端口。茶饮店目前仅支持检查清单。
+      </p>
+      <p v-else>
         在自习室项目点「接入验收」，展开「接入说明」复制示例启动命令，在仓库根目录运行。
         也可以让自己的应用实现清单和预约接口。绑定本机测试地址后，点「检查连接」核对应用版本与能力。茶饮店场景目前仅支持检查清单。
       </p>
@@ -215,14 +227,17 @@ const route = useRoute()
     <section>
       <h2><Bot />AI 项目评审与历史报告</h2>
       <p>
-        在「我的项目 → 项目复盘 → AI
-        评审」点「发起评审」。默认使用本地评审。选择「真实模型」并确认后，可评审时会请求一次后端配置的模型，可能计费。
+        在「我的项目 → 项目复盘 → AI 评审」点「发起评审」。
+        <template v-if="bundledDemo">演示环境只使用本地评审，按项目记录生成练习建议。</template>
+        <template v-else
+          >默认使用本地评审。选择「真实模型」并确认后，可评审时会请求一次后端配置的模型，可能计费。</template
+        >
       </p>
       <p>
         优先核对第一条练习的依据，完成后按「如何验证」复测。打开评审历史可回看当时的评分和建议，查看、筛选和下载不会调用模型。
       </p>
       <p>
-        断线后先回查评审历史和时间线里的执行记录。如果显示保存待核对，先下载临时回执，再按编号回查，避免重复付费。
+        断线后先回查评审历史和时间线里的执行记录。如果显示保存待核对，先下载临时回执，再按编号回查，避免重复提交。
       </p>
     </section>
     <section>
@@ -237,7 +252,19 @@ const route = useRoute()
         Markdown」下载成长报告，分享前请核对其中的评审建议。
       </p>
     </section>
-    <section>
+    <section v-if="bundledDemo">
+      <h2><RadioTower />管理本地演示</h2>
+      <p>
+        在仓库根目录运行
+        <code>docker compose ps</code> 检查各项服务，全部就绪后可点顶栏服务状态重新检测。
+      </p>
+      <p>
+        使用 <code>docker compose stop</code> 停止演示，使用
+        <code>docker compose up -d --wait</code>
+        继续练习。项目记录保存在演示库中，收藏与最近访问只保存在当前浏览器。
+      </p>
+    </section>
+    <section v-else>
       <h2><RadioTower />检查连接</h2>
       <p>
         点击顶栏的服务状态检查连接。离线时可以浏览公开简介和管理收藏。要体验本地回答，在后端使用 demo

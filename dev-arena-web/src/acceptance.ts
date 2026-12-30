@@ -116,7 +116,7 @@ export function beforeRun(
   suite: Suite | undefined,
 ) {
   if (!current || !contract || !suite) return '请先核对接入信息和验收用例。'
-  if (!current.baseUrl) return '先绑定本机应用，再检查连接。'
+  if (!current.baseUrl) return '先绑定学员应用，再检查连接。'
   if (!current.manifest || current.status !== 'CONNECTED') return '连接检查通过后可开始验收。'
   if (
     !fitsContract(contract, current.manifest) ||

@@ -5,7 +5,7 @@ import { Moon, RefreshCw, Sun } from '@lucide/vue'
 import { useCatalog } from '../stores/catalog'
 import { usePreferences } from '../stores/preferences'
 import { apiOrigin } from '../api/http'
-import { version } from '../content'
+import { bundledDemo, version } from '../content'
 
 const visible = defineModel<boolean>({ required: true })
 const catalog = useCatalog()
@@ -44,11 +44,17 @@ const endpoint = computed(() => {
       <p v-else-if="catalog.online">已连接，当前有 {{ catalog.scenarios.length }} 个训练场景。</p>
       <div v-else class="warning-text" role="status">
         {{ catalog.problem?.message }} {{ catalog.problem?.code }}
-        <p>请启动后端并重新检测。离线时仅展示构建时的公开场景，无法发送消息。</p>
+        <p v-if="bundledDemo">
+          在仓库根目录运行 <code>docker compose ps</code> 检查服务，就绪后点「重新检测」。
+        </p>
+        <p v-else>请启动后端并重新检测。离线时仅展示构建时的公开场景，无法发送消息。</p>
       </div>
     </section>
     <section class="settings-section">
       <h3>本地数据</h3>
+      <p v-if="bundledDemo">
+        项目和评审保存在独立的 Docker 演示库中。停止服务后仍可保留，不会写入开发库。
+      </p>
       <p v-if="prefs.persistent">
         收藏、最近访问和界面偏好保存在此浏览器。清除最近访问不会删除服务器上的项目或对话。
       </p>

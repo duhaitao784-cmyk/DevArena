@@ -31,42 +31,7 @@ export async function checkWorkbench(backend, learner) {
     await build(config)
     const web = await preview(config)
     try {
-      const url = web.resolvedUrls?.local[0]
-      assert(url && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(url))
-      const browser = await chromium.launch({
-        channel: process.platform === 'win32' ? 'msedge' : undefined,
-      })
-      try {
-        const page = await browser.newPage({
-          baseURL: url,
-          locale: 'zh-CN',
-          reducedMotion: 'reduce',
-          serviceWorkers: 'block',
-        })
-        page.setDefaultTimeout(12000)
-        /** @type {string[]} */
-        const issues = []
-        page.on('pageerror', (error) => issues.push(error.message))
-        page.on('response', (response) => {
-          if (response.status() >= 400)
-            issues.push(response.status() + ' ' + new URL(response.url()).pathname)
-        })
-        // 即使开发机配置了跨域 API，也不允许测试页面访问其他服务。
-        await page.context().route('**/*', (route) => {
-          if (route.request().url().startsWith(url)) return route.continue()
-          issues.push('工作台请求了其他来源')
-          return route.abort()
-        })
-        try {
-          await exercise(page, learner)
-        } finally {
-          // 断言失败时也等收到真实回包再关闭浏览器，确保外层能清理临时数据库。
-          await page.unrouteAll({ behavior: 'wait' })
-        }
-        assert.deepEqual(issues, [])
-      } finally {
-        await browser.close()
-      }
+      await checkBrowser(web.resolvedUrls?.local[0], (page) => exercise(page, learner))
     } finally {
       await web.close()
     }
@@ -77,8 +42,54 @@ export async function checkWorkbench(backend, learner) {
   }
 }
 
-/** @param {import('@playwright/test').Page} page @param {string} learner */
-async function exercise(page, learner) {
+/**
+ * 只连接测试进程启动的同源工作台。开发机的浏览器和模型配置不参与验收。
+ * @template T
+ * @param {string | undefined} url
+ * @param {(page: import('@playwright/test').Page) => Promise<T>} check
+ */
+export async function checkBrowser(url, check) {
+  assert(url && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(url))
+  const browser = await chromium.launch({
+    channel: process.platform === 'win32' ? 'msedge' : undefined,
+  })
+  try {
+    const page = await browser.newPage({
+      baseURL: url,
+      locale: 'zh-CN',
+      reducedMotion: 'reduce',
+      serviceWorkers: 'block',
+    })
+    page.setDefaultTimeout(12000)
+    /** @type {string[]} */
+    const issues = []
+    page.on('pageerror', (error) => issues.push(error.message))
+    page.on('response', (response) => {
+      if (response.status() >= 400)
+        issues.push(response.status() + ' ' + new URL(response.url()).pathname)
+    })
+    // 即使开发机配置了跨域 API，也不允许测试页面访问其他服务。
+    await page.context().route('**/*', (route) => {
+      if (route.request().url().startsWith(url)) return route.continue()
+      issues.push('工作台请求了其他来源')
+      return route.abort()
+    })
+    let result
+    try {
+      result = await check(page)
+    } finally {
+      // 断言失败时也等收到真实回包再关闭浏览器，确保外层能清理临时数据库。
+      await page.unrouteAll({ behavior: 'wait' })
+    }
+    assert.deepEqual(issues, [])
+    return result
+  } finally {
+    await browser.close()
+  }
+}
+
+/** @param {import('@playwright/test').Page} page @param {string} [learner] */
+export async function exercise(page, learner) {
   const button = (/** @type {string} */ name) => page.getByRole('button', { name, exact: true })
   const click = async (/** @type {string[]} */ ...names) => {
     for (const name of names) await button(name).click()
@@ -111,12 +122,15 @@ async function exercise(page, learner) {
     await expect(detail).toContainText('待验收')
   }
   const assess = async () => {
-    await click('发起评审', '生成本地评审')
+    await click('发起评审')
+    if (!learner) await expect(page.getByRole('radio', { name: '真实模型' })).toHaveCount(0)
+    await click('生成本地评审')
     await expect(page).toHaveURL(/reportId=/)
     return param('reportId')
   }
   console.log('1. 建立项目，访谈、提取并确认预约窗口')
-  await page.goto('/scenarios/study-room')
+  if (learner) await page.goto('/scenarios/study-room')
+  else await expect(page).toHaveURL('/scenarios/study-room')
   await page.getByRole('link', { name: '新建项目' }).click()
   await page.getByRole('textbox', { name: '项目名称' }).fill('自习室 · 预约窗口复测')
   await click('创建项目')
@@ -141,7 +155,12 @@ async function exercise(page, learner) {
 
   console.log('2. 绑定学员应用，执行 15 项验收并核对 v2 快照')
   await click('前往验收')
-  await page.getByLabel('应用地址').fill(learner)
+  const address = page.getByLabel('应用地址')
+  if (learner) await address.fill(learner)
+  else {
+    await expect(address).toHaveValue('http://127.0.0.1:8081')
+    await expect(address).not.toBeEditable()
+  }
   await click('绑定应用', '检查连接', '开始验收', '确认验收')
   await expect(result).toContainText('15 / 15')
   await expect(result).toContainText('清理已确认')
@@ -321,4 +340,5 @@ async function exercise(page, learner) {
     post + '/review/feedback',
   ])
   console.log('已核对 17 次写请求，2 轮验收、3 项演练、2 份本地评审，无重复提交。')
+  return pair
 }
