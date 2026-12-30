@@ -32,10 +32,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AcceptanceController {
 
     public record RunRequest(
-            @NotNull(message = "请提供当前接入版本") @PositiveOrZero(message = "接入版本不能为负数") Integer version) {
+            @NotNull(message = "请提供当前接入版本") @PositiveOrZero(message = "接入版本不能为负数") Integer version,
+            @PositiveOrZero(message = "规则来源编号不能为负数") Long ruleChangeId) {
         @JsonAnySetter
         void rejectUnknownField(String name, Object value) {
-            throw new IllegalArgumentException("验收只接受接入版本");
+            throw new IllegalArgumentException("验收只接受接入版本和预览过的规则来源编号");
         }
     }
 
@@ -44,15 +45,22 @@ public class AcceptanceController {
 
     private final AcceptanceService service;
     private final AcceptanceHistory history;
+    private final AcceptanceInputs inputs;
 
-    public AcceptanceController(AcceptanceService service, AcceptanceHistory history) {
+    public AcceptanceController(AcceptanceService service, AcceptanceHistory history, AcceptanceInputs inputs) {
         this.service = service;
         this.history = history;
+        this.inputs = inputs;
+    }
+
+    @GetMapping("/plan")
+    public ResponseEntity<AcceptanceInputs.Preview> plan(@PathVariable @Positive long projectId) {
+        return ok(inputs.preview(projectId));
     }
 
     @PostMapping("/run")
     public ResponseEntity<?> run(@PathVariable @Positive long projectId, @Valid @RequestBody RunRequest request) {
-        var result = service.run(projectId, request.version());
+        var result = service.run(projectId, request.version(), request.ruleChangeId());
         if (!result.stored()) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())
                     .body(new SaveFailure("ACCEPTANCE_SAVE_FAILED",

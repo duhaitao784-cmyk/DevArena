@@ -11,6 +11,8 @@ import {
   type CheckStatus,
 } from '../acceptance'
 import { localTime } from '../projects'
+import { requestCode } from '../changes'
+import { windowDays } from '../practice'
 import { javaPractice } from '../content'
 import CleanupReceipt from './CleanupReceipt.vue'
 import WindowResults from './WindowResults.vue'
@@ -75,12 +77,28 @@ const stale = computed(
             report.suiteVersion
           }}
         </p>
+        <p v-if="report.maxDaysAhead">
+          本轮预约上限 {{ report.maxDaysAhead }} 天 ·
+          {{ report.ruleChangeId ? requestCode(report.ruleChangeId) : '场景默认' }}
+        </p>
+        <p v-else>本轮未记录预约上限</p>
         <p>{{ report.seatId ? '座位 ' + report.seatId : '尚未选座' }} · {{ slotText(report.slot) }}</p>
       </div>
     </div>
     <CleanupReceipt :receipt="report.cleanup" />
     <p v-if="report.checks.some((row) => row.code === 'INTEGRATION_RECHECK_REQUIRED')" class="ac-alert">
       学员应用已变化。请先点「检查连接」，再用新应用验收。下方如有自测，来自上次连接检查。
+    </p>
+    <p
+      v-if="
+        report.bookingWindow &&
+        report.maxDaysAhead &&
+        windowDays(report.bookingWindow) !== report.maxDaysAhead
+      "
+      class="ac-alert"
+    >
+      应用自测目标为 {{ windowDays(report.bookingWindow) }} 天。本轮平台按
+      {{ report.maxDaysAhead }} 天验收，请同步 BookingRules.java 和预约判断。
     </p>
     <WindowResults v-if="report.bookingWindow" :key="report.runId" :result="report.bookingWindow" />
     <p v-else-if="javaPractice" class="muted">本轮没有 Java 自测记录。</p>

@@ -36,7 +36,7 @@ class ProjectScoreEngineTest {
     private static final Requirements CONFIRMED = new Requirements(1, 0, 1, 0, 1);
     private static final Coverage PASS = new Coverage(1, 1, BigDecimal.valueOf(100), 1, 0, 0, 0, 0, null);
     private static final AcceptanceSummary ACCEPTED = new AcceptanceSummary("acc", 7, 2, "app", "study-room",
-            2, "suite", Instant.EPOCH, 250, AcceptanceReport.Status.PASSED, 15, 15, 0, 0, 0, CleanupStatus.VERIFIED);
+            2, "suite", Instant.EPOCH, 250, AcceptanceReport.Status.PASSED, 15, 15, 0, 0, 0, CleanupStatus.VERIFIED, 7, 0L);
     private static ProjectScoreEngine engine;
 
     @BeforeAll
@@ -128,7 +128,7 @@ class ProjectScoreEngineTest {
         var requirements = new Requirements(5, 1, 3, 1, 2);
         var coverage = new Coverage(3, 2, new BigDecimal("66.67"), 1, 1, 0, 0, 1, null);
         var summary = new AcceptanceSummary("acc", 7, 2, "app", "study-room", 2, "suite", Instant.EPOCH, 200,
-                AcceptanceReport.Status.FAILED, 15, 10, 1, 2, 2, CleanupStatus.VERIFIED);
+                AcceptanceReport.Status.FAILED, 15, 10, 1, 2, 2, CleanupStatus.VERIFIED, 7, 0L);
         var result = evaluate(new Interviews(2, 4, 1, 3), requirements, NONE, summary, coverage, incidents(1, 0, 0, 2));
         var process = result.dimensions().getFirst();
         assertThat(process.items()).extracting(ProjectScore.Item::counts).containsExactly(
@@ -156,7 +156,7 @@ class ProjectScoreEngineTest {
         assertThat(held.score()).isNull();
         assertThat(held.range()).isNull();
         var blocked = new AcceptanceSummary("acc", 7, 2, "app", "study-room", 2, "suite", Instant.EPOCH, 200,
-                AcceptanceReport.Status.BLOCKED, 15, 15, 0, 0, 0, CleanupStatus.REVIEW_REQUIRED);
+                AcceptanceReport.Status.BLOCKED, 15, 15, 0, 0, 0, CleanupStatus.REVIEW_REQUIRED, 7, 0L);
         assertThat(evaluate(new Interviews(1, 1, 1, 0), CONFIRMED, NONE, blocked,
                 new Coverage(1, 1, BigDecimal.valueOf(100), 0, 0, 1, 0, 0, null), incidents(0, 0, 0, 3))
                 .status()).isEqualTo(Status.REVIEW_REQUIRED);

@@ -14,8 +14,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
+import static com.devarena.studyroom.BookingRules.MAX_DAYS_AHEAD;
+
 /** 和 IDEA 自测使用相同输入。只在应用启动时检查一次，不使用真实日程表、系统时钟或通知。 */
-record BookingWindowSelfTest(String suiteVersion, String buildId, Map<String, String> results) {
+record BookingWindowSelfTest(String suiteVersion, String buildId, int maxDaysAhead, Map<String, String> results) {
 
     static final LocalDateTime NOW = LocalDateTime.parse("2030-12-29T10:30");
 
@@ -31,16 +33,18 @@ record BookingWindowSelfTest(String suiteVersion, String buildId, Map<String, St
             new Example("NOW", "正好现在", "2030-12-29T10:30", true),
             new Example("LATER_TODAY", "今天晚些时候", "2030-12-29T11:00", true),
             new Example("TOMORROW", "明天", "2030-12-30T08:00", true),
-            new Example("LAST_EVENING", "跨年后的第七天", "2031-01-05T21:00", true),
-            new Example("DAY_EIGHT", "第八天一早", "2031-01-06T08:00", false));
+            new Example("LAST_EVENING", "第 " + MAX_DAYS_AHEAD + " 天晚间",
+                    NOW.toLocalDate().plusDays(MAX_DAYS_AHEAD).atTime(21, 0), true),
+            new Example("FIRST_OUTSIDE", "第 " + (MAX_DAYS_AHEAD + 1) + " 天一早",
+                    NOW.toLocalDate().plusDays(MAX_DAYS_AHEAD + 1L).atTime(8, 0), false));
 
     static BookingWindowSelfTest run() {
         var outcomes = new LinkedHashMap<String, String>();
         for (var example : EXAMPLES) {
             outcomes.put(example.id(), check(() -> BookingWindow.allows(NOW, example.start()) == example.expected()));
         }
-        outcomes.put("BOTH_ACTIONS", check(BookingWindowSelfTest::bothRejectDayEight));
-        return new BookingWindowSelfTest("1", fingerprint(), Map.copyOf(outcomes));
+        outcomes.put("BOTH_ACTIONS", check(BookingWindowSelfTest::bothRejectOutside));
+        return new BookingWindowSelfTest("2", fingerprint(), MAX_DAYS_AHEAD, Map.copyOf(outcomes));
     }
 
     private static String check(BooleanSupplier test) {
@@ -52,11 +56,11 @@ record BookingWindowSelfTest(String suiteVersion, String buildId, Map<String, St
         }
     }
 
-    private static boolean bothRejectDayEight() {
+    private static boolean bothRejectOutside() {
         var zone = ZoneId.of("Asia/Shanghai");
         var clock = Clock.fixed(NOW.atZone(zone).toInstant(), zone);
         var schedule = new ReservationService(clock).schedule(1);
-        var slot = new TimeSlot(NOW.toLocalDate().plusDays(8), LocalTime.of(9, 0), LocalTime.of(10, 0));
+        var slot = new TimeSlot(NOW.toLocalDate().plusDays(MAX_DAYS_AHEAD + 1L), LocalTime.of(9, 0), LocalTime.of(10, 0));
         var booking = new ReservationService.Booking("r1", "alice", "S001", slot);
         boolean query = rejected(() -> schedule.available(slot));
         boolean create = rejected(() -> schedule.create(booking));
@@ -76,7 +80,7 @@ record BookingWindowSelfTest(String suiteVersion, String buildId, Map<String, St
     private static String fingerprint() {
         try {
             var digest = MessageDigest.getInstance("SHA-256");
-            for (var type : List.of(BookingWindow.class, TimeSlot.class, ReservationService.class,
+            for (var type : List.of(BookingRules.class, BookingWindow.class, TimeSlot.class, ReservationService.class,
                     ReservationService.Schedule.class, BookingWindowSelfTest.class)) {
                 try (var in = type.getResourceAsStream("/" + type.getName().replace('.', '/') + ".class")) {
                     if (in == null) throw new IOException("缺少练习类文件");

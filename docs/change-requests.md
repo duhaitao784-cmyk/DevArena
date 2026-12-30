@@ -4,6 +4,8 @@
 
 DevArena 将**申请记录**和**需求版本**分开。提出申请时，已确认的内容继续生效。批准后，需求生成一个新的已确认版本。驳回会留下决定和原因，需求版本保持不变。
 
+自习室支持[把预约上限从 7 天改到 10 天](booking-window-changes.md)。在变更表单勾选「同步调整预约上限」，批准后，项目的后续访谈和两项验收边界一起更新。下文的取消时限示例只修改文字，不会改变执行规则。
+
 ## 先跑一次练习
 
 用浏览器练习时，按[工作台指南](../dev-arena-web/README.md#变更申请与版本对比)在「需求管理」选中已确认需求，点「申请变更」，然后到「变更申请」处理。可查看[审批详情](images/changes-v1.1.4.png)和[手机上的版本对比](images/version-compare-mobile-v1.1.4.png)。如果想逐个检查请求，下面用 IDEA 运行相同的练习。
@@ -55,6 +57,7 @@ Content-Type: application/json
 - `requirementId` 和 `version` 为 JSON 正整数。每条需求同一时间只能有一份待审申请。仍是草稿时请先按[审核指南](requirements.md#审核需求草稿)处理。
 - `title`、`description`、`kind` 至少实际改变一项，未提供或为 `null` 的字段保留原值。标题最多 200 个字符，描述最多 1000 个字符。类型可选 `FEATURE`、`CONSTRAINT`、`PREFERENCE`、`FACT`。
 - `reason` 说明为什么要改，最多 500 个字符。`impact` 说明对范围、工期、成本或验收的影响，最多 1000 个字符。两项都必填。
+- 自习室可另加 `"bookingWindowChange":{"baseChangeId":0,"fromDays":7,"toDays":10}`，拟议类型须为 `CONSTRAINT`。按[项目验收计划](booking-window-changes.md#用-api-复现)填写当前来源和天数，新值是与当前不同的 1 至 30 的整数。每个项目只能有一份待审的上限变更，否则返回 409 `WINDOW_CHANGE_PENDING`。提交和批准时均会核对原规则，遇到 409 `ACCEPTANCE_RULE_CHANGED` 请刷新计划再核对。
 - 可同时提供 `sourceMessageId` 和 `sourceQuote`，引用本项目任一会话中的甲方回答。引文最多 600 个字符，必须是该回答中的连续原文。响应中的 `sourceSessionId` 和 `sourceSequenceNo` 可用于定位原文。原需求的首次采访出处始终保留。
 
 成功后，`id` 是申请编号，`requirementId` 是需求编号。`baseVersion` 表示本次申请所依据的版本。`before` 取自该版固定快照，`proposed` 给出合并后的完整拟议内容。以后再变更同一条需求，旧申请的对照内容也不会随之变化。

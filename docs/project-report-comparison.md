@@ -6,7 +6,7 @@
 
 ## 在工作台对比两次评审
 
-沿用 V1.1.11 的后端和 V10 数据库。启用 `mysql` 后，打开[工作台](../dev-arena-web/README.md#第一次启动)，选择「我的项目 → 项目复盘 → 评审对比」。用 `demo,mysql` 即可完成练习。
+启用 `mysql` 后，打开[工作台](../dev-arena-web/README.md#第一次启动)，选择「我的项目 → 项目复盘 → 评审对比」。用 `demo,mysql` 即可完成练习。
 
 1. 在自习室项目中，完成一轮访谈，确认一条有出处的需求。进入「AI 评审」生成本地报告。
 2. 为这条需求提交变更申请，暂时不审批。再生成一份本地报告。
@@ -20,7 +20,7 @@
 
 ## 直接对比已有报告
 
-从 V1.0.4 升级时，用 JDK 21 重新构建后端，启用 `mysql` 重启即可。数据库沿用 [V10](database.md)，无需修改 `.env`、重做评审或升级学员应用。已归档的项目也能对比。V1.0.3 及以前的执行记录缺少评语快照，不能代替评审报告。
+升级时按[数据库指南](database.md)更新后端，无需重做评审。已归档的项目也能对比。V1.0.3 及以前的执行记录缺少评语快照，不能代替评审报告。
 
 在 IDEA 的 HTTP 客户端中，将 `42` 换成实际项目编号，依次执行以下三个请求。也可以直接使用 [project-report-comparison.http](../dev-arena-server/project-report-comparison.http) 的第 11 至 13 步。
 
@@ -106,7 +106,7 @@ GET {{reports}}/compare/document?fromReportId={{earlier}}&toReportId={{later}}
 | --- | --- |
 | 400 `INVALID_REQUEST` | 仅传 `fromReportId` 和 `toReportId` 各一次，使用两个不同的完整 UUID，并按先后顺序填写 |
 | 404 `PROJECT_NOT_FOUND` 或 `PROJECT_REPORT_NOT_FOUND` | 核对项目和报告列表。两份报告必须属于同一项目 |
-| 409 `PROJECT_REPORTS_INCOMPATIBLE` | 场景、评分规则版本、指标归属或权重不一致，或两份已记录的验收套件版本、演练目录版本不同。请分别查看原始报告 |
+| 409 `PROJECT_REPORTS_INCOMPATIBLE` | 场景、评分规则版本、指标归属或权重不一致，或两份已记录的验收套件版本、预约上限及审批来源、演练目录版本不同。可以分别查看原始报告，或用[验收对比](acceptance-history.md)单独核对边界变化 |
 | 500 `PROJECT_REPORT_INVALID` | 快照格式、内容校验或评分结构异常。保留原报告核对数据，接口不会改用最新报告 |
 
 [查询入口](../dev-arena-server/src/main/java/com/devarena/review/ProjectReportController.java)从[报告服务](../dev-arena-server/src/main/java/com/devarena/review/ProjectReportHistory.java)取得两份通过校验的快照。[进步分析](../dev-arena-server/src/main/java/com/devarena/review/ProjectProgress.java)按稳定的维度和指标编号对齐，[文档导出](../dev-arena-server/src/main/java/com/devarena/review/ProjectComparisonDocument.java)复用同一份[对比结果](../dev-arena-server/src/main/java/com/devarena/review/ProjectReportComparison.java)。可查看[判定测试](../dev-arena-server/src/test/java/com/devarena/review/ProjectProgressTest.java)与[项目接口集成测试](../dev-arena-server/src/test/java/com/devarena/ProjectReportComparisonIT.java)。

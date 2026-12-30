@@ -29,7 +29,7 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         INTEGRATION_NOT_CONNECTED(Status.BLOCKED, "请先检查连接并核对应用清单"),
         MISSING_CAPABILITIES(Status.BLOCKED, "请补齐应用能力并重新检查连接"),
         NO_ACCEPTANCE_RUN(Status.BLOCKED, "请先执行一次自习室自动验收"),
-        STALE_ACCEPTANCE(Status.BLOCKED, "最近一轮的版本与当前项目、接入或套件不一致，请重新验收"),
+        STALE_ACCEPTANCE(Status.BLOCKED, "最近一轮与当前项目、接入、套件或预约规则不一致，请重新验收"),
         CLEANUP_REQUIRED(Status.BLOCKED, "请先核对最近一轮的测试预约和座位清理情况"),
         CASES_NOT_PASSED(Status.BLOCKED, "请检查未通过或缺少结果的前置用例，再重新验收");
 
@@ -47,7 +47,7 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
     }
 
     static IncidentPreflight assess(Project project, IncidentCatalog catalog, IntegrationResponse integration,
-                                     AcceptanceReport latest, IncidentExecutors executors) {
+                                     AcceptanceReport latest, boolean matches, IncidentExecutors executors) {
         if (catalog == null) {
             return new IncidentPreflight(project.getId(), project.getScenarioId(), project.getScenarioRevision(),
                     null, integration.version(), null, false, 0, 0, 0, 0, List.of());
@@ -55,7 +55,7 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         var manifest = integration.manifest();
         List<String> missing = manifest == null ? List.of() : StudyRoomSuite.current().requiredCapabilities()
                 .stream().filter(capability -> !manifest.capabilities().contains(capability)).toList();
-        var reason = prerequisites(project, catalog, integration, latest, missing);
+        var reason = prerequisites(project, integration, latest, matches, missing);
         boolean missingNotifications = manifest != null && integration.status() == IntegrationRecord.Status.CONNECTED
                 && !manifest.capabilities().contains(IntegrationContract.RESERVATION_NOTIFICATION);
         Set<String> passed = latest == null ? Set.of() : latest.checks().stream()
@@ -71,8 +71,8 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
                 entries.size(), ready, entries.size() - ready - unsupported, unsupported, entries);
     }
 
-    private static Reason prerequisites(Project project, IncidentCatalog catalog, IntegrationResponse integration,
-                                        AcceptanceReport latest, List<String> missing) {
+    private static Reason prerequisites(Project project, IntegrationResponse integration,
+                                        AcceptanceReport latest, boolean matches, List<String> missing) {
         if (project.getStatus() == Project.Status.ARCHIVED) {
             return Reason.PROJECT_ARCHIVED;
         }
@@ -94,7 +94,7 @@ public record IncidentPreflight(long projectId, String scenarioId, int scenarioR
         if (latest == null) {
             return Reason.NO_ACCEPTANCE_RUN;
         }
-        if (!matchesBaseline(project, catalog, integration, latest)) {
+        if (!matches) {
             return Reason.STALE_ACCEPTANCE;
         }
         if (latest.cleanup().status() == AcceptanceReport.CleanupStatus.REVIEW_REQUIRED) {

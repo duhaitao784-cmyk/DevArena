@@ -1,4 +1,5 @@
 import { downloadFile } from './download'
+import { differentWindow, windowCase, type BookingWindowRule, type RuleSnapshot } from './bookingRules'
 import type { WindowResult } from './practice'
 import { filterOptions } from './selectOptions'
 import {
@@ -15,6 +16,7 @@ export const cleanupLabels = { NOT_NEEDED: '无需清理', VERIFIED: '已清理'
 export const runOptions = filterOptions('全部状态', runLabels)
 export const cleanupOptions = filterOptions('全部清理结果', cleanupLabels)
 export const deltaLabels = {
+  RULE_CHANGED: '验收规则变化',
   FIXED: '已修复',
   REGRESSED: '发生退化',
   NOW_BLOCKED: '本次阻塞',
@@ -31,6 +33,7 @@ export interface CaseDefinition {
   expected: string
 }
 export interface Suite {
+  bookingWindowRule?: BookingWindowRule
   scenarioId: string
   suiteVersion: string
   requiredCapabilities: string[]
@@ -61,7 +64,7 @@ export interface Cleanup {
   seatCheck: string
   pending: PendingBooking[]
 }
-export interface RunSummary {
+export interface RunSummary extends RuleSnapshot {
   runId: string
   projectId: number
   integrationVersion: number
@@ -88,12 +91,16 @@ export interface Report extends Omit<RunSummary, 'cleanupStatus'> {
 }
 export function matchesSuite(report: Report, suite: Suite) {
   return (
+    (!suite.bookingWindowRule || !differentWindow(report, suite.bookingWindowRule)) &&
     report.suiteVersion === suite.suiteVersion &&
     report.total === suite.cases.length &&
     suite.cases.every(
       (row, i) =>
         row.id === report.checks[i]?.id &&
-        row.expected === report.checks[i]?.expected &&
+        (row.expected === report.checks[i]?.expected ||
+          (report.maxDaysAhead === undefined &&
+            suite.bookingWindowRule?.ruleChangeId === 0 &&
+            windowCase(row.id))) &&
         row.title === report.checks[i]?.title,
     )
   )
@@ -150,7 +157,11 @@ export function asSummary(report: Report): RunSummary {
   return { ...summary, cleanupStatus: cleanup.status }
 }
 export function sameSummary(a: RunSummary, b: RunSummary) {
-  return (Object.keys(a) as (keyof RunSummary)[]).every((key) => a[key] === b[key])
+  return (
+    a.maxDaysAhead === b.maxDaysAhead &&
+    a.ruleChangeId === b.ruleChangeId &&
+    (Object.keys(a) as (keyof RunSummary)[]).every((key) => a[key] === b[key])
+  )
 }
 export function resultStatus(
   counts: Pick<RunSummary, 'failed' | 'skipped' | 'blocked' | 'cleanupStatus'>,

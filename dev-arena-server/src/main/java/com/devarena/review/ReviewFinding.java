@@ -55,7 +55,10 @@ public record ReviewFinding(String code, String message, String source) {
             case NOT_RUN -> items.add(new ReviewFinding("NO_ACCEPTANCE",
                     "还没有验收报告，请先核对学员应用的接入状态。", base + "/integration"));
             case STALE -> items.add(new ReviewFinding("STALE_ACCEPTANCE",
-                    "最新验收与当前版本不匹配，请核对接入、场景和套件版本。", base + "/acceptance/runs/" + verification.latestRunId()));
+                    verification.coverage().reason() == CoverageReport.Reason.RULE_CHANGED
+                            ? "预约上限已变更，请按新规则重新验收并核对两个日期边界。"
+                            : "最新验收与当前版本不匹配，请核对接入、场景和套件版本。",
+                    base + "/acceptance/runs/" + verification.latestRunId()));
             case CURRENT -> current(items, base, verification);
         }
         var coverage = verification.coverage();

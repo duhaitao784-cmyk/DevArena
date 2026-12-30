@@ -97,7 +97,7 @@ class CoverageReportTest {
         var report = AcceptanceReport.summarize(UUID.randomUUID().toString(), 1, 2, manifest, Instant.now(),
                 System.nanoTime(), "S001", SLOT, List.of(check("D", Status.SKIPPED), check("B", Status.FAILED),
                         check("C", Status.BLOCKED), check("A", Status.PASSED)),
-                new Cleanup(cleanup, 2, "AVAILABLE", List.of()));
+                new Cleanup(cleanup, 2, "AVAILABLE", List.of()), new BookingWindowRules.Rule(7, 0, null, null));
         return CoverageReport.evaluate(1, StudyRoomSuite.VERSION, current,
                 new AcceptanceHistory.Captured(report, captured), null);
     }

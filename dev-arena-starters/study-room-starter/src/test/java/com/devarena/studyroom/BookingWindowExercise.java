@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 练习自测。用 IDEA 运行本类，或显式执行 mvn -Dtest=BookingWindowExercise test。
- * 初始模板应有失败项。只修改 BookingWindow.allows，保留这些断言。
+ * 初始模板应有失败项。实现 BookingWindow.allows，变更审批后同步 BookingRules，保留这些断言。
  */
 class BookingWindowExercise {
 
@@ -34,11 +34,12 @@ class BookingWindowExercise {
     }
 
     @Test
-    void bothAvailabilityAndCreationMustRejectDayEight() {
+    void bothAvailabilityAndCreationMustRejectFirstOutsideDay() {
         var zone = ZoneId.of("Asia/Shanghai");
         var clock = Clock.fixed(NOW.atZone(zone).toInstant(), zone);
         var schedule = new ReservationService(clock).schedule(1);
-        var late = new TimeSlot(NOW.toLocalDate().plusDays(8), LocalTime.of(9, 0), LocalTime.of(10, 0));
+        var late = new TimeSlot(NOW.toLocalDate().plusDays(BookingRules.MAX_DAYS_AHEAD + 1L),
+                LocalTime.of(9, 0), LocalTime.of(10, 0));
         var booking = new ReservationService.Booking("r1", "alice", "S001", late);
 
         assertThatThrownBy(() -> schedule.available(late)).isInstanceOf(BookingException.class)

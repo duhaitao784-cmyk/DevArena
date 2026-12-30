@@ -121,7 +121,10 @@ function clear() {
         >
         <span class="ac-row description"
           ><time :datetime="row.startedAt">{{ localTime(row.startedAt) }}</time
-          ><span>应用 {{ row.applicationVersion }}</span></span
+          ><span
+            >应用 {{ row.applicationVersion
+            }}<template v-if="row.maxDaysAhead"> · {{ row.maxDaysAhead }} 天</template></span
+          ></span
         >
       </button>
     </div>

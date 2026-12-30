@@ -124,9 +124,23 @@ const route = useRoute()
           >
         </li>
       </ol>
+      <p>
+        <strong>进阶练习 · 把预约上限改为 10 天</strong><br />
+        在「需求管理」选中已确认的预约窗口需求，点「申请变更」，勾选「同步调整预约上限」，填
+        10，点「用新规则填写拟议描述」。写明原因和影响后提交并批准。重新关联两项用例，再验收。原先只支持
+        7 天的应用会在第 10 天查询失败。
+        <template v-if="javaPractice"
+          >让 BookingWindow.java 使用 BookingRules.MAX_DAYS_AHEAD，把它调到
+          10，重建应用后重新检查连接并验收。</template
+        >
+        <template v-else
+          >演示应用固定为 7 天。再申请一次变更并批准调回 7 天，可以复测原来的边界。</template
+        >
+      </p>
       <CopyCode v-if="javaPractice" class="rebuild" label="复制重建命令" :value="rebuildStarter" />
       <p v-if="javaPractice">
-        「重新练习」会保留旧项目，另建空白项目。所有实战项目共用本机代码。需要恢复初始代码时，先备份解答，再下载初始文件替换并重建。
+        「重新练习」会保留旧项目，另建空白项目。所有实战项目共用本机代码。需要恢复初始代码时，先备份解答，再下载初始文件替换，把
+        BookingRules.java 中的上限调回 7 天并重建。
       </p>
       <div class="walkthrough-links">
         <RouterLink class="btn primary" to="/scenarios/study-room"
@@ -219,8 +233,9 @@ const route = useRoute()
     <section>
       <h2><GitPullRequest />变更已确认的需求</h2>
       <p>
-        在「需求管理」选中已确认的需求，点「申请变更」。例如把取消时限从 30 分钟改为 20
-        分钟，写明原因和对接口、提示、测试的影响。可以从已保存的回答中引用一段原话。提交前先展开预览。
+        在「需求管理」选中已确认的需求，点「申请变更」。写明原因和对接口、提示、测试的影响，可以引用一段已保存的甲方回答。提交前先展开预览。
+        自习室项目勾选「同步调整预约上限」后，可将上限改为 1 至 30
+        天内的其他整数。只改文字不会改变验收规则。
       </p>
       <p>
         在「变更申请」核对方案，自己练习批准或驳回。待审期间和驳回后，原版本继续生效。批准后点「对比生效版本」查看改动。回到需求详情，还能点「版本对比」查看任意两版。

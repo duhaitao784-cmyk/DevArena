@@ -154,6 +154,10 @@ function trace(target: ChangeTarget) {
             ><ChangeState :status="item.status"
           /></span>
           <strong>{{ item.proposed.title }}</strong>
+          <span v-if="item.bookingWindowChange" class="rule"
+            >预约上限 · {{ item.bookingWindowChange.fromDays }} 天 →
+            {{ item.bookingWindowChange.toDays }} 天</span
+          >
           <span class="reason">{{ item.reason }}</span>
           <span class="date"
             >基于 v{{ item.baseVersion }} ·
@@ -326,6 +330,11 @@ header .link-btn {
 .reason {
   color: var(--text);
   font-size: 13px;
+}
+.rule {
+  color: var(--primary-text);
+  font-size: 13px;
+  font-weight: 550;
 }
 .date {
   display: block;

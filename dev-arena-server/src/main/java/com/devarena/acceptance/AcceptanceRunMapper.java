@@ -14,7 +14,7 @@ public interface AcceptanceRunMapper {
     String SUMMARY = """
             SELECT run_id, project_id, integration_version, application_version, scenario_id,
                    scenario_revision, suite_version, started_at, duration_ms, status, total,
-                   passed, failed, blocked, skipped, cleanup_status
+                   passed, failed, blocked, skipped, cleanup_status, max_days_ahead, rule_change_id
               FROM acceptance_run
              WHERE project_id = #{projectId}
             """;
@@ -22,11 +22,13 @@ public interface AcceptanceRunMapper {
     @Insert("""
             INSERT INTO acceptance_run (run_id, project_id, integration_version, application_version, scenario_id,
                 scenario_revision, suite_version, started_at, duration_ms, status, total,
-                passed, failed, blocked, skipped, cleanup_status, evidence, requirement_snapshot)
+                passed, failed, blocked, skipped, cleanup_status, evidence, requirement_snapshot,
+                max_days_ahead, rule_change_id)
             VALUES (#{report.runId}, #{report.projectId}, #{report.integrationVersion}, #{report.applicationVersion},
                 #{report.scenarioId}, #{report.scenarioRevision}, #{report.suiteVersion}, #{report.startedAt},
                 #{report.durationMs}, #{report.status}, #{report.total}, #{report.passed}, #{report.failed},
-                #{report.blocked}, #{report.skipped}, #{report.cleanup.status}, #{evidence}, #{requirements})
+                #{report.blocked}, #{report.skipped}, #{report.cleanup.status}, #{evidence}, #{requirements},
+                #{report.maxDaysAhead}, #{report.ruleChangeId})
             """)
     void insert(AcceptanceReport report, String evidence, String requirements);
 

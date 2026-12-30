@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test'
 import type { Project } from '../../src/api/projects'
 import type { Report } from '../../src/acceptance'
 import type { Connection } from '../../src/integration'
-import { contract, room, connected, fresh, receipt, suite, summary } from '../acceptance-data'
+import { contract, room, connected, fresh, receipt, suite, summary, planFor } from '../acceptance-data'
 import { projectServer } from './project-api'
 import { coverage } from '../coverage-data'
 interface Options {
@@ -31,6 +31,7 @@ export async function acceptanceServer(page: Page, options: Options = {}) {
         return true
       }
       const current = state.current
+      if (path === '/acceptance/plan' && method === 'GET') return send(planFor(suite, project.id))
       if (path === '/acceptance/coverage' && method === 'GET')
         return send(coverage([], state.reports[0]))
       if (path === '/integration' && method === 'GET') return send(current)

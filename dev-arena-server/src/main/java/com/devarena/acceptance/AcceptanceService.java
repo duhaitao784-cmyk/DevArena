@@ -1,11 +1,6 @@
 package com.devarena.acceptance;
 
-import java.time.Clock;
-
-import com.devarena.common.exception.ChatException;
-import com.devarena.integration.service.IntegrationService;
 import com.devarena.integration.service.StudyRoomService;
-import com.devarena.scenario.service.ScenarioService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
@@ -14,37 +9,27 @@ import org.springframework.stereotype.Service;
 public class AcceptanceService {
 
     private final ProjectRunGuard guard;
-    private final ScenarioService scenarios;
-    private final IntegrationService integrations;
+    private final AcceptanceInputs inputs;
     private final StudyRoomService rooms;
     private final AcceptanceHistory history;
-    private final RequirementCaseService mappings;
-    private final Clock clock;
 
-    public AcceptanceService(ScenarioService scenarios, IntegrationService integrations, StudyRoomService rooms,
-                             AcceptanceHistory history, RequirementCaseService mappings, Clock clock,
+    public AcceptanceService(AcceptanceInputs inputs, StudyRoomService rooms, AcceptanceHistory history,
                              ProjectRunGuard guard) {
         this.guard = guard;
-        this.scenarios = scenarios;
-        this.integrations = integrations;
+        this.inputs = inputs;
         this.rooms = rooms;
         this.history = history;
-        this.mappings = mappings;
-        this.clock = clock;
     }
 
     public record Result(AcceptanceReport report, boolean stored) {
     }
 
     /** 单实例内按项目互斥，网络请求期间不占用数据库事务或行锁。 */
-    public Result run(long projectId, int version) {
+    public Result run(long projectId, int version, Long ruleChangeId) {
         return guard.execute(projectId, ProjectRunGuard.Operation.ACCEPTANCE, () -> {
-            var manifest = integrations.requireStudyRoomSuite(projectId, version);
-            var scenario = scenarios.findById(manifest.scenarioId()).orElseThrow(ChatException::scenarioNotFound);
-            var plan = StudyRoomPlan.from(scenario, clock);
-            var snapshot = mappings.snapshot(projectId);
-            var report = new StudyRoomRun(rooms, projectId, version, manifest, plan).execute();
-            return new Result(report, history.append(report, snapshot));
+            var input = inputs.capture(projectId, version, ruleChangeId);
+            var report = new StudyRoomRun(rooms, projectId, version, input.manifest(), input.plan()).execute();
+            return new Result(report, history.append(report, input.requirements()));
         });
     }
 }

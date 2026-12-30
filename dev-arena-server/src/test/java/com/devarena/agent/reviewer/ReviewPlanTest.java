@@ -51,7 +51,7 @@ class ReviewPlanTest {
 
     private static AcceptanceSummary acceptance(Status state, int passed, int failed, int blocked, CleanupStatus cleanup) {
         return new AcceptanceSummary("acc", 7, 2, "private-version", "study-room", 2, "suite",
-                Instant.EPOCH, 100, state, 15, passed, failed, blocked, 15 - passed - failed - blocked, cleanup);
+                Instant.EPOCH, 100, state, 15, passed, failed, blocked, 15 - passed - failed - blocked, cleanup, 7, 0L);
     }
 
     private static ProjectFeedback plan(Interviews turns, Requirements requirements, Changes changes,

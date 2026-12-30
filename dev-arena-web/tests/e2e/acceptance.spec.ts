@@ -9,6 +9,7 @@ import {
   fixedComparison,
   fresh,
   needsReview,
+  planFor,
   receipt,
   required,
   room,
@@ -98,7 +99,7 @@ test('从访谈绑定应用、核对能力、手动验收、下载报告，解�
   await expect(page.locator('#question')).toHaveValue('暂未发送')
   await page.goto(board)
   await expect(report(page)).toContainText(receipt().runId)
-  expect(api.writes.slice(2)).toEqual([{ version: 2 }, null])
+  expect(api.writes.slice(2)).toEqual([{ version: 2, ruleChangeId: 0 }, null])
   expect(
     api.urls.some((url) => url.pathname.endsWith('/integration') && url.search === '?version=2'),
   ).toBe(true)
@@ -183,6 +184,61 @@ test('绑定已写入但响应丢失时只读回查，不重复保存', async ({
   expect(api.writes).toEqual([{ baseUrl: 'http://127.0.0.1:8081', version: 0 }])
 })
 
+test('确认时遇到另一页面批准新预约上限，刷新规则后才可按新来源启动', async ({ page }) => {
+  let changed = false
+  const old = receipt()
+  const api = await acceptanceServer(page, {
+    connection: connected(),
+    reports: [old],
+    intercept: async (route, path) => {
+      if (path === '/acceptance/plan' && changed) {
+        await route.fulfill({
+          json: {
+            ...planFor(),
+            bookingWindowRule: {
+              maxDaysAhead: 10,
+              ruleChangeId: 42,
+              requirementId: 12,
+              requirementVersion: 3,
+            },
+          },
+        })
+        return true
+      }
+      if (path !== '/acceptance/run') return false
+      if (!changed) {
+        changed = true
+        await route.fulfill({
+          status: 409,
+          json: { code: 'ACCEPTANCE_RULE_CHANGED', message: '预约上限已变化' },
+        })
+      } else {
+        const report = { ...receipt(2), maxDaysAhead: 10, ruleChangeId: 42 }
+        api.state.reports.unshift(report)
+        await route.fulfill({ json: report })
+      }
+      return true
+    },
+  })
+  await page.goto(board)
+  const rules = page.getByRole('region', { name: '当前验收规则' })
+  await expect(rules).toContainText('预约上限 7 天')
+  await start(page)
+  await expect(button(page, '开始验收')).toBeDisabled()
+  await button(page, '刷新验收规则').click()
+  await expect(rules).toContainText('CR-042')
+  await expect(rules).toContainText('下方是旧规则')
+  await expect(report(page)).toContainText('本轮预约上限 7 天')
+  expect(api.writes).toEqual([{ version: 2, ruleChangeId: 0 }])
+  await start(page)
+  await expect(report(page)).toContainText('本轮预约上限 10 天')
+  await expect(rules).not.toContainText('下方是旧规则')
+  expect(api.writes).toEqual([
+    { version: 2, ruleChangeId: 0 },
+    { version: 2, ruleChangeId: 42 },
+  ])
+})
+
 test('验收版本冲突要求回查，不自动重试', async ({ page }) => {
   const api = await acceptanceServer(page, { connection: connected() })
   await page.goto(board)
@@ -193,10 +249,13 @@ test('验收版本冲突要求回查，不自动重试', async ({ page }) => {
   await expect(button(page, '开始验收')).toBeDisabled()
   await button(page, '回查接入信息').click()
   await expect(app(page)).toContainText('接入 v3')
-  expect(api.writes).toEqual([{ version: 2 }])
+  expect(api.writes).toEqual([{ version: 2, ruleChangeId: 0 }])
   await start(page)
   await expect(report(page)).toContainText('接入 v3')
-  expect(api.writes).toEqual([{ version: 2 }, { version: 3 }])
+  expect(api.writes).toEqual([
+    { version: 2, ruleChangeId: 0 },
+    { version: 3, ruleChangeId: 0 },
+  ])
 })
 
 test('执行中锁定工作台，连续后退确认期间验收完成时保留报告地址和原访谈', async ({ page }) => {
@@ -235,7 +294,7 @@ test('执行中锁定工作台，连续后退确认期间验收完成时保留�
   await expect(report(page)).toContainText(receipt(1).runId)
   await page.goBack()
   await expect(page.locator('#question')).toBeVisible()
-  expect(api.writes).toEqual([{ version: 2 }])
+  expect(api.writes).toEqual([{ version: 2, ruleChangeId: 0 }])
 })
 
 test('报告已返回但历史列表离线，多次刷新仍能下载，恢复后不发起新验收', async ({ page }) => {
@@ -263,7 +322,7 @@ test('报告已返回但历史列表离线，多次刷新仍能下载，恢复�
   await reload.click()
   await expect(history(page)).toHaveCount(1)
   await expect(report(page)).toContainText(receipt().runId)
-  expect(api.writes).toEqual([{ version: 2 }])
+  expect(api.writes).toEqual([{ version: 2, ruleChangeId: 0 }])
 })
 
 test('验收已执行却收到 503，保留原回执，可下载并按编号多次只读核对', async ({ page }) => {
@@ -312,7 +371,7 @@ test('验收已执行却收到 503，保留原回执，可下载并按编号多�
   await expect(page).toHaveURL(new RegExp(receiptCopy.runId))
   await expect(button(page, '访谈')).toBeEnabled()
   await expect(history(page)).toHaveCount(1)
-  expect(api.writes).toEqual([{ version: 2 }])
+  expect(api.writes).toEqual([{ version: 2, ruleChangeId: 0 }])
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
     /guest-b|test-b|S012/,
   )
@@ -357,7 +416,7 @@ test('等待离开确认时收到临时回执，旧确认失效，明确关闭�
   expect(
     await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))),
   ).toBe(true)
-  expect(api.writes).toEqual([{ version: 2 }])
+  expect(api.writes).toEqual([{ version: 2, ruleChangeId: 0 }])
 })
 
 test('响应丢失后清除旧筛选，回查最新报告与清理状态，不自动再次验收', async ({ page }) => {
@@ -383,7 +442,7 @@ test('响应丢失后清除旧筛选，回查最新报告与清理状态，不�
   await expect(button(page, '开始验收')).toBeDisabled()
   await button(page, '我已核对').click()
   await expect(button(page, '开始验收')).toBeEnabled()
-  expect(api.writes).toEqual([{ version: 2 }])
+  expect(api.writes).toEqual([{ version: 2, ruleChangeId: 0 }])
 })
 
 test('按状态、清理结果和版本组合筛选，翻页并定位不在首页的报告', async ({ page }) => {

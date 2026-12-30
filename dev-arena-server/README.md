@@ -55,7 +55,7 @@ java ./dev-arena-examples/learner-app/LearnerApp.java
 | --- | --- | --- |
 | 保存访谈与重试首轮 | [项目与会话](projects.http) · [首轮保护](chat-retry.http) | [会话恢复与重试](../docs/projects.md) |
 | 采访并提取需求 | [联合采访](agents.http) · [提取草稿](requirements.http) · [核对与审核](review.http) | [角色分工](../docs/agents.md) · [原文与版本](../docs/requirements.md) |
-| 审批变更与追踪证据 | [变更申请](change-requests.http) · [关联用例](coverage.http) | [变更记录](../docs/change-requests.md) · [验收快照](../docs/coverage.md) |
+| 审批变更与追踪证据 | [变更申请](change-requests.http) · [关联用例](coverage.http) | [变更记录](../docs/change-requests.md) · [调整预约上限](../docs/booking-window-changes.md#用-api-复现) · [验收快照](../docs/coverage.md) |
 | 查询需求与执行记录 | [需求问答](tools.http) · [执行过程](executions.http) · [预算限制](budgets.http) | [工具调用](../docs/tools.md) · [执行统计](../docs/executions.md) · [用量限制](../docs/budgets.md) |
 | 接入应用并验收 | [检查清单](integration.http) · [预约流程](study-room.http) · [自动验收](acceptance.http) | [接入协议](../docs/integration.md) · [用例](../docs/acceptance.md) · [报告对比](../docs/acceptance-history.md) |
 | 运行故障演练 | [预检](incidents.http) · [重复提交](incident-run.http) · [并发抢座](seat-race.http) · [通知延迟](notification-delay.http) | [演练目录](../docs/incidents.md) · [综合复盘](incident-review.http) |

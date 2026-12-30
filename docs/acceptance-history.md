@@ -65,14 +65,16 @@ GET http://127.0.0.1:8080/api/v1/projects/42/acceptance/runs?cleanupStatus=REVIE
 | `NOW_BLOCKED`、`NOW_SKIPPED` | 此次变为阻塞或跳过，不计入退化 |
 | `RESUMED` | 之前阻塞或跳过，此次得到了通过或失败的明确结论 |
 | `CODE_CHANGED` | 单项状态相同，结果码改变 |
+| `RULE_CHANGED` | 两轮预约上限或审批来源不同，窗口末日和超限第一天分别列出，不计为修复、退化或未变 |
 
-比较时按用例 ID 对齐，忽略顺序、预约号、座位、日期、说明文本和耗时的自然变化。状态和结果码都相同时计入 `unchanged`。用例集合、预期、场景版本或用例版本不一致时拒绝比较，避免混用不同标准。V0.5.5 沿用 V0.5.3 的 15 项检查，因此 `suiteVersion` 仍为 `0.5.3`。
+比较时按用例 ID 对齐，忽略顺序、预约号、座位、日期、说明文本和耗时的自然变化。同一规则下，状态和结果码相同时计入 `unchanged`。仅[两项预约边界](booking-window-changes.md)能按各自快照匹配不同的预期。其余预期、用例集合、场景版本或用例版本不一致时拒绝比较。15 项检查的 `suiteVersion` 仍为 `0.5.3`。
 
 `from` 和 `to` 是两次验收摘要。`passedDelta` 和 `durationDeltaMs` 均以目标值减去基准值。清理单独列在 `fromCleanup` 和 `toCleanup`，通过 `cleanupChanged` 标明清理状态、已确认取消数、座位回查或待核对错误码发生变化。清理问题可能导致整轮状态改变，即使用例差异为空也要检查这部分。
 
 ## 保存和异常处理
 
 - V7 创建 `acceptance_run`，V8 为它添加 `requirement_snapshot`。本轮完成检查和清理后，摘要、逐项证据与需求快照一次写入同一行。历史对比只比较验收用例及清理结果，单独更改用例关联不会改变验收标准或旧报告。
+- V11 增加当轮上限 `maxDaysAhead` 和来源申请 `ruleChangeId`，列表摘要与报告详情都返回这两个字段。0 表示未覆盖场景默认规则。升级前的报告不补填，原有通用预期仍可读取。
 - 通过、失败、阻塞均会留存。参数不合法、连接尚未就绪或项目已有验收运行等启动前拒绝不会生成历史。执行中途解绑或归档时，本轮仍保留原接入版本及清理结果。
 - HTTP 400 时检查筛选值、UUID 格式和时间顺序。`fromRunId` 和 `toRunId` 必须不同，且前者先保存。
 - HTTP 404 `ACCEPTANCE_RUN_NOT_FOUND` 表示在当前项目下找不到对应报告。跨项目的编号也会得到相同结果。HTTP 409 `ACCEPTANCE_RUNS_INCOMPATIBLE` 时请分别打开原报告。

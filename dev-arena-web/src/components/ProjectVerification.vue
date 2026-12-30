@@ -68,6 +68,7 @@ const drills = computed(() => props.checks.incidents)
               run.integrationVersion
             }}
             · 应用 {{ run.applicationVersion }} · 用例 v{{ run.suiteVersion }}
+            <template v-if="run.maxDaysAhead"> · 预约上限 {{ run.maxDaysAhead }} 天</template>
           </p>
           <p v-if="run.cleanupStatus === 'REVIEW_REQUIRED'" class="warning-text">
             本轮验收的预约清理待核对。

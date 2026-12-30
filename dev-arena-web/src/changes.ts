@@ -1,4 +1,5 @@
 import { ApiError } from './api/http'
+import { parseRuleChange, sameRuleChange, type BookingWindowChange } from './bookingRules'
 import {
   contentPatch,
   kindLabels,
@@ -19,6 +20,7 @@ export interface ChangeTarget {
   requestId?: number
 }
 export interface ChangeRequest extends SourceReference {
+  bookingWindowChange?: BookingWindowChange
   id: number
   projectId: number
   requirementId: number
@@ -34,6 +36,7 @@ export interface ChangeRequest extends SourceReference {
   decidedAt: string | null
 }
 export interface Proposal {
+  bookingWindowChange?: BookingWindowChange
   content: RequirementContent
   reason: string
   impact: string
@@ -121,6 +124,8 @@ export function proposalBody(item: Requirement, form: Proposal) {
   if (item.status !== 'CONFIRMED')
     throw new ApiError('REQUIREMENT_STATUS_CONFLICT', '只能为已确认的需求申请变更。')
   const changed = contentPatch(item, form.content)
+  if (form.bookingWindowChange && form.content.kind !== 'CONSTRAINT')
+    throw new ApiError('INVALID_REQUEST', '调整预约上限时，请将拟议类型设为约束。')
   const reason = form.reason.trim(),
     impact = form.impact.trim()
   if (!reason || reason.length > 500 || !impact || impact.length > 1000)
@@ -141,6 +146,9 @@ export function proposalBody(item: Requirement, form: Proposal) {
     ...changed,
     reason,
     impact,
+    ...(form.bookingWindowChange
+      ? { bookingWindowChange: parseRuleChange(form.bookingWindowChange) }
+      : {}),
     ...(source ? { sourceMessageId: source.id, sourceQuote: source.quote } : {}),
   }
 }
@@ -158,6 +166,7 @@ export function matchesProposal(
     !differences({ ...item, ...data }, saved.proposed).length &&
     saved.reason === data.reason &&
     saved.impact === data.impact &&
+    sameRuleChange(saved.bookingWindowChange, data.bookingWindowChange) &&
     saved.sourceMessageId === (data.sourceMessageId ?? null) &&
     saved.sourceQuote === (data.sourceQuote ?? null)
   )

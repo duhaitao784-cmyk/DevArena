@@ -8,6 +8,8 @@ import type { Project } from '../api/projects'
 import { getConnection, getContract } from '../api/integration'
 import { getRun, getSuite, runAcceptance } from '../api/acceptance'
 import { asSummary, beforeRun, type Report } from '../acceptance'
+import { requestCode } from '../changes'
+import { differentWindow } from '../bookingRules'
 import type { Connection } from '../integration'
 import { projectUnavailable } from '../projects'
 import { useResource } from '../composables/useResource'
@@ -33,6 +35,7 @@ const emit = defineEmits<{
   report: [id?: string]
   coverage: [id: string]
   currentCoverage: [requirementId?: number]
+  change: [requestId: number]
   incidents: []
   refresh: []
 }>()
@@ -60,7 +63,7 @@ const {
   reload: reloadSuite,
 } = useResource(
   () => (study.value && props.available ? props.project.id : undefined),
-  (_, signal) => getSuite(signal),
+  (id, signal) => getSuite(id, signal),
 )
 const {
   filter,
@@ -102,6 +105,7 @@ const {
   (copy, signal) => getRun(props.project, copy.runId, signal, asSummary(copy)),
   (row) => {
     plan.value = false
+    reloadSuite()
     show(row)
     nextTick(() => goTo(sheet.value))
   },
@@ -111,6 +115,7 @@ const {
   },
 )
 const result = computed(() => unconfirmed.value ?? report.value)
+const rule = computed(() => suite.value?.bookingWindowRule)
 const busy = computed(() => changing.value || running.value || checking.value)
 const blocked = computed(() => busy.value || !!unconfirmed.value)
 const disabledReason = computed(() => {
@@ -137,6 +142,7 @@ function choose(id: string) {
 }
 function refresh() {
   reloadConnection()
+  reloadSuite()
   emit('refreshProgress')
   if (contractError.value) reloadContract()
   if (!unknown.value) launchError.value = undefined
@@ -152,6 +158,7 @@ function checkHistory() {
 }
 function refreshHistory() {
   reloadHistory()
+  reloadSuite()
   emit('refreshProgress')
 }
 async function dismiss() {
@@ -254,7 +261,9 @@ async function start() {
           >
             刷新项目
           </button>
-          <button v-else class="link-btn" @click="refresh">回查接入信息</button>
+          <button v-else class="link-btn" @click="refresh">
+            {{ launchError.code === 'ACCEPTANCE_RULE_CHANGED' ? '刷新验收规则' : '回查接入信息' }}
+          </button>
         </div>
         <TemporaryReceipt
           v-if="unconfirmed"
@@ -270,6 +279,24 @@ async function start() {
         <p v-else-if="disabledReason && !launchError && !unconfirmed" class="small muted">
           {{ disabledReason }}
         </p>
+        <section v-if="rule" class="active-window" aria-label="当前验收规则">
+          <div class="ac-row">
+            <strong>预约上限 {{ rule.maxDaysAhead }} 天</strong>
+            <button
+              v-if="rule.ruleChangeId"
+              class="link-btn"
+              :disabled="blocked || paused || unknown"
+              @click="emit('change', rule.ruleChangeId)"
+            >
+              {{ requestCode(rule.ruleChangeId) }} · 需求 v{{ rule.requirementVersion }}
+            </button>
+            <span v-else>场景默认</span>
+            <span>今天算第 0 天，第 {{ rule.maxDaysAhead + 1 }} 天起拒绝</span>
+          </div>
+          <p v-if="result && !plan && differentWindow(result, rule)" role="status">
+            下方是旧规则的报告，请按当前上限重新验收。
+          </p>
+        </section>
         <div v-if="!unconfirmed && (invalid || reportError)" class="ac-alert" role="alert">
           <p>{{ invalid ? '验收编号无效，请从历史记录中选择。' : reportError?.message }}</p>
           <div class="ac-row">
@@ -334,6 +361,11 @@ async function start() {
       <p class="small muted">
         项目 #{{ project.id }} · 接入 v{{ current.version }} · {{ suite.cases.length }} 项检查
       </p>
+      <p v-if="rule" class="small">
+        预约上限 {{ rule.maxDaysAhead }} 天 ·
+        {{ rule.ruleChangeId ? requestCode(rule.ruleChangeId) : '场景默认' }}。第
+        {{ rule.maxDaysAhead }} 天应可查询，第 {{ rule.maxDaysAhead + 1 }} 天应拒绝。
+      </p>
       <div v-if="!running" class="ac-alert notice">
         <strong><ShieldAlert :size="16" /> 请确认这是你的测试环境</strong>
         <p>
@@ -354,6 +386,22 @@ async function start() {
   </div>
 </template>
 <style scoped>
+.active-window {
+  font-size: 13px;
+  line-height: 1.65;
+  border-radius: 9px;
+  background: var(--primary-soft);
+  padding: 9px 13px;
+  color: var(--primary-text);
+}
+.active-window p {
+  font-weight: 550;
+  margin-top: 3px;
+}
+.active-window .link-btn {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .acceptance {
   display: grid;
   grid-template-columns: minmax(322px, 32%) minmax(0, 1fr);

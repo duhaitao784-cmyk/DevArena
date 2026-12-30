@@ -3,6 +3,7 @@ import { positive, rows, timestamp } from './projects'
 import { ApiError, request } from './http'
 import { parseSource, parseVersion } from './requirements'
 import { kindLabels, type Requirement } from '../requirements'
+import { parseRuleChange, sameRuleChange } from '../bookingRules'
 import {
   decisionBody,
   differences,
@@ -45,11 +46,15 @@ export function parseChange(
   const before = content(value.before),
     proposed = content(value.proposed)
   const baseVersion = positive(value.baseVersion)
+  const bookingWindowChange =
+    value.bookingWindowChange == null ? undefined : parseRuleChange(value.bookingWindowChange)
   const appliedVersion = value.appliedVersion == null ? null : positive(value.appliedVersion)
   const decisionReason = value.decisionReason == null ? null : requiredText(value.decisionReason)
   const decidedAt = value.decidedAt == null ? null : timestamp(value.decidedAt)
   if (
     !differences(before, proposed).length ||
+    (bookingWindowChange &&
+      (proposed.kind !== 'CONSTRAINT' || bookingWindowChange.baseChangeId >= positive(value.id))) ||
     (status === 'APPROVED' ? appliedVersion !== baseVersion + 1 : appliedVersion !== null) ||
     (status === 'PENDING' ? decidedAt !== null || decisionReason !== null : !decidedAt) ||
     (status === 'REJECTED' && !decisionReason)
@@ -73,6 +78,7 @@ export function parseChange(
     status,
     before,
     proposed,
+    ...(bookingWindowChange ? { bookingWindowChange } : {}),
     reason: requiredText(value.reason),
     impact: requiredText(value.impact),
     ...source,
@@ -139,6 +145,7 @@ export async function decideChange(item: ChangeRequest, action: Decision, reason
     saved.decisionReason !== (data.reason ?? null) ||
     saved.reason !== item.reason ||
     saved.impact !== item.impact ||
+    !sameRuleChange(saved.bookingWindowChange, item.bookingWindowChange) ||
     saved.sourceSessionId !== item.sourceSessionId ||
     saved.sourceSequenceNo !== item.sourceSequenceNo ||
     saved.sourceMessageId !== item.sourceMessageId ||

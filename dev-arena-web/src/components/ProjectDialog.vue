@@ -83,7 +83,8 @@ async function submit() {
         <p>已保存的访谈、需求、验收和复盘仍可在「我的项目」中查看。离开前请另存未发送的草稿。</p>
         <p>
           所有实战项目共用本机代码。若要从头做，请先备份自己的解答，再用初始文件替换模板中的
-          BookingWindow.java。确认测试预约已清理后，按「练习步骤」重建应用。
+          BookingWindow.java。如果改过 BookingRules.java，请把预约上限调回 7
+          天。确认测试预约已清理后，按「练习步骤」重建应用。
         </p>
         <a class="link-btn" href="/practice/BookingWindow.java.txt" download="BookingWindow.java"
           >下载初始代码</a

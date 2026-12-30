@@ -1,8 +1,8 @@
-# DevArena V1.1.12 后端接口索引
+# DevArena V1.3.0 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.1.12 的[评审对比与进步分析](../dev-arena-web/README.md#评审对比与进步分析)复用[评审报告列表](project-reports.md)和[对比与 Markdown 导出](project-report-comparison.md)接口。后端接口与 V1.1.11 一致。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.0 增加[项目验收计划](booking-window-changes.md#用-api-复现)，在变更申请中可携带 `bookingWindowChange`。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
-从实际启动的 JAR 中读取 Spring MVC 映射，按 HTTP 方法和路径模板去重。共 24 个控制器、82 条路由，含 55 个 GET、21 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 81 条。最后一条由学员应用回调，浏览器不应直接调用。
+按 HTTP 方法和路径模板去重，共 24 个控制器、83 条路由，含 56 个 GET、21 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 82 条。最后一条由学员应用回调，浏览器不应直接调用。
 
 - **通用** 支持内存和 MySQL。可用角色、场景能力、演练执行权限随配置变化，以响应为准。
 - **内存** 仅用于未启用 `mysql` 时的本地执行记录。启动 `mysql` 后查询要带项目路径，否则返回 400。
@@ -116,7 +116,8 @@
 | `POST /api/v1/projects/{projectId}/integration/study-room/reservations` | 预约及幂等重放 | MySQL | [study-room · 6](../dev-arena-server/study-room.http#L77) |
 | `GET /api/v1/projects/{projectId}/integration/study-room/reservations/{reservationId}` | 查预约 | MySQL | [study-room · 7](../dev-arena-server/study-room.http#L94) |
 | `POST /api/v1/projects/{projectId}/integration/study-room/reservations/{reservationId}/cancel` | 取消预约 | MySQL | [study-room · 10](../dev-arena-server/study-room.http#L126) |
-| `POST /api/v1/projects/{projectId}/acceptance/run` | 执行验收 | MySQL | [acceptance · 5](../dev-arena-server/acceptance.http#L55) |
+| `GET /api/v1/projects/{projectId}/acceptance/plan` | 读取当前项目的预约上限、审批来源和用例预期 | MySQL | [acceptance · 13](../dev-arena-server/acceptance.http#L142) |
+| `POST /api/v1/projects/{projectId}/acceptance/run` | 执行验收，可用 `ruleChangeId` 核对预览时的规则 | MySQL | [acceptance · 5](../dev-arena-server/acceptance.http#L55) |
 | `GET /api/v1/projects/{projectId}/acceptance/runs` | 验收历史 | MySQL | [acceptance · 9](../dev-arena-server/acceptance.http#L104) |
 | `GET /api/v1/projects/{projectId}/acceptance/runs/{runId}` | 验收报告 | MySQL | [acceptance · 10](../dev-arena-server/acceptance.http#L113) |
 | `GET /api/v1/projects/{projectId}/acceptance/runs/compare` | 比较验收结果 | MySQL | [acceptance · 11](../dev-arena-server/acceptance.http#L121) |

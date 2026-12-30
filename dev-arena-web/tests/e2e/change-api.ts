@@ -96,6 +96,7 @@ export async function changeServer(page: Page, options: Options = {}) {
           requirementId: item.id,
           reason: body.reason,
           impact: body.impact,
+          bookingWindowChange: body.bookingWindowChange,
           ...(body.sourceMessageId
             ? {
                 sourceSessionId: 'beta',

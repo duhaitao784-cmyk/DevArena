@@ -1,5 +1,5 @@
 # 后端使用 mysql Profile，无需调用模型。另开终端在仓库根目录运行 java dev-arena-examples/learner-app/LearnerApp.java
-# 第 2 步会创建新项目。第 5、8 步会实际执行两轮验收。第 9 至 12 步只读本项目的历史记录。
+# 第 2 步会创建新项目。第 5、8 步会实际执行两轮验收。第 9 至 13 步只读历史和项目计划。
 @baseUrl = http://127.0.0.1:8080/api/v1
 @learnerUrl = http://localhost:8081
 
@@ -136,4 +136,16 @@ GET {{baseUrl}}/projects/{{acceptanceProject}}/acceptance/runs?cleanupStatus=REV
     for (const item of response.body) {
         client.assert(item.cleanupStatus === "REVIEW_REQUIRED", "筛选条件应作用于当前项目的验收记录");
     }
+%}
+
+### 13. 查看项目实际执行的验收规则。批准预约上限变更后可以单独重跑此步
+GET {{baseUrl}}/projects/{{acceptanceProject}}/acceptance/plan
+
+> {%
+    client.assert(response.status === 200, "读取项目验收计划失败");
+    const rule = response.body.bookingWindowRule;
+    const checks = response.body.suite.cases;
+    client.assert(rule.ruleChangeId >= 0 && checks.length === 15, "应有规则来源及完整计划");
+    client.assert(checks[0].expected.includes("第 " + rule.maxDaysAhead + " 天"), "核对窗口末日");
+    client.assert(checks[1].expected.includes("第 " + (rule.maxDaysAhead + 1) + " 天"), "核对超限第一天");
 %}

@@ -2,7 +2,7 @@
 
 从训练项目的「接入验收」可以预览用例、确认执行和下载 JSON 报告。参见[浏览器操作指南](../dev-arena-web/README.md#学员应用接入与自动验收)、[通过报告](images/acceptance-v1.1.5.png)和[清理待复核示例](images/acceptance-mobile-v1.1.5.png)。
 
-一次验收会在训练项目绑定的学员应用上模拟两位顾客使用同一个座位。平台调用[四个业务接口](study-room.md)，逐项比较 HTTP 状态码、业务错误码、预约字段和查询结果。验收使用固定规则，无需调用模型。
+一次验收会在训练项目绑定的学员应用上模拟两位顾客使用同一个座位。平台调用[四个业务接口](study-room.md)，逐项比较 HTTP 状态码、业务错误码、预约字段和查询结果。验收读取项目已批准的规则，无需调用模型。可跟随[进阶练习](booking-window-changes.md)调整预约上限。
 
 接入 [Java 实战模板](../dev-arena-starters/study-room-starter/README.md)后，报告还会保留本轮接入版本的[预约窗口自测](integration.md#可选的预约窗口自测)。工作台、历史详情和下载的 JSON 使用当轮记录，旧报告不会补填新结果。平台验收、需求覆盖和项目评分的计算方式保持不变。重建学员应用后，请先点「检查连接」，再开始验收。
 
@@ -30,7 +30,8 @@
 
 ## 已有训练项目如何验收
 
-- `GET /api/v1/scenarios/study-room/acceptance-cases` 返回用例版本、必需能力和有序的用例清单。只读，无需数据库。
+- `GET /api/v1/scenarios/study-room/acceptance-cases` 返回通用的用例版本、必需能力和有序清单。只读，无需数据库。
+- `GET /api/v1/projects/{projectId}/acceptance/plan` 返回项目编号、`bookingWindowRule` 和按当期天数生成的 `suite`。读计划无需绑定应用，不会发出业务请求。`maxDaysAhead` 是上限，`ruleChangeId` 为 0 表示场景默认，其他值指向某次已批准的变更。`requirementId` 和 `requirementVersion` 指向当次批准产生的需求版本。
 - 从 `GET /api/v1/projects/{projectId}/integration` 取得当前接入版本。确认项目处于活动状态，已按[接入指南](integration.md)检查为 `CONNECTED`，清单包含全部四项自习室动作。
 - 使用 `POST /api/v1/projects/{projectId}/acceptance/run` 启动验收。例如项目编号为 42，上次检查返回的接入版本为 2 时，可以发送以下请求。
 
@@ -38,14 +39,16 @@
 POST http://127.0.0.1:8080/api/v1/projects/42/acceptance/run
 Content-Type: application/json
 
-{"version": 2}
+{"version": 2, "ruleChangeId": 0}
 ```
 
-请求体只接受接入版本。每一步都复用原有的应用清单、端口、版本和响应校验。验收不递增接入版本，也不更新上次检查快照。报告在清理结束后写入当前项目的[验收历史](acceptance-history.md)，并随本次请求返回。验收不创建会话、需求或 Agent 执行记录。遇到 `503 ACCEPTANCE_SAVE_FAILED` 时，先保存响应中的 `report` 并按 `runId` 核对历史记录，避免重复执行。
+请求体接受接入版本和预览到的 `ruleChangeId`，不能指定天数。示例使用场景默认规则。预览后有人批准了新的上限时，返回 409 `ACCEPTANCE_RULE_CHANGED`，工作台提示刷新，确认后再发起。兼容只传 `version` 的旧客户端。执行前按同一份数据库快照核对接入、项目规则和需求关联，随后释放事务再访问学员应用。执行中批准的申请从下一轮生效。
+
+每一步都复用原有的应用清单、端口、版本和响应校验。验收不递增接入版本，也不更新上次检查快照。报告在清理结束后写入当前项目的[验收历史](acceptance-history.md)，并随本次请求返回。验收不创建会话、需求或 Agent 执行记录。遇到 `503 ACCEPTANCE_SAVE_FAILED` 时，先保存响应中的 `report` 并按 `runId` 核对历史记录，避免重复执行。
 
 ## 一轮会检查什么
 
-平台使用当前场景的门店时区、营业时间事实、座位冲突和预约窗口约束。下面以仓库内置自习室为例。时间按上海当地日期计算，正好提前 7 天仍在预约窗口内。
+平台使用当前场景的门店时区、营业时间事实、座位冲突和项目的预约上限。下面以自习室默认 7 天为例。时间按上海当地日期计算。若项目批准 10 天，步骤 1、2 就分别查询第 10、11 天，其余步骤不变。
 
 | 步骤 | 用例 | 核对内容 |
 | --- | --- | --- |

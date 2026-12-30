@@ -22,7 +22,7 @@ public record AcceptanceComparison(AcceptanceSummary from, AcceptanceSummary to,
                                    int fixed, int regressed, int unchanged, List<Difference> differences,
                                    boolean cleanupChanged, CleanupResult fromCleanup, CleanupResult toCleanup) {
 
-    public enum Change { FIXED, REGRESSED, NOW_BLOCKED, NOW_SKIPPED, RESUMED, CODE_CHANGED }
+    public enum Change { FIXED, REGRESSED, NOW_BLOCKED, NOW_SKIPPED, RESUMED, CODE_CHANGED, RULE_CHANGED }
 
     public record Difference(String id, Change change, Check before, Check after) {
     }
@@ -50,8 +50,14 @@ public record AcceptanceComparison(AcceptanceSummary from, AcceptanceSummary to,
         int fixed = 0, regressed = 0;
         for (Check old : previous.values()) {
             Check next = current.get(old.id());
-            if (!old.expected().equals(next.expected())) {
+            boolean window = windowCheck(old, from) && windowCheck(next, to);
+            if (!window && !old.expected().equals(next.expected())) {
                 throw incompatible();
+            }
+            if (window && from.differentWindow(to)) {
+                // 即使两轮都通过，也要列出检查输入变化，不能把这两项统计为代码修复或退化。
+                differences.add(new Difference(old.id(), Change.RULE_CHANGED, old, next));
+                continue;
             }
             if (old.status() == next.status() && old.code().equals(next.code())) {
                 continue;
@@ -69,6 +75,20 @@ public record AcceptanceComparison(AcceptanceSummary from, AcceptanceSummary to,
         return new AcceptanceComparison(from, to, to.passed() - from.passed(), to.durationMs() - from.durationMs(),
                 fixed, regressed, previous.size() - differences.size(), List.copyOf(differences),
                 !first.equals(last), first, last);
+    }
+
+    // 仅放宽这两个参数化用例，且必须与各自快照的预期相符。旧报告保留原来的通用描述。
+    private static boolean windowCheck(Check check, AcceptanceSummary summary) {
+        var step = switch (check.id()) {
+            case "LAST_BOOKABLE_DAY" -> StudyRoomSuite.Step.LAST_BOOKABLE_DAY;
+            case "OUTSIDE_WINDOW" -> StudyRoomSuite.Step.OUTSIDE_WINDOW;
+            default -> null;
+        };
+        if (step == null) {
+            return false;
+        }
+        var definition = summary.maxDaysAhead() == null ? step.definition : step.forWindow(summary.maxDaysAhead());
+        return definition.expected().equals(check.expected());
     }
 
     private static Map<String, Check> index(List<Check> checks) {

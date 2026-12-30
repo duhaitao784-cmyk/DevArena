@@ -6,13 +6,23 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
 import { checkBrowser, exercise } from './workbench.mjs'
+import { exerciseWindowChange } from './window-change.mjs'
 
 // 始终使用本次生成的项目名、Docker 分配的回环端口和全新卷。拒绝复用开发实例。
 const name = 'devarena-check-' + randomUUID()
 const cwd = fileURLToPath(new URL('../../', import.meta.url))
 const practice = process.argv.includes('--practice')
+const target = process.argv.find((arg) => arg.startsWith('--days='))
+const days = target ? Number(target.slice(7)) : undefined
+if (days !== undefined) {
+  assert(
+    Number.isInteger(days) && days >= 1 && days <= 30 && days !== 7,
+    '请指定与默认值 7 不同的 1 至 30 的整数天数',
+  )
+  assert(!process.argv.includes('--partial') && !process.argv.includes('--solved'), '--days 请单独使用')
+}
 const partial = practice && process.argv.includes('--partial')
-const initial = practice && !process.argv.includes('--solved')
+const initial = practice && !days && !process.argv.includes('--solved')
 const files = ['-f', 'compose.yaml']
 if (practice) files.push('-f', 'compose.practice.yaml')
 /** @param {string[]} args @param {boolean} [capture] */
@@ -91,6 +101,7 @@ async function checkDemo(page) {
   }
   await link('打开自习室场景').click()
   await expect(link('新建项目')).toBeVisible()
+  if (days) return exerciseWindowChange(page, days, practice)
   const task = page.getByRole('region', { name: '预约窗口练习' })
   if (initial) {
     await link('新建项目').click()
@@ -136,9 +147,13 @@ async function checkDemo(page) {
     assert.equal(report.passed, partial ? 15 : 14)
     assert.equal(report.total, 15)
     assert.equal(report.cleanup.status, 'VERIFIED')
-    assert.equal(report.applicationVersion, '1.2.2')
+    assert.equal(report.applicationVersion, '1.3.0')
+    assert.equal(report.maxDaysAhead, 7)
+    assert.equal(report.ruleChangeId, 0)
+    assert.equal(report.bookingWindow.suiteVersion, '2')
+    assert.equal(report.bookingWindow.maxDaysAhead, 7)
     assert.equal(report.bookingWindow.results.PAST_TODAY, 'FAILED')
-    assert.equal(report.bookingWindow.results.DAY_EIGHT, partial ? 'PASSED' : 'FAILED')
+    assert.equal(report.bookingWindow.results.FIRST_OUTSIDE, partial ? 'PASSED' : 'FAILED')
     if (!partial) {
       const failed = report.checks.find((/** @type {{status: string}} */ c) => c.status === 'FAILED')
       assert.equal(failed?.id, 'OUTSIDE_WINDOW')
@@ -271,6 +286,18 @@ try {
   compose(['down'])
   await checkBrowser(start(), async (page) => {
     await page.goto(saved.pathname + saved.search)
+    if (days) {
+      const rules = page.getByRole('region', { name: '当前验收规则' })
+      await expect(rules).toContainText('预约上限 ' + days + ' 天')
+      await expect(page.getByRole('article', { name: '验收报告' })).toContainText(
+        practice ? '15 / 15' : '14 / 15',
+      )
+      await rules.getByRole('button', { name: /CR-/ }).click()
+      await expect(page.getByRole('region', { name: '预约上限变化' })).toContainText(
+        '第 ' + days + ' 天仍可查询',
+      )
+      return
+    }
     if (initial) {
       const report = page.getByRole('article', { name: '验收报告' })
       await expect(report).toContainText(partial ? '15 / 15' : '14 / 15')
@@ -286,11 +313,13 @@ try {
     if (practice) await checkRestart(page, saved)
   })
   console.log(
-    initial
-      ? partial
-        ? '只修上限时验收通过，自测 6 / 8，仍需修复。'
-        : '初始模板验证通过。仅超出预约窗口失败，重建后仍可回看 14 / 15 报告。'
-      : '本地演示通过。两项练习均保留，容器重建后仍可回看评审。',
+    days
+      ? '预约上限变更、边界验收、历史对比和重启回查通过。'
+      : initial
+        ? partial
+          ? '只修上限时验收通过，自测 6 / 8，仍需修复。'
+          : '初始模板验证通过。仅超出预约窗口失败，重建后仍可回看 14 / 15 报告。'
+        : '本地演示通过。两项练习均保留，容器重建后仍可回看评审。',
   )
 } finally {
   cleanup()

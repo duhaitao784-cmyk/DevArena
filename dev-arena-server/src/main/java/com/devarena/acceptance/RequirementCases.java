@@ -13,6 +13,7 @@ public record RequirementCases(long requirementId, int requirementVersion, Strin
 
     private static final List<String> CURRENT_IDS = StudyRoomSuite.current().cases().stream()
             .map(StudyRoomSuite.Case::id).toList();
+    static final List<String> WINDOW_CASES = List.of(Step.LAST_BOOKABLE_DAY.name(), Step.OUTSIDE_WINDOW.name());
 
     public RequirementCases {
         // 历史快照可以来自旧套件。这里只检查记录自身，不能用当前编号列表改写旧关联。
@@ -47,8 +48,7 @@ public record RequirementCases(long requirementId, int requirementVersion, Strin
             return List.of();
         }
         return switch (title) {
-            case "可提前预约的日期范围", "预约日期范围", "预约窗口" ->
-                    List.of(Step.LAST_BOOKABLE_DAY.name(), Step.OUTSIDE_WINDOW.name());
+            case "可提前预约的日期范围", "预约日期范围", "预约窗口" -> WINDOW_CASES;
             case "门店营业时间", "营业时间限制" -> List.of(Step.OUTSIDE_HOURS.name());
             case "选择预约时间和座位", "顾客自主选座" -> List.of(Step.SELECT_SEAT.name(), Step.CREATE.name());
             case "座位冲突", "座位预约冲突", "防止重复占座" ->

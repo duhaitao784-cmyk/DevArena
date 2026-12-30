@@ -5,6 +5,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 
+import com.devarena.acceptance.CoverageReport;
 import com.devarena.agent.reviewer.ProjectFeedback.NextStep;
 import com.devarena.agent.reviewer.ProjectFeedback.Strength;
 import com.devarena.review.ProjectReview;
@@ -157,7 +158,10 @@ final class ReviewPlan {
             add(REQUIREMENT_VERIFICATION, "核对当前版本的用例关联", "为可自动验证的需求选择真正匹配的边界用例。无法自动验证的部分保留待评。",
                     "可验证项已关联到当前版本，重新验收后能够回查对应结果。");
         }
-        if (current.state() == ProjectReview.State.STALE) {
+        if (coverage.reason() == CoverageReport.Reason.RULE_CHANGED) {
+            add(ACCEPTANCE_CHECKS, "按新预约上限复测", "核对获批的预约天数，更新学员应用后检查连接并重新验收。",
+                    "预约窗口末日可查询，超出一天的请求被拒绝，测试预约已清理。");
+        } else if (current.state() == ProjectReview.State.STALE) {
             add(ACCEPTANCE_CHECKS, "更新失效的验收依据", "核对接入、应用和套件版本，确认训练应用匹配后重新验收。",
                     "复盘采用当前验收报告，旧报告只作历史参考。");
         } else if (current.state() == ProjectReview.State.NOT_RUN && coverage.total() > 0) {

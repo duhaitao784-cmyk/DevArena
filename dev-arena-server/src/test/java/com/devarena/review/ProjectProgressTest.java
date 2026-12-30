@@ -43,10 +43,15 @@ class ProjectProgressTest {
 
     private static ProjectScore score(int passed, int failed, int pending, Changes changes, int revision,
                                       String suite, int catalog) {
+        return score(passed, failed, pending, changes, revision, suite, catalog, 7, 0L);
+    }
+
+    private static ProjectScore score(int passed, int failed, int pending, Changes changes, int revision,
+                                      String suite, int catalog, int days, long changeId) {
         var project = new ProjectResponse(7, "练习", "study-room", revision,
                 Project.Status.ACTIVE, Instant.EPOCH, Instant.EPOCH);
         var run = new AcceptanceSummary("acc", 7, 2, "app", "study-room", revision, suite, Instant.EPOCH, 50,
-                AcceptanceReport.Status.PASSED, 15, 15, 0, 0, 0, AcceptanceReport.CleanupStatus.VERIFIED);
+                AcceptanceReport.Status.PASSED, 15, 15, 0, 0, 0, AcceptanceReport.CleanupStatus.VERIFIED, days, changeId);
         var coverage = new ProjectReview.Coverage(1, 1, BigDecimal.valueOf(100), 1, 0, 0, 0, 0, null);
         var status = failed > 0 ? IncidentReview.Status.FAILED
                 : pending > 0 ? IncidentReview.Status.PARTIAL : IncidentReview.Status.PASSED;
@@ -173,7 +178,8 @@ class ProjectProgressTest {
                 item.detail(), item.source());
         dimensions.add(new Dimension(area.id(), area.title(), weight, List.of(changed)));
         for (var next : List.of(score(3, 0, 0, NONE, 3, "suite", 1), score(3, 0, 0, NONE, 2, "new-suite", 1),
-                score(3, 0, 0, NONE, 2, "suite", 2), dimensions(old, dimensions))) {
+                score(3, 0, 0, NONE, 2, "suite", 2), score(3, 0, 0, NONE, 2, "suite", 1, 10, 8L),
+                score(3, 0, 0, NONE, 2, "suite", 1, 7, 9L), dimensions(old, dimensions))) {
             assertThatThrownBy(() -> compare(old, next)).isInstanceOfSatisfying(ApiException.class, failure -> {
                 assertThat(failure.status()).isEqualTo(HttpStatus.CONFLICT);
                 assertThat(failure.error().code()).isEqualTo("PROJECT_REPORTS_INCOMPATIBLE");

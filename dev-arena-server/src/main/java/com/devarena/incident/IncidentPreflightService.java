@@ -2,6 +2,7 @@ package com.devarena.incident;
 
 import com.devarena.acceptance.AcceptanceHistory;
 import com.devarena.acceptance.AcceptanceReport;
+import com.devarena.acceptance.BookingWindowRules;
 import com.devarena.integration.service.IntegrationService;
 import com.devarena.project.service.ProjectService;
 import com.devarena.scenario.service.ScenarioService;
@@ -18,15 +19,17 @@ public class IncidentPreflightService {
     private final IntegrationService integrations;
     private final AcceptanceHistory history;
     private final IncidentExecutors executors;
+    private final BookingWindowRules rules;
 
     public IncidentPreflightService(ScenarioService scenarios, ProjectService projects,
                                     IntegrationService integrations, AcceptanceHistory history,
-                                    IncidentExecutors executors) {
+                                    IncidentExecutors executors, BookingWindowRules rules) {
         this.scenarios = scenarios;
         this.projects = projects;
         this.integrations = integrations;
         this.history = history;
         this.executors = executors;
+        this.rules = rules;
     }
 
     @Transactional(readOnly = true)
@@ -44,8 +47,9 @@ public class IncidentPreflightService {
         var catalog = scenarios.findIncidentCatalog(project.getScenarioId()).orElse(null);
         var integration = integrations.get(projectId);
         var latest = catalog == null ? null : history.latestReport(projectId).orElse(null);
-        var result = IncidentPreflight.assess(project, catalog, integration, latest, executors);
-        var baseline = IncidentPreflight.matchesBaseline(project, catalog, integration, latest) ? latest : null;
-        return new Snapshot(catalog, result, baseline);
+        boolean matches = IncidentPreflight.matchesBaseline(project, catalog, integration, latest)
+                && rules.current(project).matches(latest);
+        var result = IncidentPreflight.assess(project, catalog, integration, latest, matches, executors);
+        return new Snapshot(catalog, result, matches ? latest : null);
     }
 }

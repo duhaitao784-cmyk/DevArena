@@ -45,7 +45,7 @@ const {
   reload: retrySuite,
 } = useResource(
   () => (!historical.value && report.value?.total ? report.value.suiteVersion : undefined),
-  (_, signal) => getSuite(signal),
+  (_, signal) => getSuite(props.project.id, signal),
 )
 const incompatible = computed(
   () =>

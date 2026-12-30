@@ -40,6 +40,20 @@ public interface RequirementChangeRequestMapper extends BaseMapper<RequirementCh
             """)
     boolean hasPending(long requirementId);
 
+    @Select("""
+            SELECT EXISTS (SELECT 1 FROM requirement_change_request
+                           WHERE project_id = #{projectId} AND pending_window = 1)
+            """)
+    boolean hasPendingWindow(long projectId);
+
+    // 每个项目最多一份窗口申请待审，且审批时会核对前一份生效申请，编号即生效顺序。
+    @Select("""
+            SELECT id, requirement_id, applied_version, window_to_days FROM requirement_change_request
+            WHERE project_id = #{projectId} AND status = 'APPROVED' AND window_to_days IS NOT NULL
+            ORDER BY id DESC LIMIT 1
+            """)
+    RequirementChangeRequest activeWindow(long projectId);
+
     @Update("""
             UPDATE requirement_change_request
             SET status = #{status}, decision_reason = #{reason}, applied_version = #{appliedVersion},

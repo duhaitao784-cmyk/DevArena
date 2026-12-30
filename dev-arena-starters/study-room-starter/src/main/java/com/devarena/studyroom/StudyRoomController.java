@@ -45,7 +45,7 @@ class StudyRoomController {
         if (notifications.enabled()) {
             actions.add("RESERVATION_NOTIFICATION");
         }
-        return ok(new Manifest(1, "study-room", 2, "1.2.2", "UP", actions, bookingWindow));
+        return ok(new Manifest(1, "study-room", 2, "1.3.0", "UP", actions, bookingWindow));
     }
 
     @GetMapping("/study-room/seats/available")

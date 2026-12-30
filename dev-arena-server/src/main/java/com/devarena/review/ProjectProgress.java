@@ -67,7 +67,7 @@ final class ProjectProgress {
     private static boolean differentCriteria(ProjectReview.Verification before, ProjectReview.Verification after) {
         var a = before.acceptance();
         var b = after.acceptance();
-        if (a != null && b != null && !a.suiteVersion().equals(b.suiteVersion())) {
+        if (a != null && b != null && (!a.suiteVersion().equals(b.suiteVersion()) || a.differentWindow(b))) {
             return true;
         }
         var first = before.incidents().catalogRevision();
@@ -237,6 +237,6 @@ final class ProjectProgress {
 
     private static ApiException incompatible() {
         return new ApiException(HttpStatus.CONFLICT, "PROJECT_REPORTS_INCOMPATIBLE",
-                "两份报告的场景、评分规则、验收套件或演练目录不一致，请分别查看原报告");
+                "两份报告的场景、评分规则、验收套件、预约规则或演练目录不一致，请分别查看原报告");
     }
 }

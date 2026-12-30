@@ -14,6 +14,7 @@ export const reasons = {
   NO_SNAPSHOT: '最近一次验收没有保存需求快照，请重新验收。',
   SCENARIO_CHANGED: '场景版本已变化，请按当前场景重新验收。',
   SUITE_CHANGED: '验收套件已变化，请核对用例并重新验收。',
+  RULE_CHANGED: '项目预约上限已变更，请按新规则重新验收。',
   INTEGRATION_CHANGED: '应用连接、接入版本或应用版本已变化，请核对接入信息并重新验收。',
   NOT_IN_RUN: '最近一次验收没有记录这条需求，请重新验收。',
   REQUIREMENT_CHANGED: '需求版本已变化，请按新版本重新验收。',

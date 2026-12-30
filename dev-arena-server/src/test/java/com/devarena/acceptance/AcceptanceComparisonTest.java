@@ -109,6 +109,6 @@ class AcceptanceComparisonTest {
     private static AcceptanceReport run(int revision, Cleanup cleanup, List<Check> checks) {
         var manifest = new ApplicationManifest(1, "study-room", revision, "0.2.0", ApplicationManifest.Status.UP, List.of());
         return AcceptanceReport.summarize(UUID.randomUUID().toString(), 1L, 2, manifest, Instant.now(), System.nanoTime(),
-                "S001", SLOT, checks, cleanup);
+                "S001", SLOT, checks, cleanup, new BookingWindowRules.Rule(7, 0, null, null));
     }
 }

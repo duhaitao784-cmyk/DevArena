@@ -248,7 +248,7 @@ test('验收丢失回包，取消后退仍锁定执行，只读核对后再离�
   await expect(button(page, '开始验收')).toBeEnabled()
   await page.goBack()
   await expect(page.locator('#question')).toBeVisible()
-  expect(api.writes).toEqual([{ version: 2 }])
+  expect(api.writes).toEqual([{ version: 2, ruleChangeId: 0 }])
 })
 
 test('只从当前生效版本定位确认需求，旧申请和茶饮场景不提供覆盖入口', async ({ page }) => {

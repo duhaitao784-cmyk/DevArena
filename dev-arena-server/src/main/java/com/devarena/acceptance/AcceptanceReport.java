@@ -13,7 +13,9 @@ public record AcceptanceReport(String runId, long projectId, int integrationVers
                                String scenarioId, int scenarioRevision, String suiteVersion, Instant startedAt,
                                long durationMs, Status status, String seatId, Slot slot, int total, int passed,
                                int failed, int blocked, int skipped, List<Check> checks, Cleanup cleanup,
-                               @JsonInclude(JsonInclude.Include.NON_NULL) BookingWindowResult bookingWindow) {
+                               @JsonInclude(JsonInclude.Include.NON_NULL) BookingWindowResult bookingWindow,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxDaysAhead,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long ruleChangeId) {
 
     public enum Status { PASSED, FAILED, BLOCKED, SKIPPED }
 
@@ -37,13 +39,13 @@ public record AcceptanceReport(String runId, long projectId, int integrationVers
 
     static AcceptanceReport summarize(String runId, long projectId, int version, ApplicationManifest manifest,
                                       Instant startedAt, long start, String seatId, Slot slot,
-                                      List<Check> checks, Cleanup cleanup) {
+                                      List<Check> checks, Cleanup cleanup, BookingWindowRules.Rule rule) {
         var result = count(checks, cleanup.status());
         return new AcceptanceReport(runId, projectId, version, manifest.applicationVersion(), manifest.scenarioId(),
                 manifest.scenarioRevision(), StudyRoomSuite.VERSION, startedAt,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start), result.status(), seatId, slot, checks.size(),
                 result.passed(), result.failed(), result.blocked(), result.skipped(), List.copyOf(checks), cleanup,
-                manifest.bookingWindow());
+                manifest.bookingWindow(), rule.maxDaysAhead(), rule.ruleChangeId());
     }
 
     record Counts(Status status, int passed, int failed, int blocked, int skipped) {

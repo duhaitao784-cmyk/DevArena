@@ -3,6 +3,7 @@ package com.devarena.requirement.service;
 import java.time.ZoneOffset;
 import java.util.List;
 
+import com.devarena.acceptance.BookingWindowRules;
 import com.devarena.common.exception.ApiException;
 import com.devarena.conversation.mapper.ChatMessageMapper;
 import com.devarena.project.service.ProjectService;
@@ -26,13 +27,16 @@ public class ChangeRequestService {
     private final RequirementService requirements;
     private final RequirementChangeRequestMapper requests;
     private final ChatMessageMapper messages;
+    private final BookingWindowRules rules;
 
     public ChangeRequestService(ProjectService projects, RequirementService requirements,
-                                RequirementChangeRequestMapper requests, ChatMessageMapper messages) {
+                                RequirementChangeRequestMapper requests, ChatMessageMapper messages,
+                                BookingWindowRules rules) {
         this.projects = projects;
         this.requirements = requirements;
         this.requests = requests;
         this.messages = messages;
+        this.rules = rules;
     }
 
     public List<ChangeRequestResponse> list(long projectId, Long requirementId, Status status, int offset, int limit) {
@@ -51,13 +55,24 @@ public class ChangeRequestService {
 
     @Transactional
     public ChangeRequestResponse create(long projectId, CreateChangeRequest request) {
-        projects.lockWritable(projectId);
+        var project = projects.lockWritable(projectId);
         var current = requirements.confirmed(projectId, request.requirementId(), request.version());
         requirements.checkNoPendingChange(current.id());
         var content = RequirementContent.revise(current, request.title(), request.description(), request.kind());
         verifyEvidence(projectId, request.sourceMessageId(), request.sourceQuote());
 
         var row = new RequirementChangeRequest();
+        var change = request.bookingWindowChange();
+        if (change != null) {
+            rules.validate(project, content.kind(), change);
+            if (requests.hasPendingWindow(projectId)) {
+                throw new ApiException(HttpStatus.CONFLICT, "WINDOW_CHANGE_PENDING",
+                        "本项目已有预约上限变更待审核，请先处理该申请");
+            }
+            row.setWindowBaseChangeId(change.baseChangeId());
+            row.setWindowFromDays(change.fromDays());
+            row.setWindowToDays(change.toDays());
+        }
         row.setProjectId(projectId);
         row.setRequirementId(current.id());
         row.setBaseVersion(current.version());
@@ -85,7 +100,7 @@ public class ChangeRequestService {
     }
 
     private ChangeRequestResponse decide(long projectId, long id, Status decision, ReviewRequirementRequest request) {
-        projects.lockWritable(projectId);
+        var project = projects.lockWritable(projectId);
         var row = require(projectId, id);
         if (row.getStatus() != Status.PENDING) {
             throw alreadyDecided();
@@ -97,6 +112,9 @@ public class ChangeRequestService {
         String reason = request.reason() == null || request.reason().isBlank() ? null : request.reason().strip();
         Integer appliedVersion = null;
         if (decision == Status.APPROVED) {
+            if (row.windowChange() != null) {
+                rules.validate(project, row.getProposedKind(), row.windowChange());
+            }
             // 只应用已送审的内容，写入新快照后才能把申请关联到该版本。
             var updated = requirements.updateContent(current, proposed(row), row.getReason());
             appliedVersion = updated.version();
@@ -148,6 +166,6 @@ public class ChangeRequestService {
                 row.getBaseVersion(), row.getStatus(), before, proposed(row), row.getReason(), row.getImpact(),
                 row.getSourceMessageId(), row.getSourceQuote(), row.getSourceSessionId(), row.getSourceSequenceNo(),
                 row.getDecisionReason(), row.getAppliedVersion(), row.getCreatedAt().toInstant(ZoneOffset.UTC),
-                row.getDecidedAt() == null ? null : row.getDecidedAt().toInstant(ZoneOffset.UTC));
+                row.getDecidedAt() == null ? null : row.getDecidedAt().toInstant(ZoneOffset.UTC), row.windowChange());
     }
 }

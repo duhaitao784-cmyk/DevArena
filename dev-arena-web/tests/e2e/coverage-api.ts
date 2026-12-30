@@ -3,7 +3,7 @@ import type { Project } from '../../src/api/projects'
 import type { CoverageEntry } from '../../src/coverage'
 import type { Report } from '../../src/acceptance'
 import { booking, preference, coverage, mapping, assigned } from '../coverage-data'
-import { suite, contract, summary, fresh, room } from '../acceptance-data'
+import { suite, contract, summary, fresh, room, planFor } from '../acceptance-data'
 import { draft, requirementServer } from './requirement-api'
 
 interface Options {
@@ -94,6 +94,7 @@ export async function coverageServer(page: Page, options: Options = {}) {
       const { run, current, snapshot } = state
       if (route.request().method() !== 'GET') throw Error('未预期的操作 ' + path)
       if (path === '/scenarios/study-room/acceptance-cases') return route.fulfill({ json: suite })
+      if (path === '/acceptance/plan') return route.fulfill({ json: planFor() })
       if (path === '/scenarios/study-room/integration-contract') return route.fulfill({ json: contract })
       if (path === '/acceptance/coverage') return route.fulfill({ json: coverage(current, run) })
       if (path === '/integration') return route.fulfill({ json: fresh(3) })

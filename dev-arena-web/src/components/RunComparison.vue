@@ -7,20 +7,23 @@ import { useResource } from '../composables/useResource'
 import { localTime } from '../projects'
 import { runLabels, checkLabels, deltaLabels, duration, type Report } from '../acceptance'
 import CleanupReceipt from './CleanupReceipt.vue'
-import { windowPassed, caseIds, windowCases, outcomes } from '../practice'
+import { windowPassed, caseIds, windowCases, outcomes, outcome, windowDays } from '../practice'
+import { requestCode } from '../changes'
+import { differentWindow } from '../bookingRules'
 const props = defineProps<{ project: Project; from: Report; to: Report }>()
 defineEmits<{ close: [] }>()
 const open = ref(true)
 const selfTestChanges = computed(() => {
-  const before = props.from.bookingWindow?.results
-  const after = props.to.bookingWindow?.results
-  if (!before || !after) return
+  const before = props.from.bookingWindow
+  const after = props.to.bookingWindow
+  if (!before || !after || windowDays(before) !== windowDays(after)) return
+  const labels = windowCases(windowDays(before))
   return caseIds
-    .filter((id) => before[id] !== after[id])
+    .filter((id) => outcome(before, id) !== outcome(after, id))
     .map((id) => ({
-      title: windowCases[id][0],
-      before: outcomes[before[id]],
-      after: outcomes[after[id]],
+      title: labels[id][0],
+      before: outcomes[outcome(before, id)],
+      after: outcomes[outcome(after, id)],
     }))
 })
 const {
@@ -55,10 +58,16 @@ function sign(value: number) {
             通过 {{ record.passed }} / {{ record.total }} · 应用 {{ record.applicationVersion }} · 接入
             v{{ record.integrationVersion }}
           </p>
+          <p v-if="record.maxDaysAhead">
+            预约上限 {{ record.maxDaysAhead }} 天 ·
+            {{ record.ruleChangeId ? requestCode(record.ruleChangeId) : '场景默认' }}
+          </p>
+          <p v-else>预约上限未记录</p>
           <p v-if="from.bookingWindow || to.bookingWindow">
             Java 自测
             <template v-if="record.bookingWindow"
-              >{{ windowPassed(record.bookingWindow) }} / {{ caseIds.length }}</template
+              >{{ windowPassed(record.bookingWindow) }} / {{ caseIds.length }} ·
+              {{ windowDays(record.bookingWindow) }} 天</template
             >
             <template v-else>未记录</template>
           </p>
@@ -82,6 +91,12 @@ function sign(value: number) {
             }}{{ duration(Math.abs(result.durationDeltaMs)) }}</span
           >
         </div>
+        <p v-if="differentWindow(from, to)" class="ac-alert notice">
+          两轮的预约规则不同。窗口末日和超出窗口两项单独列出，不计入修复或退化。
+        </p>
+        <p v-if="from.bookingWindow && to.bookingWindow && !selfTestChanges" class="muted small">
+          Java 自测目标不同，分别展示当轮成绩。
+        </p>
         <details v-if="selfTestChanges?.length" class="test-diff">
           <summary>Java 自测变化 · {{ selfTestChanges.length }} 项</summary>
           <p v-for="change in selfTestChanges" :key="change.title">
@@ -98,12 +113,13 @@ function sign(value: number) {
             }}</span>
             <code>{{ entry.id }}</code>
           </div>
-          <p>预期 · {{ entry.after.expected }}</p>
+          <p v-if="entry.change !== 'RULE_CHANGED'">预期 · {{ entry.after.expected }}</p>
           <div class="pair">
             <div v-for="(check, i) in [entry.before, entry.after]" :key="i" class="tile">
               <strong
                 >{{ i ? '本次' : '基准' }} · {{ checkLabels[check.status] }} · {{ check.code }}</strong
               >
+              <p v-if="entry.change === 'RULE_CHANGED'">{{ check.slot.date }} · {{ check.expected }}</p>
               <p>{{ check.actual }}</p>
             </div>
           </div>

@@ -16,6 +16,7 @@ import { useResource } from '../composables/useResource'
 import ChangeState from './ChangeState.vue'
 import ChangeDiff from './ChangeDiff.vue'
 import ChangeDecision from './ChangeDecision.vue'
+import BookingWindowDelta from './BookingWindowDelta.vue'
 import VersionCompare from './VersionCompare.vue'
 
 const props = defineProps<{
@@ -87,6 +88,14 @@ function trace(target: ChangeTarget) {
       本次变更已生成 v{{ item.appliedVersion }}，下方保留当时的方案。
     </p>
     <p class="muted intro" v-else>本次申请未生效，未生成新的需求版本。</p>
+    <BookingWindowDelta
+      v-if="item.bookingWindowChange"
+      :change="item.bookingWindowChange"
+      :status="item.status"
+    />
+    <p class="muted intro" v-else-if="supportsCoverage">
+      本次申请只更新需求内容，不调整自动验收的预约上限。
+    </p>
     <div
       v-if="
         supportsCoverage &&

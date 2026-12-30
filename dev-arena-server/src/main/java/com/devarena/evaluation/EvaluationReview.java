@@ -25,7 +25,7 @@ final class EvaluationReview {
         var project = new ProjectResponse(101L, "自习室练习", "study-room", 2,
                 Project.Status.ACTIVE, Instant.EPOCH, Instant.EPOCH);
         var acceptance = new AcceptanceSummary("fixture", 101L, 2, "example", "study-room", 2, "suite", Instant.EPOCH,
-                250, AcceptanceReport.Status.PASSED, 15, 15, 0, 0, 0, AcceptanceReport.CleanupStatus.VERIFIED);
+                250, AcceptanceReport.Status.PASSED, 15, 15, 0, 0, 0, AcceptanceReport.CleanupStatus.VERIFIED, 7, 0L);
         var coverage = new ProjectReview.Coverage(1, 1, BigDecimal.valueOf(100), 0, 0, 0, 1, 0, null);
         var drills = new ProjectReview.Incidents(IncidentReview.Status.PASSED, "fixture", 1, "drill", 3, 3, 3, 0, 0, 0, 3, 0);
         return new ProjectReview(project, new ProjectReview.Interviews(1, 1, 1, 0), ExecutionSummary.from(List.of()),

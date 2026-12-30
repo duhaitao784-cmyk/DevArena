@@ -2,9 +2,8 @@ package com.devarena.config;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.stream.Collectors;
 
-import com.devarena.agent.client.ClientTurnPolicy;
+import com.devarena.agent.client.ClientAgent;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.scenario.model.BusinessRule;
 import com.devarena.scenario.service.ScenarioService;
@@ -53,9 +52,8 @@ public class DemoChatModel implements ChatModel {
         String id = (String) prompt.getSystemMessage().getMetadata().get(ChatSession.SCENARIO_ID);
         var definition = scenarios.findById(id).orElseThrow();
         String message = prompt.getUserMessage().getText();
-        var topics = ClientTurnPolicy.topics(definition, message);
-        if (!topics.isEmpty()) {
-            String answer = topics.stream().map(BusinessRule::renderedStatement).collect(Collectors.joining());
+        // 与模型提示共用本轮获准披露的内容，不能再从公共场景读回旧参数。
+        if (prompt.getSystemMessage().getMetadata().get(ClientAgent.DEMO_ANSWER) instanceof String answer) {
             return List.of("【本地演示】", answer);
         }
         if (!"study-room".equals(id)) {

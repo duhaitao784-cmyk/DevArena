@@ -37,6 +37,18 @@ export const suite: Suite = {
     { id: 'RELEASE', title: '核对空位恢复', expected: '座位已释放' },
   ],
 }
+export function planFor(current = suite, projectId = room.id) {
+  return {
+    projectId,
+    suite: current,
+    bookingWindowRule: {
+      maxDaysAhead: 7,
+      ruleChangeId: 0,
+      requirementId: null,
+      requirementVersion: null,
+    },
+  }
+}
 export function fresh(version = 0): Connection {
   return {
     projectId: room.id,
@@ -78,6 +90,8 @@ export function receipt(seq = 1): Report {
     integrationVersion: 2,
     applicationVersion: '0.3.0+qa',
     suiteVersion: suite.suiteVersion,
+    maxDaysAhead: 7,
+    ruleChangeId: 0,
     startedAt: time,
     durationMs: 252,
     status: 'PASSED',

@@ -6,7 +6,7 @@ import type { Project } from '../api/projects'
 import { getConnection } from '../api/integration'
 import { getRun, getSuite, listRuns } from '../api/acceptance'
 import { useResource } from '../composables/useResource'
-import { caseIds, practiceStep, windowPassed } from '../practice'
+import { caseIds, practiceStep, windowPassed, windowDays, exampleDate } from '../practice'
 import { rebuildStarter } from '../content'
 import CopyCode from './CopyCode.vue'
 
@@ -28,7 +28,7 @@ const { data, problem, reload } = useResource(
   async (_, signal) => {
     const [connection, suite, [row]] = await Promise.all([
       getConnection(props.project, signal),
-      getSuite(signal),
+      getSuite(props.project.id, signal),
       listRuns(props.project, { offset: 0, limit: 1 }, signal),
     ])
     const latest = row && (await getRun(props.project, row.runId, signal, row))
@@ -37,10 +37,13 @@ const { data, problem, reload } = useResource(
 )
 const progress = computed(() => data.value?.connection.manifest?.bookingWindow)
 const step = computed(() => data.value?.step)
+const rule = computed(() => data.value?.suite.bookingWindowRule)
+const days = computed(() => rule.value?.maxDaysAhead ?? 7)
 const next = {
   bind: '向王经理确认预约时间范围后，到「接入验收」绑定学员应用。',
   check: '点「检查连接」，读取当前应用的 Java 自测结果。',
   missing: '应用未提供自测。请重建新版实战模板，再点「检查连接」。',
+  target: '请同步 BookingRules.java 的上限与预约判断，重建应用后重新检查连接。',
   run: '点「开始验收」复现问题，核对第一份报告。',
   retest: '上轮报告与当前接入或用例不一致。请重新验收。',
   cleanup: '先核对最近一轮的清理回执，确认测试预约已清理后再重建或复测。',
@@ -49,20 +52,22 @@ const next = {
   business: 'Java 自测已通过。请核对报告中的失败用例，检查查询和创建流程。',
   done: '两组检查均已通过，测试预约已清理。可以对比首轮报告或继续故障演练。',
 }
-const clues = [
+const clues = computed(() => [
   [
     '先问清规则',
-    '问王经理「已经过去的时段能订吗？」「最远能约到哪天？」想想正好是现在和刚超过上限时，该分别返回什么。',
+    rule.value?.ruleChangeId
+      ? '先核对已批准的预约上限。今天仍算第 0 天，过去的时段不允许预约。'
+      : '问王经理「已经过去的时段能订吗？」「最远能约到哪天？」想想正好是现在和刚超过上限时，该分别返回什么。',
   ],
   [
     '画出时间边界',
-    '假设现在是 12 月 29 日 10:30。今天 10:29 和 10:30 结果不同。次年 1 月 5 日 21:00 还可以订，1 月 6 日一早就不行了。',
+    `假设现在是 12 月 29 日 10:30。今天 10:29 和 10:30 结果不同。${exampleDate(days.value)} 21:00 还可以订，${exampleDate(days.value + 1)}一早就不行了。`,
   ],
   [
     '选择合适的 Java 方法',
-    '下限用 LocalDateTime.isBefore 比较完整时间。上限按门店自然日，用 toLocalDate()、plusDays(7) 和 isAfter 比较日期。用传入的 now，两个边界都允许相等。',
+    `下限用 LocalDateTime.isBefore 比较完整时间。上限按门店自然日，用 toLocalDate()、plusDays(BookingRules.MAX_DAYS_AHEAD) 和 isAfter 比较日期。当前上限为 ${days.value} 天。用传入的 now，两个边界都允许相等。`,
   ],
-]
+])
 const windows = '.\\mvnw.cmd "-Dtest=*Test,BookingWindowExercise" verify'
 const unix = "sh ./mvnw '-Dtest=*Test,BookingWindowExercise' verify"
 function reveal() {
@@ -95,6 +100,9 @@ function reveal() {
         <template v-else-if="problem"
           >无法读取练习进度。<button class="link-btn" @click="reload">重试</button></template
         >
+        <template v-else-if="step === 'target' && progress">
+          本项目验收 {{ days }} 天，应用自测 {{ windowDays(progress) }} 天。{{ next.target }}
+        </template>
         <template v-else-if="step === 'repair' && data?.latest?.status === 'PASSED'"
           >平台验收已通过。查看未通过的自测，补齐时间边界后重建并复测。</template
         >
@@ -130,6 +138,10 @@ function reveal() {
         访谈王经理，确认哪些时段可以预约。到「接入验收」绑定预填地址，点「检查连接」和「开始验收」，查看未通过的检查。
       </p>
       <h3>2　修改代码并在本机自测</h3>
+      <p v-if="rule">
+        当前项目上限为 {{ days }} 天。把 <code>BookingRules.MAX_DAYS_AHEAD</code> 设为
+        {{ days }}，并在预约判断中使用它。各项目共用同一份本机代码。
+      </p>
       <p>
         在 IDEA 打开 <code>dev-arena-starters/study-room-starter</code>，修改
         <code>BookingWindow.allows</code>。运行 BookingWindowExercise，或在模板目录执行以下命令。

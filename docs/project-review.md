@@ -63,9 +63,9 @@
 
 | 状态 | 如何解读 |
 | --- | --- |
-| `CURRENT` | 接入、应用、场景和套件版本一致。查看 `acceptance.status` 才能确定通过、失败或阻塞 |
+| `CURRENT` | 接入、应用、场景、套件和项目预约规则一致。查看 `acceptance.status` 才能确定通过、失败或阻塞 |
 | `NOT_RUN` | 有适用套件，尚未保存验收报告 |
-| `STALE` | 接入失效或版本不匹配。仅保留 `latestRunId` 供核对，`acceptance` 为空 |
+| `STALE` | 接入失效、版本不匹配或[项目已批准新的预约上限](booking-window-changes.md)。仅保留 `latestRunId` 供核对，`acceptance` 为空 |
 | `NO_SUITE` | 如茶饮店项目，当前没有适用的验收套件 |
 | `SCENARIO_UNAVAILABLE` | 项目创建时的场景版本不可用。仍可查阅已保存的事件和原报告 |
 

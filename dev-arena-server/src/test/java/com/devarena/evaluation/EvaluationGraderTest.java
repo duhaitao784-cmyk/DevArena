@@ -2,6 +2,7 @@ package com.devarena.evaluation;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 
 import com.devarena.TestExecutions;
 import com.devarena.agent.client.ClientAgent;
@@ -61,7 +62,7 @@ class EvaluationGraderTest {
             var scenarios = new ScenarioService(new ScenarioLoader(factory.getValidator()), "");
             var model = new DemoChatModel(scenarios);
             var prompt = new ClientPromptBuilder(new ClassPathResource("prompts/client-agent.st"));
-            var client = new ClientAgent(ChatClient.create(model), scenarios, prompt, "none");
+            var client = new ClientAgent(ChatClient.create(model), scenarios, prompt, "none", Optional.empty());
             var runner = new EvaluationRunner("demo", scenarios, client, model, new ProjectScoreEngine());
             var report = runner.run("test", List.of(item("budget-models"), item("ask-draft"), item("room-hours")), limits);
             assertThat(report.passed()).isOne();

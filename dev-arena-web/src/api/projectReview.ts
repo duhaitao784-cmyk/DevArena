@@ -117,7 +117,9 @@ export function parseVerification(raw: unknown, project: Project, confirmed: num
     (state === 'NOT_RUN') !== (checks.reason === 'NO_RUN') ||
     (state === 'CURRENT') !== (checks.reason === null || checks.reason === 'NO_SNAPSHOT') ||
     (state === 'STALE' &&
-      !['INTEGRATION_CHANGED', 'SUITE_CHANGED', 'SCENARIO_CHANGED'].includes(checks.reason ?? '')) ||
+      !['INTEGRATION_CHANGED', 'SUITE_CHANGED', 'SCENARIO_CHANGED', 'RULE_CHANGED'].includes(
+        checks.reason ?? '',
+      )) ||
     (checks.reason && checks.covered !== checks.notRun)
   )
     throw new Error('验收与当前版本不匹配')

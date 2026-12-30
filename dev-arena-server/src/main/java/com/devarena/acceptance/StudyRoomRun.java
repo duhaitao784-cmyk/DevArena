@@ -53,7 +53,7 @@ final class StudyRoomRun {
         boolean stopped = false;
         try {
             for (var step : Step.values()) {
-                var definition = step.definition;
+                var definition = step.forWindow(plan.rule().maxDaysAhead());
                 long before = System.nanoTime();
                 Slot slot = slot(step);
                 Outcome result;
@@ -76,7 +76,7 @@ final class StudyRoomRun {
             cleanup = bookings.cleanup(plan.candidate(), seat);
         }
         return AcceptanceReport.summarize(id, project, version, manifest, startedAt, start, seat, plan.original(),
-                checks, cleanup);
+                checks, cleanup, plan.rule());
     }
 
     private boolean independent(Step step) {

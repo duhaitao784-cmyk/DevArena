@@ -22,13 +22,15 @@ public class CoverageService {
     private final RequirementCaseService mappings;
     private final IntegrationService integrations;
     private final AcceptanceHistory history;
+    private final BookingWindowRules rules;
 
     public CoverageService(ProjectService projects, RequirementCaseService mappings,
-                           IntegrationService integrations, AcceptanceHistory history) {
+                           IntegrationService integrations, AcceptanceHistory history, BookingWindowRules rules) {
         this.projects = projects;
         this.mappings = mappings;
         this.integrations = integrations;
         this.history = history;
+        this.rules = rules;
     }
 
     /** 只看最后保存的一轮，不能跳过较新的失败、阻塞或版本变化去寻找旧的成功记录。 */
@@ -61,6 +63,9 @@ public class CoverageService {
         }
         if (!StudyRoomSuite.VERSION.equals(report.suiteVersion())) {
             return Reason.SUITE_CHANGED;
+        }
+        if (!rules.current(project).matches(report)) {
+            return Reason.RULE_CHANGED;
         }
         var integration = integrations.get(project.getId());
         if (integration.status() != IntegrationRecord.Status.CONNECTED

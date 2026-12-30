@@ -15,18 +15,30 @@ import org.springframework.http.HttpStatus;
 import static com.devarena.scenario.model.BusinessRule.RuleKind.CONSTRAINT;
 import static com.devarena.scenario.model.BusinessRule.RuleKind.FACT;
 
-/** 只从场景读取营业事实和预约窗口约束，不对可协商的取消提前量或未决的迟到政策判分。 */
+/** 营业时间和时区来自场景，预约上限来自本轮冻结的项目规则。 */
 public record StudyRoomPlan(Slot lastDay, Slot beyondWindow, Slot closed, Slot candidate, Slot original,
-                            Slot overlap, Slot adjacent) {
+                            Slot overlap, Slot adjacent, BookingWindowRules.Rule rule) {
+
+    static int defaultDays(ScenarioDefinition scenario) {
+        Object days = rule(scenario, "booking-window", CONSTRAINT).params().get("maxDaysAhead");
+        if (!(days instanceof Integer maxDays) || maxDays < 1) {
+            throw unsupported();
+        }
+        return maxDays;
+    }
 
     public static StudyRoomPlan from(ScenarioDefinition scenario, Clock clock) {
+        return from(scenario, clock, new BookingWindowRules.Rule(defaultDays(scenario), 0, null, null));
+    }
+
+    static StudyRoomPlan from(ScenarioDefinition scenario, Clock clock, BookingWindowRules.Rule window) {
         try {
             var zone = ZoneId.of(text(scenario.scenario().context().get("timeZone")));
             var today = LocalDate.now(clock.withZone(zone));
             var tomorrow = today.plusDays(1);
             rule(scenario, "seat-conflict", CONSTRAINT);
-            Object days = rule(scenario, "booking-window", CONSTRAINT).params().get("maxDaysAhead");
-            if (!(days instanceof Integer maxDays) || maxDays < 1 || today.plusDays(maxDays + 1L).getYear() > 9999) {
+            int maxDays = window.maxDaysAhead();
+            if (maxDays < 1 || today.plusDays(maxDays + 1L).getYear() > 9999) {
                 throw unsupported();
             }
             var hours = rule(scenario, "opening-hours", FACT).params();
@@ -41,7 +53,7 @@ public record StudyRoomPlan(Slot lastDay, Slot beyondWindow, Slot closed, Slot c
             return new StudyRoomPlan(slot(today.plusDays(maxDays), start, start + 60),
                     slot(today.plusDays(maxDays + 1L), start, start + 60), closed,
                     slot(tomorrow, start, start + 120), slot(tomorrow, start, start + 60),
-                    slot(tomorrow, start + 30, start + 90), slot(tomorrow, start + 60, start + 120));
+                    slot(tomorrow, start + 30, start + 90), slot(tomorrow, start + 60, start + 120), window);
         } catch (DateTimeException ex) {
             throw unsupported();
         }

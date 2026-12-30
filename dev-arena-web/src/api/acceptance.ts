@@ -1,6 +1,7 @@
 import { isObject, member, requiredText } from './catalog'
 import { ApiError, request } from './http'
 import { matchesWindow, parseWindow } from '../practice'
+import { parseRule, parseRuleSnapshot } from '../bookingRules'
 import { nonNegative, positive, rows, timestamp, type Project } from './projects'
 import { capabilityList } from './integration'
 import { validApplicationVersion, type Connection } from '../integration'
@@ -47,8 +48,13 @@ export function parseSuite(raw: unknown): Suite {
     cases,
   }
 }
-export async function getSuite(signal: AbortSignal) {
-  return (await request({ url: '/scenarios/study-room/acceptance-cases', signal }, parseSuite)).data
+export function parsePlan(raw: unknown, projectId: number) {
+  if (!isObject(raw) || raw.projectId !== projectId) throw new Error('验收计划与项目不匹配')
+  return { ...parseSuite(raw.suite), bookingWindowRule: parseRule(raw.bookingWindowRule) }
+}
+export async function getSuite(projectId: number, signal: AbortSignal) {
+  const url = '/projects/' + positive(projectId) + '/acceptance/plan'
+  return (await request({ url, signal }, (raw) => parsePlan(raw, projectId))).data
 }
 export function slot(raw: unknown): Slot {
   if (!isObject(raw)) throw new Error('缺少验收时段')
@@ -115,6 +121,7 @@ function header(raw: unknown, project: Project) {
     scenarioId: project.scenarioId,
     scenarioRevision: project.scenarioRevision,
     runId: raw.runId,
+    ...parseRuleSnapshot(raw),
     integrationVersion: positive(raw.integrationVersion),
     applicationVersion,
     suiteVersion: requiredText(raw.suiteVersion),
@@ -213,6 +220,9 @@ export async function runAcceptance(project: Project, connection: Connection, su
     const report = parseReport(raw, project)
     if (
       report.integrationVersion !== version ||
+      (suite.bookingWindowRule &&
+        (report.ruleChangeId !== suite.bookingWindowRule.ruleChangeId ||
+          report.maxDaysAhead !== suite.bookingWindowRule.maxDaysAhead)) ||
       !matchesWindow(report.bookingWindow, connection.manifest?.bookingWindow) ||
       report.applicationVersion !== app ||
       !matchesSuite(report, suite)
@@ -222,7 +232,12 @@ export async function runAcceptance(project: Project, connection: Connection, su
   }
   try {
     const result = await request(
-      { url: endpoint(project) + '/run', method: 'POST', data: { version }, timeout: 180_000 },
+      {
+        url: endpoint(project) + '/run',
+        method: 'POST',
+        data: { version, ruleChangeId: suite.bookingWindowRule?.ruleChangeId },
+        timeout: 180_000,
+      },
       read,
     )
     return { stored: true, report: result.data }

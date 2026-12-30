@@ -2,6 +2,7 @@ import { isObject, member, requiredText } from './catalog'
 import { ApiError, request } from './http'
 import { positive, rows, type Project } from './projects'
 import { parseCheck, parseSummary } from './acceptance'
+import { differentWindow, windowCase } from '../bookingRules'
 import {
   asSummary,
   deltaLabels,
@@ -43,7 +44,8 @@ function cleanupResult(raw: unknown, original: Cleanup) {
     throw new Error('清理对比结果不符')
   return JSON.stringify([original.status, original.seatCheck, original.verifiedCancelled, codes])
 }
-function classify(before: Check, after: Check) {
+function classify(before: Check, after: Check, changed: boolean) {
+  if (changed && windowCase(before.id)) return 'RULE_CHANGED'
   if (before.status === after.status) return before.code === after.code ? undefined : 'CODE_CHANGED'
   if (after.status === 'SKIPPED') return 'NOW_SKIPPED'
   if (after.status === 'BLOCKED') return 'NOW_BLOCKED'
@@ -69,6 +71,7 @@ export function parseComparison(
     throw new Error('对比来源不匹配')
   const earlier = new Map(first.checks.map((row) => [row.id, row]))
   const later = new Map(last.checks.map((row) => [row.id, row]))
+  const changed = differentWindow(from, to)
   const differences = rows(
     raw.differences,
     (value) => {
@@ -80,7 +83,7 @@ export function parseComparison(
       if (
         !checkMatches(before, earlier.get(id)) ||
         !checkMatches(after, later.get(id)) ||
-        classify(before, after) !== change
+        classify(before, after, changed) !== change
       )
         throw new Error('差异与原报告不匹配')
       return { id, change, before, after }
@@ -90,8 +93,11 @@ export function parseComparison(
   let unchanged = 0
   for (const previous of first.checks) {
     const next = later.get(previous.id)
-    if (!next || next.expected !== previous.expected) throw new Error('验收标准不同')
-    if (!classify(previous, next)) unchanged++
+    const parameterized =
+      windowCase(previous.id) &&
+      (changed || (from.maxDaysAhead === undefined) !== (to.maxDaysAhead === undefined))
+    if (!next || (!parameterized && next.expected !== previous.expected)) throw new Error('验收标准不同')
+    if (!classify(previous, next, changed)) unchanged++
   }
   const fixed = differences.filter((item) => item.change === 'FIXED').length
   const regressed = differences.filter((item) => item.change === 'REGRESSED').length

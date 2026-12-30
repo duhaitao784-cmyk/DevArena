@@ -1,35 +1,44 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CheckCircle2, ChevronRight, CircleX, TriangleAlert } from '@lucide/vue'
-import { caseIds, windowCases, outcomes, windowPassed, type WindowResult } from '../practice'
+import {
+  caseIds,
+  windowCases,
+  outcomes,
+  outcome,
+  windowDays,
+  windowPassed,
+  type WindowResult,
+} from '../practice'
 
 const props = defineProps<{ result: WindowResult }>()
 const passed = computed(() => windowPassed(props.result))
+const cases = computed(() => windowCases(windowDays(props.result)))
 </script>
 
 <template>
   <details class="self-tests" :open="passed < caseIds.length">
     <summary>
       <ChevronRight :size="16" />
-      <strong>Java 边界自测</strong>
+      <strong>Java 边界自测 · {{ windowDays(result) }} 天</strong>
       <span :class="{ complete: passed === caseIds.length }">{{ passed }} / {{ caseIds.length }}</span>
     </summary>
     <p>学员应用启动时自测，门店时间固定为 2030-12-29 10:30。结果不计入项目评分。</p>
     <ul>
       <li v-for="id in caseIds" :key="id">
         <div>
-          <strong>{{ windowCases[id][0] }}</strong>
-          <small>{{ windowCases[id][1] }}</small>
+          <strong>{{ cases[id][0] }}</strong>
+          <small>{{ cases[id][1] }}</small>
         </div>
-        <span :class="{ complete: result.results[id] === 'PASSED' }">
-          <CheckCircle2 v-if="result.results[id] === 'PASSED'" :size="14" />
-          <CircleX v-else-if="result.results[id] === 'FAILED'" :size="14" />
+        <span :class="{ complete: outcome(result, id) === 'PASSED' }">
+          <CheckCircle2 v-if="outcome(result, id) === 'PASSED'" :size="14" />
+          <CircleX v-else-if="outcome(result, id) === 'FAILED'" :size="14" />
           <TriangleAlert v-else :size="14" />
-          {{ outcomes[result.results[id]] }}
+          {{ outcomes[outcome(result, id)] }}
         </span>
       </li>
     </ul>
-    <p v-if="caseIds.some((id) => result.results[id] === 'ERROR')">
+    <p v-if="caseIds.some((id) => outcome(result, id) === 'ERROR')">
       自测运行时出现异常，请在 IDEA 运行 BookingWindowExercise 查看错误位置。
     </p>
     <p>

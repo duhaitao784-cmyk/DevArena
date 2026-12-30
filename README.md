@@ -40,6 +40,14 @@ docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait
 
 ![自习室初始模板的 Java 自测和平台验收结果](docs/images/study-room-practice-v1.2.2.png)
 
+## 让一次需求变更改变验收结果
+
+假期将至，王经理希望把预约上限从 7 天延长到 10 天。在自习室项目选中已确认的需求，点「申请变更」，勾选「同步调整预约上限」。批准后，平台会查询第 10 天的空位，并检查第 11 天是否被拒绝。
+
+同一份 7 天代码会从 **15/15 变为 14/15**。打开[进阶练习](docs/booking-window-changes.md)，先用参考应用复现，再用 Java 模板修好新边界。[升级已有项目](docs/local-demo.md#停止恢复与升级)时保留原来的数据卷。
+
+![调整上限后，对比报告将两项新边界标为验收规则变化](docs/images/booking-window-comparison-v1.3.0.png)
+
 ## 文档
 
 - **练习** · [本地启动与排错](docs/local-demo.md) · [工作台操作](dev-arena-web/README.md) · [从访谈到项目评审](docs/workbench-acceptance.md)

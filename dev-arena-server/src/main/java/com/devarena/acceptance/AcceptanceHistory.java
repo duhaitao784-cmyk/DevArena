@@ -167,7 +167,7 @@ public class AcceptanceHistory {
             return new AcceptanceReport(row.runId(), row.projectId(), row.integrationVersion(), row.applicationVersion(),
                     row.scenarioId(), row.scenarioRevision(), row.suiteVersion(), row.startedAt(), row.durationMs(),
                     row.status(), seatId, slot, row.total(), row.passed(), row.failed(), row.blocked(), row.skipped(),
-                    List.copyOf(checks), cleanup, bookingWindow);
+                    List.copyOf(checks), cleanup, bookingWindow, row.maxDaysAhead(), row.ruleChangeId());
         }
     }
 }

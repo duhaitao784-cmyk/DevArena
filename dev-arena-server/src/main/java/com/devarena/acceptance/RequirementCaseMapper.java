@@ -30,6 +30,13 @@ public interface RequirementCaseMapper {
     @Select(CONFIRMED + " AND r.id = #{requirementId}")
     Row find(long projectId, long requirementId, String suiteVersion);
 
+    @Select("""
+            SELECT EXISTS (SELECT 1 FROM requirement_change_request
+                WHERE project_id = #{projectId} AND requirement_id = #{requirementId}
+                  AND applied_version = #{version} AND status = 'APPROVED' AND window_to_days IS NOT NULL)
+            """)
+    boolean approvedWindow(long projectId, long requirementId, int version);
+
     /** 在项目行锁下核对过需求版本和关联版本后，原子替换整组编号。 */
     @Insert("""
             INSERT INTO requirement_acceptance

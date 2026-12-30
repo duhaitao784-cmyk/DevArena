@@ -33,16 +33,20 @@ public class RequirementCaseService {
 
     public record Mapping(long projectId, long requirementId, int requirementVersion, String title,
                           String suiteVersion, int mappingVersion, List<String> caseIds, List<String> suggestedCaseIds) {
-        static Mapping of(long projectId, RequirementCases row) {
-            return new Mapping(projectId, row.requirementId(), row.requirementVersion(), row.title(),
-                    StudyRoomSuite.VERSION, row.mappingVersion(), row.caseIds(), row.suggestions());
-        }
+    }
+
+    private Mapping mapping(long projectId, RequirementCases row) {
+        // 审批内容能明确定位这两条用例。即便需求改名，也只推荐，保留学员自主关联的步骤。
+        var suggested = mappings.approvedWindow(projectId, row.requirementId(), row.requirementVersion())
+                ? RequirementCases.WINDOW_CASES : row.suggestions();
+        return new Mapping(projectId, row.requirementId(), row.requirementVersion(), row.title(),
+                StudyRoomSuite.VERSION, row.mappingVersion(), row.caseIds(), suggested);
     }
 
     @Transactional(readOnly = true)
     public Mapping get(long projectId, long requirementId) {
         requireSuite(projects.get(projectId));
-        return Mapping.of(projectId, find(projectId, requirementId));
+        return mapping(projectId, find(projectId, requirementId));
     }
 
     @Transactional
@@ -59,12 +63,12 @@ public class RequirementCaseService {
         }
         var ordered = RequirementCases.ordered(caseIds);
         if (current.caseIds().equals(ordered)) {
-            return Mapping.of(projectId, current);
+            return mapping(projectId, current);
         }
         mappings.save(projectId, requirementId, requirementVersion, suiteVersion,
                 mappingVersion + 1, json.writeValueAsString(ordered));
         projects.touch(projectId);
-        return Mapping.of(projectId, new RequirementCases(requirementId, requirementVersion,
+        return mapping(projectId, new RequirementCases(requirementId, requirementVersion,
                 current.title(), current.kind(), mappingVersion + 1, ordered));
     }
 

@@ -292,6 +292,7 @@ function toggleHistory() {
     <ChangeProposal
       v-if="proposing"
       :item="item"
+      :supports-coverage="supportsCoverage"
       @close="proposing = false"
       @reload="$emit('reload')"
       @refresh="$emit('refresh')"

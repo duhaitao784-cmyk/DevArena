@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { coverageServer } from './coverage-api'
 import { assigned, booking, coverage, mapping, passed, preference, suggestion } from '../coverage-data'
-import { receipt, failed, needsReview, room, suite } from '../acceptance-data'
+import { receipt, failed, needsReview, room, suite, planFor } from '../acceptance-data'
 import { draft } from './requirement-api'
 
 const board = '/projects/7?view=coverage'
@@ -334,8 +334,8 @@ test('套件版本不同仍可看当前证据，只能在版本匹配后编辑',
     run,
     current: [passed()],
     intercept: async (route, path) => {
-      if (!path.endsWith('acceptance-cases')) return false
-      await route.fulfill({ json: { ...suite, suiteVersion: version } })
+      if (path !== '/acceptance/plan') return false
+      await route.fulfill({ json: planFor({ ...suite, suiteVersion: version }) })
       return true
     },
   })

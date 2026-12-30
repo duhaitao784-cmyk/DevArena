@@ -55,7 +55,16 @@ docker compose up -d --build --wait
 | 使用现有镜像继续 | `docker compose up -d --wait` | `.\demo.cmd start` 会同时检查构建 |
 | 更新源码后重新构建 | `docker compose up -d --build --wait` | `.\demo.cmd start` |
 
-从 V1.1.13 升级时，更新仓库后执行首次启动命令即可。已有开发库仍是 V10，原来的 `dev-arena-server/.env` 和 [开发用 MySQL](../deploy/compose.yaml) 不需要改动。**演示库初次打开时没有开发库里的项目**。要查看以前的记录，请继续使用原来的开发环境。
+**升级到 V1.3.0**　先备份学员解答和数据库，确认测试预约已清理。更新代码后，在仓库根目录只执行所用环境对应的命令。如果两个环境都用，请分别更新。
+
+| 环境 | 完整重建 |
+| --- | --- |
+| 8090 演示 | `docker compose up -d --build --wait` |
+| 8091 Java 实战 | `docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait` |
+
+后端启动时 [Flyway 自动迁移至 V11](database.md)，保留原项目、申请和旧报告。无需修改 `.env`、删除数据卷或手动导入 SQL。回到原项目点「检查连接」并重新验收。仅改过需求文字的项目仍使用原场景上限，按[进阶练习](booking-window-changes.md)提交带天数的新申请即可调整。
+
+演示库、实战库和[开发库](../deploy/compose.yaml)分别保存记录。要查看以前的记录，请打开原来的环境。
 
 - 默认的 Compose 项目名是 `devarena-demo`。MySQL 数据保存在 `data` 卷。首次启动时[初始化脚本](../deploy/demo/mysql-init.sh)分别为应用账号和管理员生成随机密码，保存在 `app-key` 和 `admin-key` 卷。后端只读挂载应用凭据。
 - `docker compose down` 会移除容器和网络，保留这三个卷。**不要加 `-v` 或 `--volumes`**，这会一起删除练习和凭据。备份或恢复时请先停止服务，保留同一批的三个卷。
@@ -106,7 +115,7 @@ docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait
 
 ![初始模板的验收报告列出 8 项 Java 自测的时间边界和预期结果](images/study-room-practice-v1.2.2.png)
 
-**从 V1.2.1 升级**　先备份自己写过的 `BookingWindow.java`，确认测试预约已清理。更新代码后执行上方的完整构建命令，确保工作台、后端和学员应用一起升级。数据库不需要手动迁移。旧项目继续可用，旧报告没有 Java 自测成绩。回到「接入验收」重新检查连接，再开始验收。
+**已有练习项目**　按[升级步骤](#停止恢复与升级)完整重建。保留自己写过的 `BookingWindow.java`，让预约判断使用 `BookingRules.MAX_DAYS_AHEAD`。新模板默认 7 天，改过上限后要与项目中批准的天数一致。
 
 **平时修改练习代码**　以下命令只重建学员应用。重建会丢弃学员应用里的临时预约，项目和报告仍在练习库中。
 
@@ -120,7 +129,7 @@ docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait --n
 
 ![初始模板与完整修复的对比，四项 Java 自测和一项平台用例从失败变为通过](images/study-room-comparison-v1.2.2.png)
 
-「重新练习」会创建未绑定应用的新项目，旧记录仍可从「我的项目」打开。每个项目的成绩独立，本机源码共用。需要从初始代码重做时，先备份解答，再下载弹窗里的初始文件，替换模板中的 `BookingWindow.java` 并重建应用。
+「重新练习」会创建未绑定应用的新项目，旧记录仍可从「我的项目」打开。每个项目的成绩独立，本机源码共用。需要从初始代码重做时，先备份解答，再下载弹窗里的初始文件，替换模板中的 `BookingWindow.java`，将 `BookingRules.MAX_DAYS_AHEAD` 调回 7 并重建应用。
 
 完成复测后，用 `docker compose -f compose.yaml -f compose.practice.yaml stop` 停止练习版。
 
@@ -147,3 +156,7 @@ npm run test:demo
 | `npm run test:practice` | 初始模板。核对 4/8、14/15、分级提示、清理回执、报告下载和重练 |
 | `npm run test:practice -- --partial` | 仅修好预约上限时。核对 6/8、15/15，检查工作台仍提示修复 |
 | `npm run test:practice -- --solved` | 学员完成预约窗口后。核对 8/8、15/15、两轮验收、三项演练、两份本地评审和重练后原成绩保留 |
+| `npm run test:demo -- --days=10` | 参考应用仍为 7 天。核对批准 10 天后从 15/15 变为 14/15、历史和变更来源 |
+| `npm run test:practice -- --days=10` | 学员已实现 10 天且自测 8/8。核对项目从 7 天改为 10 天后，验收从 14/15 变为 15/15 |
+
+`--days` 可以改为 1 至 30 中除 7 之外的整数，单独使用，不与 `--partial` 或 `--solved` 混用。实战模式下请先把学员实现调整到目标天数。脚本不会代为修改代码。

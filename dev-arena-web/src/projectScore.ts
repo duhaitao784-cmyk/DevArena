@@ -130,6 +130,8 @@ export function nextStep(row: ScoreItem, v: Verification) {
     case 'CHANGE_RESOLUTION':
       return c.pending ? '核对申请方案和影响范围，决定批准或驳回。审批前仍以原版本为准。' : ''
     case 'ACCEPTANCE_CHECKS':
+      if (v.coverage?.reason === 'RULE_CHANGED')
+        return '预约上限已变更，请核对学员应用并重新验收两个日期边界。'
       if (v.acceptance?.cleanupStatus === 'REVIEW_REQUIRED') return '先按报告中的预约编号核对清理情况。'
       if (!v.acceptance)
         return v.latestRunId

@@ -7,6 +7,7 @@ import { requestCode, requestStates, type Decision, type ChangeRequest } from '.
 import { useResource } from '../composables/useResource'
 import { projectUnavailable } from '../projects'
 import { requirementCode } from '../requirements'
+import BookingWindowDelta from './BookingWindowDelta.vue'
 const props = defineProps<{ item: ChangeRequest; decision: Decision }>()
 const emit = defineEmits<{ close: []; saved: [row: ChangeRequest]; reload: []; refresh: [] }>()
 // 审批只引用打开窗口时的申请及其基准版本，不从刷新后的需求中取得版本号。
@@ -72,6 +73,11 @@ function close() {
         }}
       </p>
       <h3>{{ original.proposed.title }}</h3>
+      <BookingWindowDelta
+        v-if="approve && original.bookingWindowChange"
+        :change="original.bookingWindowChange"
+        status="PENDING"
+      />
       <p v-if="approve">
         批准后，v{{ original.baseVersion + 1 }} 将立即生效并更新导出清单。新版本需要重新关联验收用例。
       </p>

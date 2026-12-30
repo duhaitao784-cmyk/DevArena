@@ -1,5 +1,6 @@
 package com.devarena.scoring;
 
+import com.devarena.acceptance.CoverageReport;
 import com.devarena.incident.IncidentReview;
 import com.devarena.review.ProjectReview;
 import com.devarena.scoring.ProjectScore.Counts;
@@ -63,7 +64,9 @@ final class ScoreEvidence {
         var run = current.acceptance();
         if (run == null) {
             boolean stale = current.state() == ProjectReview.State.STALE;
-            return count(rule, 0, 0, 0, 0, stale ? "最近一次验收已失效，请核对版本。" : "尚未执行自动验收。",
+            var message = stale && current.coverage().reason() == CoverageReport.Reason.RULE_CHANGED
+                    ? "预约上限已变更，须按新规则重新验收。" : stale ? "最近一次验收已失效，请核对版本。" : "尚未执行自动验收。";
+            return count(rule, 0, 0, 0, 0, message,
                     stale ? "/acceptance/runs/" + current.latestRunId() : "/acceptance/runs");
         }
         return count(rule, run.total(), run.passed(), run.failed(), run.blocked() + run.skipped(),

@@ -79,6 +79,7 @@ function verifyEntry(row: CoverageEntry, run: CoverageRun | undefined, historica
         'NO_SNAPSHOT',
         'SCENARIO_CHANGED',
         'SUITE_CHANGED',
+        'RULE_CHANGED',
         'INTEGRATION_CHANGED',
         'NOT_IN_RUN',
         'REQUIREMENT_CHANGED',

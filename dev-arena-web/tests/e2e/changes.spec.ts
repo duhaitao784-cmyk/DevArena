@@ -3,6 +3,8 @@ import { chooseOption } from './chooseOption'
 import { changeServer, changeRequest, base, versionResponses } from './change-api'
 import { history, project } from './project-api'
 import { draft } from './requirement-api'
+import { planFor } from '../acceptance-data'
+import { windowDescription } from '../../src/bookingRules'
 
 const requirements = '/projects/7?view=requirements'
 const changes = '/projects/7?view=changes'
@@ -23,6 +25,70 @@ async function propose(page: Page) {
   await page.locator('#proposal-reason').fill(' 模拟缩短时限 ')
   await page.locator('#proposal-impact').fill(' 补充边界测试 ')
 }
+
+test('窄屏核对预约上限，送审和批准使用同一份参数，旧天数或非法天数不可提交', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  const api = await changeServer(page, {
+    items: [{ ...base, title: '预约窗口', kind: 'CONSTRAINT', description: windowDescription(7) }],
+  })
+  await page.route('**/projects/7/acceptance/plan', (route) => route.fulfill({ json: planFor() }))
+  await page.goto(requirements)
+  await button(page, '申请变更').click()
+  await page.locator('#proposal-reason').fill('假期预约')
+  await page.locator('#proposal-impact').fill('需要复测')
+  await page.getByRole('checkbox', { name: '同步调整预约上限' }).check()
+  const days = page.getByRole('spinbutton', { name: '新上限（天）' })
+  const submit = button(page, '提交申请')
+  await page.locator('#proposal-title').fill('假期座位预订')
+  for (const invalid of ['0', '7', '10.5', '31', '']) {
+    await days.fill(invalid)
+    await expect(submit).toBeDisabled()
+  }
+  const description = page.locator('#proposal-description')
+  const toggle = page.getByRole('checkbox', { name: '同步调整预约上限' })
+  await description.fill('节假日仍按门店所在地日期计算。')
+  await days.fill('8')
+  await button(page, '用新规则填写拟议描述').click()
+  await days.clear()
+  await days.fill('12')
+  await expect(description).toHaveValue(windowDescription(12))
+  await toggle.uncheck()
+  await expect(description).toHaveValue('节假日仍按门店所在地日期计算。')
+  await toggle.check()
+  await button(page, '用新规则填写拟议描述').click()
+  await description.fill('今天仍然是第 0 天。')
+  await days.fill('10')
+  await expect(description).toHaveValue('今天仍然是第 0 天。')
+  await button(page, '用新规则填写拟议描述').click()
+  await expect(page.locator('#proposal-description')).toHaveValue(windowDescription(10))
+  await expect(page.locator('#rule-effect')).toContainText('第 11 天返回 422')
+  await page.getByText(/预览 .*及验收规则/).click()
+  await expect(page.locator('#change-proposal details')).toContainText('第 11 天返回 422')
+  expect(
+    await page.locator('#change-proposal').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true)
+  await submit.click()
+  const delta = page.getByRole('region', { name: '预约上限变化' })
+  await expect(delta).toContainText('第 10 天仍可查询')
+  await expect(delta).toContainText('第 11 天返回 422')
+  await button(page, '批准变更').click()
+  await expect(page.getByRole('dialog')).toContainText('第 11 天返回 422')
+  await button(page, '确认批准').click()
+  await expect(button(page, '核对新版覆盖')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(api.writes).toEqual([
+    {
+      requirementId: 12,
+      version: 2,
+      title: '假期座位预订',
+      description: windowDescription(10),
+      reason: '假期预约',
+      impact: '需要复测',
+      bookingWindowChange: { baseChangeId: 0, fromDays: 7, toDays: 10 },
+    },
+    { version: 2 },
+  ])
+})
 
 test('两份方案先驳回后批准，只生成一个新版本并能回查处理依据', async ({ page }) => {
   const api = await changeServer(page)
@@ -172,6 +238,53 @@ test('对比任意两版，检查数字和状态差异，从历史快照和对�
   await button(page, '对比生效版本').click()
   await expect(dialog).toContainText('v2 与 v3')
   expect(api.writes).toHaveLength(0)
+})
+
+test('另一页先改了项目上限，刷新保留草稿且不自动按新基准提交', async ({ page }) => {
+  let changed = false
+  const api = await changeServer(page, {
+    items: [{ ...base, title: '预约窗口', kind: 'CONSTRAINT', description: windowDescription(7) }],
+    intercept: async (route, path) => {
+      if (path || route.request().method() !== 'POST' || changed) return false
+      changed = true
+      await route.fulfill({
+        status: 409,
+        json: { code: 'ACCEPTANCE_RULE_CHANGED', message: '项目的预约上限已变化' },
+      })
+      return true
+    },
+  })
+  await page.route('**/projects/7/acceptance/plan', (route) => {
+    const plan = planFor()
+    const bookingWindowRule = {
+      maxDaysAhead: 8,
+      ruleChangeId: 20,
+      requirementId: 9,
+      requirementVersion: 3,
+    }
+    return route.fulfill({ json: changed ? { ...plan, bookingWindowRule } : plan })
+  })
+  await page.goto(requirements)
+  await button(page, '申请变更').click()
+  await page.getByRole('checkbox', { name: '同步调整预约上限' }).check()
+  await page.locator('#proposal-days').fill('10')
+  await button(page, '用新规则填写拟议描述').click()
+  await page.locator('#proposal-reason').fill('假期延长')
+  await page.locator('#proposal-impact').fill('更新日期控件')
+  await button(page, '提交申请').click()
+  await expect(page.getByRole('alert')).toContainText('本次未提交')
+  await button(page, '刷新验收规则').click()
+  await expect(page.getByRole('region', { name: '验收规则变更' })).toContainText('8 天 · CR-020')
+  await expect(page.locator('#proposal-description')).toHaveValue(windowDescription(10))
+  await expect(page.locator('#proposal-reason')).toHaveValue('假期延长')
+  await expect(page.locator('#proposal-impact')).toHaveValue('更新日期控件')
+  expect(api.writes).toHaveLength(1)
+  await button(page, '提交申请').click()
+  await expect(button(page, '批准变更')).toBeVisible()
+  expect(api.writes).toHaveLength(2)
+  expect(api.writes[1]).toMatchObject({
+    bookingWindowChange: { baseChangeId: 20, fromDays: 8, toDays: 10 },
+  })
 })
 
 test('申请成功后断线，只回查最新记录并保留输入，不重复申请', async ({ page }) => {

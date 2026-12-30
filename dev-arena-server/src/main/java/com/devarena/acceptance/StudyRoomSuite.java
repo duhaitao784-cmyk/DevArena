@@ -37,11 +37,26 @@ public record StudyRoomSuite(String suiteVersion, String scenarioId, List<String
         Step(String title, String expected) {
             definition = new Case(name(), title, expected);
         }
+
+        Case forWindow(int days) {
+            return switch (this) {
+                case LAST_BOOKABLE_DAY -> new Case(name(), definition.title(), "第 " + days + " 天仍可查询空位");
+                case OUTSIDE_WINDOW -> new Case(name(), definition.title(),
+                        "第 " + (days + 1) + " 天返回 422 OUTSIDE_BOOKING_WINDOW");
+                default -> definition;
+            };
+        }
     }
 
     public static StudyRoomSuite current() {
         return new StudyRoomSuite(VERSION, "study-room",
                 Arrays.stream(StudyRoomAction.values()).map(Enum::name).toList(),
                 Arrays.stream(Step.values()).map(step -> step.definition).toList());
+    }
+
+    static StudyRoomSuite forWindow(int days) {
+        var suite = current();
+        return new StudyRoomSuite(VERSION, suite.scenarioId(), suite.requiredCapabilities(),
+                Arrays.stream(Step.values()).map(step -> step.forWindow(days)).toList());
     }
 }

@@ -7,6 +7,7 @@ import {
   type SelectedPair,
 } from '../reportComparison'
 import type { Points, ScoreItem } from '../projectScore'
+import { differentWindow } from '../bookingRules'
 import { member, requiredText } from './catalog'
 import { ApiError, request } from './http'
 import { parseNextSteps, parseReportSummary, type ReportSummary } from './projectFeedback'
@@ -150,7 +151,12 @@ export function parseReportComparison(
     b = to.assessment
   const av = a.verification,
     bv = b.verification
-  check(!av.acceptance || !bv.acceptance || av.acceptance.suiteVersion === bv.acceptance.suiteVersion)
+  check(
+    !av.acceptance ||
+      !bv.acceptance ||
+      (av.acceptance.suiteVersion === bv.acceptance.suiteVersion &&
+        !differentWindow(av.acceptance, bv.acceptance)),
+  )
   check(av.incidents && bv.incidents && av.incidents.catalogRevision === bv.incidents.catalogRevision)
   const dimensions = parts(data.dimensions).map((d, index) => {
     const old = a.dimensions[index]!,

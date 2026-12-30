@@ -60,7 +60,7 @@ V1.1.7 起，按[首次验收](../dev-arena-web/README.md#第一次跑通)接入
 | `INTEGRATION_NOT_BOUND`、`INTEGRATION_NOT_CONNECTED` | 绑定应用并检查连接，核对协议、场景版本和应用状态 |
 | `MISSING_CAPABILITIES` | 按 `missingCapabilities` 补齐缺少的接口，再重新检查清单 |
 | `NO_ACCEPTANCE_RUN` | 先运行一轮正常验收 |
-| `STALE_ACCEPTANCE` | 当前接入、应用、业务场景或验收套件的版本与报告不符，请重新验收 |
+| `STALE_ACCEPTANCE` | 接入、应用、业务场景、验收套件或[项目预约上限及其审批来源](booking-window-changes.md)与报告不符，请重新验收 |
 | `CLEANUP_REQUIRED` | 检查原始报告的 `cleanup.pending` 和 `seatCheck`，处理后再验收 |
 | `CASES_NOT_PASSED` | 按 `unpassedCaseIds` 核对失败、阻塞、跳过或缺少结果的前置检查 |
 

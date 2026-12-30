@@ -5,11 +5,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import com.devarena.acceptance.BookingWindowRules;
 import com.devarena.agent.core.Agent;
 import com.devarena.agent.core.AgentRole;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.model.ChatTurn;
 import com.devarena.execution.model.AgentActivity;
+import com.devarena.scenario.model.BusinessRule;
 import com.devarena.scenario.model.ScenarioDefinition;
 import com.devarena.scenario.service.ScenarioService;
 import org.springframework.ai.chat.client.ChatClient;
@@ -19,6 +21,8 @@ import reactor.core.publisher.Flux;
 
 @Component
 public class ClientAgent implements Agent<ClientAgent.Context, String> {
+
+    public static final String DEMO_ANSWER = "demoTopicAnswer";
 
     public static final AgentRole<ClientAgent> ROLE = new AgentRole<>(ClientAgent.class,
             new AgentRole.Info("client", "AI 甲方", "按当前场景和采访上下文回答业务问题",
@@ -30,12 +34,16 @@ public class ClientAgent implements Agent<ClientAgent.Context, String> {
     private final ChatClient chatClient;
     private final ClientPromptBuilder prompts;
     private final Map<String, Role> roles;
+    private final Optional<BookingWindowRules> windows;
+    private final boolean demo;
 
     public ClientAgent(ChatClient clientChatClient, ScenarioService scenarios, ClientPromptBuilder prompts,
-                       @Value("${spring.ai.model.chat:none}") String model) {
+                       @Value("${spring.ai.model.chat:none}") String model, Optional<BookingWindowRules> windows) {
         this.chatClient = clientChatClient;
         this.prompts = prompts;
-        String prefix = "none".equals(model) ? "【本地演示】" : "";
+        this.windows = windows;
+        this.demo = "none".equals(model);
+        String prefix = demo ? "【本地演示】" : "";
         this.roles = scenarios.list().stream().collect(Collectors.toUnmodifiableMap(
                 definition -> definition.scenario().id(),
                 definition -> new Role(definition, prompts.buildBase(definition),
@@ -67,11 +75,19 @@ public class ClientAgent implements Agent<ClientAgent.Context, String> {
     private ChatClient.ChatClientRequestSpec prompt(ChatTurn turn, String message) {
         var session = turn.session();
         var role = roles.get(session.scenarioId());
-        var topics = ClientTurnPolicy.topics(role.definition(), message);
+        var topics = ClientTurnPolicy.topics(role.definition(), message).stream()
+                .map(topic -> session.projectId() != null && "study-room".equals(session.scenarioId())
+                        ? windows.map(rules -> rules.forInterview(session.projectId(), topic)).orElse(topic) : topic)
+                .toList();
         String systemPrompt = prompts.forTurn(role.basePrompt(), topics);
         return chatClient.prompt()
-                .system(system -> system.text(systemPrompt)
-                        .metadata(ChatSession.SCENARIO_ID, session.scenarioId()))
+                .system(system -> {
+                    system.text(systemPrompt).metadata(ChatSession.SCENARIO_ID, session.scenarioId());
+                    if (demo && !topics.isEmpty()) {
+                        system.metadata(DEMO_ANSWER, topics.stream().map(BusinessRule::renderedStatement)
+                                .collect(Collectors.joining()));
+                    }
+                })
                 .messages(turn.history()).user(message);
     }
 

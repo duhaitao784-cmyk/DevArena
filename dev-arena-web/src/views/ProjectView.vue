@@ -456,6 +456,7 @@ function saved(item: Project) {
       :cleanup-only="preset === 'REVIEW_REQUIRED'"
       :run-id="route.query.runId"
       @report="switchView('acceptance', { runId: $event })"
+      @change="switchView('changes', { requestId: $event })"
       @coverage="switchView('coverage', { runId: $event })"
       @current-coverage="switchView('coverage', { requirementId: $event })"
       @incidents="switchView('incidents')"
