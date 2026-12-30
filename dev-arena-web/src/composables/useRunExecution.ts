@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ApiError, apiError } from '../api/http'
+import { useConfirmation } from './useConfirmation'
 
 // 验收和演练可能已写入学员应用，真实评审可能已计费。确认后只提交一次，恢复时只读历史。
 export function useRunExecution<T>(
@@ -82,7 +83,10 @@ export function useRunExecution<T>(
   }
 
   // 离开页面不会终止后端任务。临时回执只放在页面内存中。
+  const ask = useConfirmation()
+  const label = { acceptance: '验收', incidents: '演练', review: '评审' }[view]
   const atRisk = computed(() => running.value || !!unconfirmed.value || unknown.value)
+  // 刷新或关闭标签页时只能由浏览器拦截，站内导航则等待工作台弹窗的选择。
   function warn(e: BeforeUnloadEvent) {
     e.preventDefault()
     e.returnValue = true
@@ -91,27 +95,46 @@ export function useRunExecution<T>(
     if (value) window.addEventListener('beforeunload', warn)
     else window.removeEventListener('beforeunload', warn)
   })
-  function canDiscard() {
-    const label = { acceptance: '验收', incidents: '演练', review: '评审' }[view]
-    if (unknown.value)
-      return window.confirm(`本次${label}结果尚未确认。请先回查${label}历史，避免重复提交。确定离开吗？`)
-    return (
-      !atRisk.value ||
-      window.confirm(
-        unconfirmed.value
-          ? '报告保存尚未确认，关闭后会丢失临时回执。请先下载报告。确定关闭吗？'
-          : `离开后${label}可能仍在执行。请稍后回查${label}历史。确定离开吗？`,
-      )
+  function confirmReceiptLoss(closing: boolean) {
+    const copy = unconfirmed.value
+    return ask(
+      {
+        title: closing ? '关闭临时回执？' : `离开${label}页面？`,
+        message: `尚未确认${label}报告是否已保存。${closing ? '关闭' : '离开'}后会丢失临时回执，请先下载报告。`,
+        cancelText: '保留回执',
+        action: closing ? 'close' : 'leave',
+      },
+      () => unconfirmed.value === copy,
     )
   }
-  onBeforeRouteLeave(canDiscard)
+  async function discardReceipt() {
+    if (checking.value || !unconfirmed.value || !(await confirmReceiptLoss(true))) return false
+    unconfirmed.value = undefined
+    return true
+  }
+  function canLeave() {
+    if (!atRisk.value) return true
+    if (unconfirmed.value) return confirmReceiptLoss(false)
+    const uncertain = unknown.value
+    return ask(
+      {
+        title: `离开${label}页面？`,
+        message: uncertain
+          ? `本次${label}结果尚未确认。请先回查${label}历史，避免重复提交。`
+          : `离开后${label}可能仍在执行。请稍后回查${label}历史，避免重复提交。`,
+      },
+      () => (uncertain ? unknown.value : running.value),
+    )
+  }
+  onBeforeRouteLeave(canLeave)
   onBeforeRouteUpdate((to, from) => {
+    if (to.fullPath === from.fullPath) return true
     if (to.path === from.path && to.query.view === view) {
       if (view !== 'review') return true
       if (to.query.feedback === '1') return !running.value && !unconfirmed.value
       if (unknown.value && to.query.timeline === '1' && to.query.type === 'AGENT_EXECUTION') return true
     }
-    return canDiscard()
+    return canLeave()
   })
   onBeforeUnmount(() => {
     active.abort()
@@ -131,6 +154,6 @@ export function useRunExecution<T>(
     clearError,
     verifyStorage,
     execute,
-    canDiscard,
+    discardReceipt,
   }
 }

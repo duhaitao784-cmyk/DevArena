@@ -94,7 +94,7 @@ const {
   clearError,
   verifyStorage,
   execute,
-  canDiscard,
+  discardReceipt,
 } = useRunExecution<Report>(
   'acceptance',
   (copy, signal) => getRun(props.project, copy.runId, signal, asSummary(copy)),
@@ -143,10 +143,8 @@ function checkHistory() {
   lookedUp.value = true
   plan.value = false
 }
-function dismiss() {
-  if (!canDiscard()) return
-  unconfirmed.value = undefined
-  lookupError.value = undefined
+async function dismiss() {
+  if (!(await discardReceipt())) return
   checkHistory()
   clearError()
 }

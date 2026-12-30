@@ -101,6 +101,42 @@ test('旧链接中已下架的场景保留编号，点外部取消，切回全�
   expect(api.urls.at(-1)?.searchParams.has('scenarioId')).toBe(false)
 })
 
+test('窄屏深色模式下访谈未完成，点遮罩留在原页，明确确认后才返回项目列表', async ({ page }) => {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => (release = resolve))
+  const api = await projectServer(page, {
+    stream: async (route) => {
+      await pending
+      await route.abort()
+    },
+  })
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/projects/7')
+  await button(page, '切换深色').click()
+  await send(page, '什么时候开放预约？')
+  const back = page.getByRole('link', { name: '返回我的项目' })
+  const warning = page.getByRole('dialog', { name: '离开当前访谈？' })
+  try {
+    await expect(button(page, '需求管理')).toBeDisabled()
+    await back.click()
+    await expect(warning).toContainText('避免重复提问')
+    await expect(button(page, '仍然离开')).toBeInViewport({ ratio: 1 })
+    await warning.click({ position: { x: 4, y: 4 } })
+    await expect(warning).toBeHidden()
+    await expect(page).toHaveURL('/projects/7')
+    await expect(button(page, '需求管理')).toBeDisabled()
+    await back.click()
+    await expect(button(page, '留在此页')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(button(page, '仍然离开')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('/projects')
+  } finally {
+    release()
+  }
+  expect(api.trials).toHaveLength(1)
+})
+
 test('从单轮试访打开服务器绑定的会话，直接读取历史且不重发', async ({ page }) => {
   const api = await projectServer(page)
   await page.goto('/scenarios/study-room')

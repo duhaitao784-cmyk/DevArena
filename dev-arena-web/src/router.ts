@@ -63,7 +63,8 @@ export function pageTitle(name: unknown, view?: unknown) {
     navigation.flatMap((item) => item.links).find((item) => item.name === name)?.label ?? '页面不存在'
   )
 }
-router.afterEach((to) => {
+router.afterEach((to, _from, failure) => {
+  if (failure) return
   document.title = `${pageTitle(to.name, to.query.view)} · DevArena`
 })
 export default router

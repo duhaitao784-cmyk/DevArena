@@ -198,7 +198,7 @@ test('验收版本冲突要求回查，不自动重试', async ({ page }) => {
   expect(api.writes).toEqual([{ version: 2 }, { version: 3 }])
 })
 
-test('执行中避免重复点击，等待完成前锁定改址、归档与工作台切换', async ({ page }) => {
+test('执行中锁定工作台，连续后退确认期间验收完成时保留报告地址和原访谈', async ({ page }) => {
   let release!: () => void
   const pending = new Promise<void>((resolve) => (release = resolve))
   const api = await acceptanceServer(page, {
@@ -208,7 +208,9 @@ test('执行中避免重复点击，等待完成前锁定改址、归档与工�
       return false
     },
   })
-  await page.goto(board)
+  await page.goto('/projects')
+  await page.locator('.record').click()
+  await button(page, '接入验收').click()
   await start(page)
   try {
     await expect(page.getByRole('dialog')).toContainText('正在等待检查和清理回执')
@@ -218,10 +220,20 @@ test('执行中避免重复点击，等待完成前锁定改址、归档与工�
     await expect(page.locator('.views button').first()).toBeDisabled()
     await expect(page.locator('.overview button[aria-label="归档项目"]')).toBeDisabled()
     await expect(page.locator('.integration .actions .btn')).toBeDisabled()
+    await page.goBack()
+    await expect(page.getByRole('dialog', { name: '离开验收页面？' })).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL('/projects')
   } finally {
     release()
   }
   await expect(report(page)).toContainText('验收通过')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp('view=acceptance.*runId=' + receipt(1).runId))
+  await page.reload()
+  await expect(report(page)).toContainText(receipt(1).runId)
+  await page.goBack()
+  await expect(page.locator('#question')).toBeVisible()
   expect(api.writes).toEqual([{ version: 2 }])
 })
 
@@ -275,10 +287,14 @@ test('验收已执行却收到 503，保留原回执，可下载并按编号多�
   await expect(button(page, '开始验收')).toBeDisabled()
   await expect(button(page, '访谈')).toBeDisabled()
   await expect(button(page, '设为基准')).toHaveCount(0)
-  page.once('dialog', async (dialog) => {
-    await dialog.dismiss()
-  })
-  await button(page, '关闭临时回执').click()
+  const closeReceipt = button(page, '关闭临时回执')
+  await closeReceipt.click()
+  const warning = page.getByRole('dialog', { name: '关闭临时回执？' })
+  await expect(warning).toContainText('请先下载报告')
+  await expect(button(page, '保留回执')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(warning).toBeHidden()
+  await expect(closeReceipt).toBeFocused()
   await expect(report(page)).toContainText('test-b')
   const downloading = page.waitForEvent('download')
   await button(page, '下载报告').click()
@@ -299,6 +315,48 @@ test('验收已执行却收到 503，保留原回执，可下载并按编号多�
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
     /guest-b|test-b|S012/,
   )
+})
+
+test('等待离开确认时收到临时回执，旧确认失效，明确关闭后才解除保护', async ({ page }) => {
+  let finish!: () => void
+  const pending = new Promise<void>((resolve) => (finish = resolve))
+  const api = await acceptanceServer(page, {
+    connection: connected(),
+    intercept: async (route, path) => {
+      if (path !== '/acceptance/run') return false
+      await pending
+      await route.fulfill({
+        status: 503,
+        json: { code: 'ACCEPTANCE_SAVE_FAILED', message: '无法确认保存', report: needsReview() },
+      })
+      return true
+    },
+  })
+  await page.goto('/projects/7')
+  await button(page, '接入验收').click()
+  await start(page)
+  const leaving = page.getByRole('dialog', { name: '离开验收页面？' })
+  try {
+    await page.goBack()
+    await expect(leaving).toContainText('验收可能仍在执行')
+  } finally {
+    finish()
+  }
+  await expect(leaving).toBeHidden()
+  await expect(page).toHaveURL(board)
+  await expect(report(page)).toContainText('test-b')
+  await page.goBack()
+  await expect(leaving).toContainText('离开后会丢失临时回执')
+  await button(page, '保留回执').click()
+  await expect(page).toHaveURL(board)
+  await button(page, '关闭临时回执').click()
+  await button(page, '仍然关闭').click()
+  await expect(button(page, '关闭临时回执')).toHaveCount(0)
+  await expect(button(page, '访谈')).toBeEnabled()
+  expect(
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))),
+  ).toBe(true)
+  expect(api.writes).toEqual([{ version: 2 }])
 })
 
 test('响应丢失后清除旧筛选，回查最新报告与清理状态，不自动再次验收', async ({ page }) => {

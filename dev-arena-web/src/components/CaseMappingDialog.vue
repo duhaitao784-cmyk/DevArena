@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElDialog, ElMessage } from 'element-plus'
 import { CheckCheck, LoaderCircle, Search } from '@lucide/vue'
 import { useCaseMapping } from '../composables/useCaseMapping'
+import { useConfirmation } from '../composables/useConfirmation'
 import type { Suite } from '../acceptance'
 import { sameSelection, type CoverageEntry } from '../coverage'
 import { requirementCode } from '../requirements'
@@ -33,6 +34,7 @@ const {
   save,
 } = useCaseMapping(props)
 const open = ref(true)
+const ask = useConfirmation()
 const search = ref('')
 const chosenOnly = ref(false)
 const choices = computed(() => {
@@ -75,13 +77,21 @@ function close() {
 }
 watch(busy, (value) => emit('busy', value), { flush: 'sync' })
 function allowLeave() {
-  return (
-    !busy.value &&
-    (!dirty.value || window.confirm('尚未核对保存结果或仍有未保存的选择。确定离开用例编辑吗？'))
+  if (busy.value) return false
+  if (!dirty.value) return true
+  return ask(
+    {
+      title: '离开用例编辑？',
+      message: failure.value
+        ? '保存结果还未核对。返回后请先查看最新关联，避免重复保存。'
+        : '当前选择还未保存，离开后将丢失本次更改。',
+      cancelText: failure.value ? '留在此页' : '继续编辑',
+    },
+    () => open.value && dirty.value && !busy.value,
   )
 }
 onBeforeRouteLeave(allowLeave)
-onBeforeRouteUpdate(allowLeave)
+onBeforeRouteUpdate((to, from) => to.fullPath === from.fullPath || allowLeave())
 async function submit() {
   if (await save()) {
     ElMessage.success(

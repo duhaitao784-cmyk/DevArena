@@ -336,10 +336,12 @@ test('保存待核对时保留临时回执，仅用 GET 找回相同内容，核
     reportId: doc.reportId,
     feedback: doc.feedback,
   })
-  page.once('dialog', async (d) => {
-    await d.dismiss()
-  })
   await button(page, '关闭临时回执').click()
+  const warning = page.getByRole('dialog', { name: '关闭临时回执？' })
+  await expect(warning).toContainText('评审报告')
+  await expect(button(page, '保留回执')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(warning).toBeHidden()
   await expect(report(page)).toContainText('临时评审结果')
   await button(page, '按编号回查').click()
   await expect(page.getByRole('alert')).toContainText('尚未找到这份报告')

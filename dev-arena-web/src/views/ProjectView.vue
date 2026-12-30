@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import {
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+  useRoute,
+  useRouter,
+  type LocationQueryRaw,
+} from 'vue-router'
 import {
   Archive,
   ArchiveRestore,
@@ -34,7 +40,9 @@ import {
 import { scenePresentation } from '../content'
 import { conversationName, localTime, projectScene } from '../projects'
 import { useResource } from '../composables/useResource'
+import { provideConfirmation } from '../composables/useConfirmation'
 import { useCatalog } from '../stores/catalog'
+import ArenaConfirm from '../components/ArenaConfirm.vue'
 import ProjectStatusTag from '../components/ProjectStatus.vue'
 import ProjectProblem from '../components/ProjectProblem.vue'
 import ProjectDialog from '../components/ProjectDialog.vue'
@@ -54,6 +62,7 @@ const props = defineProps<{ id: string }>()
 const catalog = useCatalog()
 const route = useRoute()
 const router = useRouter()
+const { confirmation, ask } = provideConfirmation()
 const edit = shallowRef<ProjectEdit>()
 const expanded = ref(false)
 const busy = ref(false)
@@ -140,19 +149,43 @@ watch(
     }
   },
 )
+// 后退会先切换浏览器历史条目。取消后退时，等原条目恢复再补写会话或报告编号。
+const historyEvents = new AbortController()
+onBeforeUnmount(() => historyEvents.abort())
+function replaceQuery(query: LocationQueryRaw) {
+  const current = route.fullPath
+  const history = router.options.history
+  if (!confirmation.value || history.location === current) {
+    void router.replace({ query })
+    return
+  }
+  function restore() {
+    if (route.fullPath === current && history.location !== current) return
+    window.removeEventListener('popstate', restore)
+    if (route.fullPath === current) void router.replace({ query })
+  }
+  window.addEventListener('popstate', restore, { signal: historyEvents.signal })
+  confirmation.value.finish(false)
+}
 function remember(sessionId?: string, fresh = false) {
   selected.value = sessionId
-  void router.replace({
-    query: { ...route.query, session: sessionId, newSession: fresh ? '1' : undefined },
-  })
+  replaceQuery({ ...route.query, session: sessionId, newSession: fresh ? '1' : undefined })
 }
 // 访谈和提取可能已写入数据库。验收、演练和评审由 useRunExecution 保护。
 function canLeaveSession() {
-  if (!busy.value || (view.value !== 'interview' && view.value !== 'requirements')) return true
-  return window.confirm(
-    view.value === 'interview'
-      ? '这轮访谈还未核对完成。离开后请先查看会话记录，避免重复提问。确定离开吗？'
-      : '需求提取可能仍在执行。离开后请先核对分析进度和需求清单。确定离开吗？',
+  const current = view.value
+  if (!busy.value || (current !== 'interview' && current !== 'requirements')) return true
+  return ask(
+    current === 'interview'
+      ? {
+          title: '离开当前访谈？',
+          message: '这轮访谈还未核对完成。返回后请先查看会话记录，避免重复提问。',
+        }
+      : {
+          title: '离开需求管理？',
+          message: '需求提取可能仍在执行。返回后请先核对分析进度和需求清单。',
+        },
+    () => busy.value && view.value === current,
   )
 }
 onBeforeRouteLeave(canLeaveSession)
@@ -174,7 +207,7 @@ function reviewPage(target: object) {
 }
 function focusRequirement(requirementId?: number) {
   // 提取结果返回时分析员仍持有工作台锁，同页定位不能被跨页导航的保护拦下。
-  void router.replace({ query: { ...route.query, requirementId, preset: undefined } })
+  replaceQuery({ ...route.query, requirementId, preset: undefined })
 }
 function switchView(
   next: View,
@@ -194,7 +227,8 @@ function switchView(
     ...target,
     preset: initialFilter,
   }
-  void (push ? router.push({ query }) : router.replace({ query }))
+  if (push) void router.push({ query })
+  else replaceQuery(query)
 }
 // 复盘只预选目标工作台第一次展示的筛选条件，后续筛选由各工作台自行管理。
 function visit(destination: ReviewVisit) {
@@ -576,6 +610,7 @@ function saved(item: Project) {
       @refresh="refresh"
     />
   </template>
+  <ArenaConfirm v-if="confirmation" :question="confirmation" @answer="confirmation.finish" />
 </template>
 
 <style scoped>

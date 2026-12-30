@@ -76,7 +76,7 @@ const {
   execute,
   verifyStorage,
   clearError,
-  canDiscard,
+  discardReceipt,
 } = useRunExecution<ReviewReceipt>(
   'review',
   async (copy, signal) => {
@@ -115,10 +115,8 @@ function recover() {
   refresh(true)
   focus()
 }
-function dismiss() {
-  if (checking.value || !canDiscard()) return
-  unconfirmed.value = undefined
-  recover()
+async function dismiss() {
+  if (await discardReceipt()) recover()
 }
 function choose(id: string) {
   if (locked.value) return

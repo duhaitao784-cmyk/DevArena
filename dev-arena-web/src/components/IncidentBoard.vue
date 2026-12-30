@@ -78,7 +78,7 @@ const {
   clearError,
   verifyStorage,
   execute,
-  canDiscard,
+  discardReceipt,
 } = useRunExecution<IncidentReport>(
   'incidents',
   (copy, signal) => getIncident(props.project, copy.runId, signal),
@@ -152,9 +152,8 @@ function openHistory() {
   }
   emit('target', { history: '1' })
 }
-function dismiss() {
-  if (checking.value || !canDiscard()) return
-  unconfirmed.value = undefined
+async function dismiss() {
+  if (!(await discardReceipt())) return
   clearError()
   openHistory()
 }

@@ -235,15 +235,12 @@ test('验收丢失回包，取消后退仍锁定执行，只读核对后再离�
   await button(page, '开始验收').click()
   await button(page, '确认验收').click()
   await expect(page.getByRole('alert')).toContainText('结果尚未确认')
-  const messages: string[] = []
-  page.once('dialog', async (dialog) => {
-    messages.push(dialog.message())
-    await dialog.dismiss()
-  })
   await page.goBack()
-  await expect.poll(() => messages).toHaveLength(1)
-  expect(messages[0]).toContain('先回查验收历史')
+  const warning = page.getByRole('dialog', { name: '离开验收页面？' })
+  await expect(warning).toContainText('先回查验收历史')
+  await button(page, '留在此页').click()
   await expect(page).toHaveURL(board)
+  await expect(page).toHaveTitle(/接入与验收/)
   await expect(button(page, '开始验收')).toBeDisabled()
   await button(page, '回查验收历史').click()
   await expect(report(page)).toContainText(latest.runId)
@@ -342,18 +339,15 @@ test('提取中取消后退保留进度，确认离开不让旧面板锁住访�
   await button(page, '提取需求').click()
   try {
     await expect(button(page, '访谈')).toBeDisabled()
-    const prompts: string[] = []
-    page.once('dialog', async (d) => {
-      prompts.push(d.message())
-      await d.dismiss()
-    })
     await page.goBack()
-    await expect.poll(() => prompts).toHaveLength(1)
-    expect(prompts[0]).toContain('需求提取')
+    const warning = page.getByRole('dialog', { name: '离开需求管理？' })
+    await expect(warning).toContainText('需求提取')
+    await expect(button(page, '留在此页')).toBeFocused()
+    await page.keyboard.press('Escape')
     await expect(page).toHaveURL(/view=requirements/)
     await expect(button(page, '访谈')).toBeDisabled()
-    page.once('dialog', (d) => d.accept())
     await page.goBack()
+    await button(page, '仍然离开').click()
     await expect(page.locator('#question')).toHaveValue('准备追问')
     await expect(button(page, '需求管理')).toBeEnabled()
   } finally {
