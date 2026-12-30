@@ -18,8 +18,16 @@ import {
   Route,
   ChevronDown,
 } from '@lucide/vue'
-import { bundledDemo, repository } from '../content'
+import {
+  bundledDemo,
+  composeCommand,
+  javaPractice,
+  rebuildStarter,
+  repository,
+  starterGuide,
+} from '../content'
 import { useRoute } from 'vue-router'
+import CopyCode from '../components/CopyCode.vue'
 import ScoringRules from '../components/ScoringRules.vue'
 
 const route = useRoute()
@@ -32,12 +40,50 @@ const route = useRoute()
   </header>
   <article class="panel guide">
     <details id="study-room" class="walkthrough" :open="route.hash === '#study-room'">
-      <summary><Route :size="21" />跑通一次自习室训练<ChevronDown :size="17" /></summary>
-      <p v-if="bundledDemo">
+      <summary>
+        <Route :size="21" />{{ javaPractice ? 'Java 实战 · 自习室预约窗口' : '跑通一次自习室训练' }}
+        <ChevronDown :size="17" />
+      </summary>
+      <p v-if="javaPractice">
+        王经理发现，顾客竟然可以预约下个月的座位。先复现问题，再用 Java
+        修复它。练习库和演示库的记录互相独立。
+      </p>
+      <p v-else-if="bundledDemo">
         本地演示已包含数据库和示例学员应用，使用内置回答，无需密钥。验收和演练会创建并取消测试预约。
       </p>
       <p v-else>用 <code>demo,mysql</code> 后端和示例学员应用练习。验收和演练会创建并取消测试预约。</p>
-      <ol>
+      <ol v-if="javaPractice">
+        <li>
+          <b>访谈店主</b>
+          <span>新建自习室项目，问王经理「最多可以提前几天预约？」留意他按日期还是按小时计算。</span>
+        </li>
+        <li>
+          <b>复现问题</b>
+          <span
+            >打开「接入验收」，保留预填地址，点「绑定应用」和「检查连接」。验收初始模板，查看「超出预约窗口」为什么失败。</span
+          >
+        </li>
+        <li>
+          <b>修改代码</b>
+          <span
+            >用 IDEA 打开 dev-arena-starters/study-room-starter，在 BookingWindow.java 完成 allows
+            方法。运行 BookingWindowExercise 检查时间边界。</span
+          >
+        </li>
+        <li>
+          <b>重建应用</b>
+          <span
+            >确认测试预约已清理，在仓库根目录执行下方命令。重建会清空临时预约，保留项目和验收记录。</span
+          >
+        </li>
+        <li>
+          <b>复测对比</b>
+          <span
+            >回到原项目再次验收。在验收历史里把首轮设为基准，与新结果对比。全部通过后可做三项故障演练。</span
+          >
+        </li>
+      </ol>
+      <ol v-else>
         <li>
           <b>确认规则</b>
           <span
@@ -73,17 +119,20 @@ const route = useRoute()
           >
         </li>
       </ol>
+      <CopyCode v-if="javaPractice" class="rebuild" label="复制重建命令" :value="rebuildStarter" />
       <div class="walkthrough-links">
         <RouterLink class="btn primary" to="/scenarios/study-room"
           >打开自习室场景<ArrowRight :size="15"
         /></RouterLink>
         <a
+          v-if="!javaPractice"
           class="link-btn"
           :href="repository + '/blob/main/docs/workbench-acceptance.md'"
           target="_blank"
           rel="noreferrer"
           >查看全流程验收步骤</a
         >
+        <a class="link-btn" :href="starterGuide" target="_blank" rel="noreferrer">Java 实战模板与说明</a>
       </div>
     </details>
     <section>
@@ -253,15 +302,15 @@ const route = useRoute()
       </p>
     </section>
     <section v-if="bundledDemo">
-      <h2><RadioTower />管理本地演示</h2>
+      <h2><RadioTower />{{ javaPractice ? '管理 Java 实战环境' : '管理本地演示' }}</h2>
       <p>
         在仓库根目录运行
-        <code>docker compose ps</code> 检查各项服务，全部就绪后可点顶栏服务状态重新检测。
+        <code>{{ composeCommand }} ps</code> 检查各项服务，全部就绪后可点顶栏服务状态重新检测。
       </p>
       <p>
-        使用 <code>docker compose stop</code> 停止演示，使用
-        <code>docker compose up -d --wait</code>
-        继续练习。项目记录保存在演示库中，收藏与最近访问只保存在当前浏览器。
+        使用 <code>{{ composeCommand }} stop</code> 停止服务，使用
+        <code>{{ composeCommand }} up -d --wait</code>
+        继续练习。项目记录保存在数据库中，收藏与最近访问只保存在当前浏览器。
       </p>
     </section>
     <section v-else>
@@ -348,6 +397,18 @@ const route = useRoute()
 .walkthrough b {
   color: var(--ink);
 }
+.walkthrough li span {
+  overflow-wrap: anywhere;
+}
+.rebuild {
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 0 0 20px 33px;
+  justify-content: space-between;
+  max-width: 55rem;
+}
 .walkthrough-links {
   margin-left: 33px;
   flex-wrap: wrap;
@@ -401,7 +462,8 @@ const route = useRoute()
   .walkthrough ol {
     padding-left: 0;
   }
-  .walkthrough-links {
+  .walkthrough-links,
+  .rebuild {
     margin-left: 0;
   }
   .guide {

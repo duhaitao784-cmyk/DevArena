@@ -1,0 +1,83 @@
+# 自习室预约 · Java 实战模板
+
+王经理发现，顾客竟然能预约下个月的座位。你的第一份交付是修好预约时间校验，让查空位和创建预约执行同一条规则。
+
+**从 [BookingWindow.java](src/main/java/com/devarena/studyroom/BookingWindow.java) 开始。** 只需改 `allows(now, start)`。打开 [BookingWindowExercise.java](src/test/java/com/devarena/studyroom/BookingWindowExercise.java) 就能在 IDEA 中自测。模板带有 Spring Boot、Maven Wrapper 和独立的内存日程表，可以单独复制这个目录练习。无需启动 DevArena、安装 MySQL 或配置模型密钥。
+
+## 先问王经理
+
+使用工作台时，在自习室新项目里问「最多可以提前几天预约？」留意最后一天的计算方式。独立练习时，直接看下面的交付标准。
+
+| 边界 | 应有的结果 |
+| --- | --- |
+| 昨天，或者今天已经过去的开始时间 | 拒绝 |
+| 开始时间正好是现在 | 允许 |
+| 今天到第 7 天，包含最后一天的晚间时段 | 允许 |
+| 第 8 天及以后 | 拒绝 |
+
+传入的两个参数都是上海门店的当地时间。王经理按**自然日**计算，从今天算第 0 天。例如现在是 12 月 29 日上午 10:30，次年 1 月 5 日晚上 21:00 仍在窗口内。考虑跨月和跨年，不要在方法里重新读取系统时间。营业时间另由 [TimeSlot](src/main/java/com/devarena/studyroom/TimeSlot.java) 校验。
+
+## 在 IDEA 中编写和自测
+
+1. 在 IDEA 选择「打开」，选这个目录的 [pom.xml](pom.xml)，作为独立 Maven 项目导入。选 JDK 21 或 17，等待依赖下载完成。
+2. 运行 `BookingWindowExercise`。初始代码暂时接受所有开始时间，8 项中有 4 项失败。先看每项的输入和预期，再修改 `BookingWindow.allows`。
+3. 重新运行练习，目标为 8 项全通过。再运行基础测试，确保预约、冲突、取消和通知仍然正常。测试会启动随机本机端口，不占用 8081。
+
+也可以在本目录使用终端。首次运行需联网下载 Maven 和依赖。
+
+| 操作 | Windows PowerShell | macOS 或 Linux |
+| --- | --- | --- |
+| 15 项基础测试 | `.\mvnw.cmd test` | `sh ./mvnw test` |
+| 8 项练习自测 | `.\mvnw.cmd "-Dtest=BookingWindowExercise" test` | `sh ./mvnw -Dtest=BookingWindowExercise test` |
+| 修复后一起跑 | `.\mvnw.cmd "-Dtest=*Test,BookingWindowExercise" verify` | `sh ./mvnw '-Dtest=*Test,BookingWindowExercise' verify` |
+
+已经安装 Maven 时可以用 `mvn` 替代 Wrapper。默认 `test` 只运行基础测试，允许你在做题前确认工程正常。练习自测需单独点名。**练习自测和平台验收应当都通过**，工作台的 15 项业务检查没有逐一验证过去的时间。
+
+## 用工作台复现与复测
+
+### 方式一　完整仓库和 Docker
+
+在 DevArena 仓库根目录运行以下命令。需要支持 Linux 容器、`--wait` 和 `!override` 的 Docker Compose。首次构建会联网下载镜像和依赖。
+
+```sh
+docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait
+```
+
+1. 打开 [Java 实战五步练习](http://127.0.0.1:8091/guide#study-room)，新建自习室项目。到「接入验收」保留预填地址，点「绑定应用 → 检查连接」。初始应用版本应为 `1.2.1`。
+2. 点「开始验收 → 确认验收」。初次应有 **14/15** 通过。展开「超出预约窗口」，检查为什么平台预期 `422 OUTSIDE_BOOKING_WINDOW`，实际却收到成功响应。确认两笔测试预约已经清理。
+3. 修改当前仓库中 `dev-arena-starters/study-room-starter` 下的代码。完成自测后，在**仓库根目录**执行下方命令。Docker 读取的是这个目录里的源码，保持 IDEA 中的独立进程关闭即可。
+4. 等应用重新就绪，回原项目再次验收。目标为 **15/15**。在验收历史中选首轮，点「设为基准」，打开新报告并点「与基准对比」。预期修复 1 项、退化 0 项。接着可练习重复提交、并发抢座和通知延迟。
+
+```sh
+docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait --no-deps study-room
+```
+
+**关闭和恢复**　用以下命令停止服务并保留项目、访谈、验收历史和评审。下次用首次启动命令即可。不要删除数据卷或单独删除凭据卷。
+
+```sh
+docker compose -f compose.yaml -f compose.practice.yaml stop
+```
+
+- 练习版默认使用 `devarena-practice` 和端口 8091。如有冲突，可在当前 PowerShell 执行 `$env:DEVARENA_PRACTICE_PORT = '8092'`，随后用相同配置启动并访问新端口。保留默认项目名可与 8090 的演示版分别保存练习。
+- 8090 演示版使用已经完成的参考应用。两个环境里的 8081 都是容器内的地址。若要给 IDEA 里的应用打断点，使用方式二。
+- 日程表、预约和请求去重信息只在学员进程内保存。停止、重建或重启学员应用会清空这些数据。遇到「清理待复核」时，先在原进程中按请求编号核对。
+
+### 方式二　独立运行和调试
+
+运行 [StudyRoomApplication](src/main/java/com/devarena/studyroom/StudyRoomApplication.java)，或在模板目录执行 `.\mvnw.cmd spring-boot:run`（macOS、Linux 用 `sh ./mvnw spring-boot:run`）。打开[应用清单](http://127.0.0.1:8081/dev-arena/v1/manifest)核对 `study-room` 和版本 `1.2.1`。
+
+- **单独调试**　用 IDEA 的 HTTP Client 顺序执行 [study-room.http](study-room.http)。第 1 步生成独立项目编号和日期。第 8 步的断言在初始模板中失败。改完代码重启后，再从第 1 步开始。
+- **接入开发工作台**　另行启动本机 DevArena 后端（`demo,mysql`）和前端。在自习室项目中绑定 `http://127.0.0.1:8081`，检查连接后运行验收。端口冲突时可用 IDEA 程序参数 `--server.port=9090`，在平台后端配置 `DEVARENA_INTEGRATION_ALLOWED_PORTS=8081,9090` 并重启，再绑定新端口。不要同时在同一端口启动参考应用和模板。
+- **通知延迟演练**　默认把通知发往本机后端 8080。后端用其他端口时，在模板的 IDEA 程序参数中指定例如 `--learner.notification-port=18080`。设为 `0` 会移除可选通知能力，仍可运行正常验收和前两项演练。更换应用或变更清单后应重新检查连接并验收。
+
+## 一次请求经过哪些类
+
+| 入口 | 职责 |
+| --- | --- |
+| [StudyRoomController](src/main/java/com/devarena/studyroom/StudyRoomController.java) 和 [RequestFields](src/main/java/com/devarena/studyroom/RequestFields.java) | 读取能力清单、训练项目编号、GET 查询参数或 POST 表单。无效输入按协议拒绝 |
+| [ReservationService](src/main/java/com/devarena/studyroom/ReservationService.java) | 每个项目有独立的日程表。在同一把锁内核对请求编号、查冲突并写入预约。重放返回同一预约的当前状态 |
+| [TimeSlot](src/main/java/com/devarena/studyroom/TimeSlot.java) 和 [BookingWindow](src/main/java/com/devarena/studyroom/BookingWindow.java) | 查询空位和首次创建都会调用 `checkBookable`，由 `allows` 判断预约窗口 |
+| [ReservationReceipt](src/main/java/com/devarena/studyroom/ReservationReceipt.java) 和 [BookingException](src/main/java/com/devarena/studyroom/BookingException.java) | 成功返回预约详情，拒绝时返回约定的 HTTP 状态与业务错误码 |
+| [NotificationSender](src/main/java/com/devarena/studyroom/NotificationSender.java) | 仅在首次创建且收到演练标识时，离开锁后异步通知本机模拟服务 |
+
+这是本机单用户练习。使用虚构顾客编号，保留 [application.yml](src/main/resources/application.yml) 中的回环监听设置。

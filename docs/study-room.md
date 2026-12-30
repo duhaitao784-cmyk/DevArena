@@ -26,6 +26,8 @@
 
 ## 开发自己的学员应用
 
+从 [Spring Boot 自习室模板](../dev-arena-starters/study-room-starter/README.md) 开始可以省去接口和环境准备。模板已实现四个业务动作和可选通知，留出预约窗口判断供练习。用 [模板内的 HTTP 请求](../dev-arena-starters/study-room-starter/study-room.http) 可直接访问学员端。使用工作台时，先确认连接清单里的应用版本为 `1.2.1`，初始模板预期只有「超出预约窗口」失败。上面的参考应用与模板默认都监听 8081，单独启动时请选其中一个。
+
 可将 [OpenAPI 3.1 文件](../dev-arena-server/src/main/resources/contracts/study-room-v1.yaml)导入 Apifox，也可以启动 DevArena 后访问 `GET /api/v1/scenarios/study-room/integration-contract/openapi` 下载。这份契约描述学员应用的清单和四个业务接口，读取它无需 MySQL。业务调用需要启用 `mysql` 并先完成[接入检查](integration.md)。
 
 [预约通知延迟演练](notification-delay.md)为创建请求增加可选的 `X-DevArena-Notification-Token` 头。支持 `RESERVATION_NOTIFICATION` 的应用用它向本机模拟服务异步发送预约回执。正常预约与自动验收不带这个头，仍只需要四个业务接口。

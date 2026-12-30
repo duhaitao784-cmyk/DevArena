@@ -11,6 +11,7 @@ import {
   type CheckStatus,
 } from '../acceptance'
 import { localTime } from '../projects'
+import { javaPractice } from '../content'
 import CleanupReceipt from './CleanupReceipt.vue'
 const props = defineProps<{
   report: Report
@@ -158,6 +159,19 @@ const stale = computed(
           <dd>
             <code>{{ row.code }}</code>
           </dd>
+          <template
+            v-if="
+              javaPractice &&
+              row.status === 'FAILED' &&
+              (row.id === 'OUTSIDE_WINDOW' || row.id === 'LAST_BOOKABLE_DAY')
+            "
+          >
+            <dt>练习</dt>
+            <dd>
+              检查 BookingWindow.java 中的 allows 方法，运行 BookingWindowExercise 自测。
+              <RouterLink class="link-btn" to="/guide#study-room">查看重建与复测步骤</RouterLink>
+            </dd>
+          </template>
           <dt class="mobile">耗时</dt>
           <dd class="mobile">{{ duration(row.durationMs) }}</dd>
         </dl>

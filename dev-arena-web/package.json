@@ -1,6 +1,6 @@
 {
   "name": "dev-arena-web",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,6 +15,7 @@
     "test:e2e": "playwright test",
     "test:workbench": "node ../scripts/backend-audit/run.mjs --check-workbench",
     "test:demo": "node scripts/demo.mjs",
+    "test:practice": "node scripts/demo.mjs --practice",
     "format:check": "prettier --check src tests scripts *.ts index.html",
     "format": "prettier --write src tests scripts *.ts index.html"
   },

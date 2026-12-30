@@ -5,7 +5,7 @@ import { Moon, RefreshCw, Sun } from '@lucide/vue'
 import { useCatalog } from '../stores/catalog'
 import { usePreferences } from '../stores/preferences'
 import { apiOrigin } from '../api/http'
-import { bundledDemo, version } from '../content'
+import { bundledDemo, composeCommand, javaPractice, version } from '../content'
 
 const visible = defineModel<boolean>({ required: true })
 const catalog = useCatalog()
@@ -45,14 +45,17 @@ const endpoint = computed(() => {
       <div v-else class="warning-text" role="status">
         {{ catalog.problem?.message }} {{ catalog.problem?.code }}
         <p v-if="bundledDemo">
-          在仓库根目录运行 <code>docker compose ps</code> 检查服务，就绪后点「重新检测」。
+          在仓库根目录运行 <code>{{ composeCommand }} ps</code> 检查服务，就绪后点「重新检测」。
         </p>
         <p v-else>请启动后端并重新检测。离线时仅展示构建时的公开场景，无法发送消息。</p>
       </div>
     </section>
     <section class="settings-section">
       <h3>本地数据</h3>
-      <p v-if="bundledDemo">
+      <p v-if="javaPractice">
+        Java 实战项目和评审保存在独立的练习库中。重新构建自习室应用会清空临时预约，保留验收历史。
+      </p>
+      <p v-else-if="bundledDemo">
         项目和评审保存在独立的 Docker 演示库中。停止服务后仍可保留，不会写入开发库。
       </p>
       <p v-if="prefs.persistent">

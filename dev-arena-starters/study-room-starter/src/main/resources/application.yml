@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: study-room-starter
+server:
+  address: 127.0.0.1
+  port: 8081
+
+# 仅用于通知延迟演练。填写 DevArena 后端端口，0 关闭通知。
+learner:
+  notification-port: 8080

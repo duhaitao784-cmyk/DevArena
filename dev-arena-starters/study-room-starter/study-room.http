@@ -1,0 +1,83 @@
+# 直接调用在 IDEA 中运行的模板。每次从第 1 步开始，沿用本轮独立的项目编号。
+# Docker 实战版的 8081 只在容器内可用，请在工作台「接入验收」操作。
+@base = http://127.0.0.1:8081/dev-arena/v1
+
+### 1. 读取清单，按上海时间计算测试日期
+GET {{base}}/manifest
+
+> {%
+    client.assert(response.status === 200 && response.body.scenarioId === "study-room", "请先启动学员应用");
+    client.assert(response.body.applicationVersion === "1.2.1", "请确认连接的是实战模板");
+    const now = Date.now();
+    const day = (n) => new Date(now + (8 + 24 * n) * 3600000).toISOString().slice(0, 10);
+    client.global.set("starterProject", String(now));
+    client.global.set("starterTomorrow", day(1));
+    client.global.set("starterLastDay", day(7));
+    client.global.set("starterTooLate", day(8));
+%}
+
+### 2. 查空位
+GET {{base}}/study-room/seats/available?date={{starterTomorrow}}&startTime=09:00&endTime=10:00
+X-DevArena-Project-Id: {{starterProject}}
+
+> {%
+    client.assert(response.status === 200 && response.body.availableSeatIds.includes("S001"), "应当有空位 S001");
+%}
+
+### 3. 创建预约
+POST {{base}}/study-room/reservations
+X-DevArena-Project-Id: {{starterProject}}
+Content-Type: application/x-www-form-urlencoded
+
+requestId=first&customerId=alice&seatId=S001&date={{starterTomorrow}}&startTime=09:00&endTime=10:00
+
+> {%
+    client.assert(response.status === 201 && response.body.status === "CONFIRMED", "首次预约应成功");
+    client.global.set("starterId", response.body.reservationId);
+%}
+
+### 4. 同一请求重试，返回同一预约
+POST {{base}}/study-room/reservations
+X-DevArena-Project-Id: {{starterProject}}
+Content-Type: application/x-www-form-urlencoded
+
+requestId=first&customerId=alice&seatId=S001&date={{starterTomorrow}}&startTime=09:00&endTime=10:00
+
+> {%
+    client.assert(response.status === 200 && response.body.reservationId === client.global.get("starterId"), "重复创建");
+%}
+
+### 5. 取消预约，释放座位
+POST {{base}}/study-room/reservations/{{starterId}}/cancel
+X-DevArena-Project-Id: {{starterProject}}
+Content-Type: application/x-www-form-urlencoded
+
+customerId=alice
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CANCELLED", "应成功取消");
+%}
+
+### 6. 原顾客仍可查询已取消的预约
+GET {{base}}/study-room/reservations/{{starterId}}?customerId=alice
+X-DevArena-Project-Id: {{starterProject}}
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "CANCELLED", "取消记录应当保留");
+%}
+
+### 7. 第七天晚间仍可以预约
+GET {{base}}/study-room/seats/available?date={{starterLastDay}}&startTime=21:00&endTime=22:00
+X-DevArena-Project-Id: {{starterProject}}
+
+> {%
+    client.assert(response.status === 200, "核对最后一天是否包含在预约窗口中");
+%}
+
+### 8. 第八天应被拒绝。初始模板在这里失败，修复后返回 422
+GET {{base}}/study-room/seats/available?date={{starterTooLate}}&startTime=09:00&endTime=10:00
+X-DevArena-Project-Id: {{starterProject}}
+
+> {%
+    client.assert(response.status === 422 && response.body.code === "OUTSIDE_BOOKING_WINDOW", "请检查 BookingWindow.allows");
+%}

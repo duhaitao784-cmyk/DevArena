@@ -9,11 +9,20 @@ import { checkBrowser, exercise } from './workbench.mjs'
 // 始终使用本次生成的项目名、Docker 分配的回环端口和全新卷。拒绝复用开发实例。
 const name = 'devarena-check-' + randomUUID()
 const cwd = fileURLToPath(new URL('../../', import.meta.url))
+const practice = process.argv.includes('--practice')
+const initial = practice && !process.argv.includes('--solved')
+const files = ['-f', 'compose.yaml']
+if (practice) files.push('-f', 'compose.practice.yaml')
 /** @param {string[]} args @param {boolean} [capture] */
 function compose(args, capture = false) {
-  return execFileSync('docker', ['compose', '-p', name, '-f', 'compose.yaml', ...args], {
+  return execFileSync('docker', ['compose', '-p', name, ...files, ...args], {
     cwd,
-    env: { ...process.env, COMPOSE_DISABLE_ENV_FILE: '1', DEVARENA_DEMO_PORT: '0' },
+    env: {
+      ...process.env,
+      COMPOSE_DISABLE_ENV_FILE: '1',
+      DEVARENA_DEMO_PORT: '0',
+      DEVARENA_PRACTICE_PORT: '0',
+    },
     windowsHide: true,
     encoding: 'utf8',
     stdio: ['ignore', capture ? 'pipe' : 'inherit', 'inherit'],
@@ -32,6 +41,8 @@ for (const [service, settings] of Object.entries(services)) {
 assert.equal(services.web.ports.length, 1)
 assert.equal(services.web.ports[0].host_ip, '127.0.0.1')
 assert.equal(services.web.ports[0].published, '0')
+assert.equal(services['study-room'].build.target, practice ? 'starter' : 'learner')
+assert.equal(services['tea-shop'].build.target, 'learner')
 assert.equal(services.server.environment.SPRING_PROFILES_ACTIVE, 'demo,mysql')
 assert.equal(services.server.environment.SPRING_AI_MODEL_CHAT, 'none')
 assert.equal(services.server.environment.DEVARENA_DB_HOST, 'mysql')
@@ -56,9 +67,38 @@ async function checkDemo(page) {
   await expect(page).toHaveURL('/scenarios')
   await expect(page.getByText('本地演示 · 无需模型密钥')).toBeVisible()
   await link('自习室五步练习').click()
-  await expect(page.locator('.walkthrough')).toContainText('保留预填地址，点「绑定应用」')
+  const guide = page.locator('.walkthrough')
+  await expect(guide).toContainText('保留预填地址，点「绑定应用」')
+  if (practice) {
+    await expect(guide).toContainText('BookingWindow.java')
+    await expect(guide.getByRole('button', { name: '复制重建命令' })).toBeVisible()
+  } else {
+    await expect(guide).not.toContainText('BookingWindow.java')
+  }
   await link('打开自习室场景').click()
   await expect(link('新建项目')).toBeVisible()
+  if (initial) {
+    await link('新建项目').click()
+    await page.getByRole('textbox', { name: '项目名称' }).fill('Java 实战 · 初始模板')
+    for (const step of ['创建项目', '接入验收', '绑定应用', '检查连接', '开始验收']) {
+      await button(step).click()
+    }
+    const [reply] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/acceptance/run')),
+      button('确认验收').click(),
+    ])
+    const report = await reply.json()
+    assert.equal(report.status, 'FAILED')
+    assert.equal(report.passed, 14)
+    assert.equal(report.total, 15)
+    assert.equal(report.cleanup.status, 'VERIFIED')
+    const failed = report.checks.find((/** @type {{status: string}} */ c) => c.status === 'FAILED')
+    assert.equal(failed?.id, 'OUTSIDE_WINDOW')
+    assert.equal(failed.code, 'EXPECTED_REJECTION')
+    await expect(page.locator('.check[open]')).toContainText('BookingWindowExercise')
+    await expect(page).toHaveURL(/runId=/)
+    return new URL(page.url())
+  }
   const pair = await exercise(page)
 
   console.log('7. 检查茶饮店示例、演示地址和只读清单')
@@ -111,17 +151,28 @@ try {
     const response = await fetch(url + path, { redirect: 'error', method: 'HEAD' })
     assert.equal(response.status, 404)
   }
-  const pair = await checkBrowser(url, checkDemo)
-  console.log('8. 保留数据卷，重建容器后从深链打开两份评审')
+  const saved = await checkBrowser(url, checkDemo)
+  console.log('保留数据卷，重建容器后回查已保存的报告')
   compose(['down'])
   await checkBrowser(start(), async (page) => {
-    await page.goto(pair.pathname + pair.search)
-    await expect(page.getByRole('button', { name: '有进步 2' })).toBeVisible()
-    assert.equal(new URL(page.url()).search, pair.search)
+    await page.goto(saved.pathname + saved.search)
+    if (initial) {
+      const report = page.getByRole('article', { name: '验收报告' })
+      await expect(report).toContainText('14 / 15')
+      await expect(report).toContainText('清理已确认')
+      await expect(report.getByRole('link', { name: '查看重建与复测步骤' })).toBeVisible()
+    } else {
+      await expect(page.getByRole('button', { name: '有进步 2' })).toBeVisible()
+    }
+    assert.equal(new URL(page.url()).search, saved.search)
     const projects = await page.request.get('/api/v1/projects?limit=3')
-    assert.equal((await projects.json()).length, 2)
+    assert.equal((await projects.json()).length, initial ? 1 : 2)
   })
-  console.log('本地演示通过。两项练习均保留，容器重建后仍可回看评审。')
+  console.log(
+    initial
+      ? '初始模板验证通过。仅超出预约窗口失败，重建后仍可回看 14 / 15 报告。'
+      : '本地演示通过。两项练习均保留，容器重建后仍可回看评审。',
+  )
 } finally {
   cleanup()
 }

@@ -25,7 +25,7 @@ import {
 } from '../integration'
 import { duration, type Suite } from '../acceptance'
 import { localTime, projectUnavailable } from '../projects'
-import { bundledDemo, repository } from '../content'
+import { bundledDemo, javaPractice, rebuildStarter, repository, starterGuide } from '../content'
 import CopyCode from './CopyCode.vue'
 const props = defineProps<{
   project: Project
@@ -46,6 +46,7 @@ const emit = defineEmits<{
 }>()
 const example = computed(() => ['study-room', 'tea-shop'].includes(props.project.scenarioId))
 const bundled = computed(() => bundledDemo && example.value)
+const starter = computed(() => javaPractice && props.project.scenarioId === 'study-room')
 const defaultAddress = computed(() =>
   bundled.value && props.project.scenarioId === 'tea-shop'
     ? 'http://127.0.0.1:8082'
@@ -158,6 +159,7 @@ async function save(action: IntegrationAction) {
           检查连接时，后端只会读取应用清单。
         </p>
       </template>
+      <p v-else-if="starter" class="muted">绑定 Java 实战模板，再点「检查连接」。</p>
       <p v-else-if="bundled" class="muted">直接绑定内置应用，再点「检查连接」。</p>
       <p v-else class="muted">先在后端所在的电脑启动学员应用。绑定地址只保存配置，不会访问应用。</p>
       <template v-if="writable">
@@ -177,7 +179,7 @@ async function save(action: IntegrationAction) {
           <p id="address-hint" class="small" :class="normalized ? 'muted' : 'warning-text'">
             {{
               bundled
-                ? '内置应用地址仅供演示后端访问。'
+                ? '此地址只在容器内使用。'
                 : !normalized
                   ? '仅支持本机 HTTP 地址，主机为 localhost 或 127.0.0.1，端口范围 1024 至 65535。'
                   : current.baseUrl
@@ -281,8 +283,16 @@ async function save(action: IntegrationAction) {
       </button>
     </div>
     <details v-if="contract" class="contract" :open="current?.status === 'UNBOUND'">
-      <summary><ChevronRight :size="14" />接入说明</summary>
-      <p v-if="bundled">
+      <summary><ChevronRight :size="14" />{{ starter ? '接入说明与重建命令' : '接入说明' }}</summary>
+      <template v-if="starter">
+        <p>
+          首次验收时，查看「超出预约窗口」的结果。修改 BookingWindow.java
+          后，在仓库根目录重建应用，再回到这里复测。
+        </p>
+        <CopyCode class="example-command" label="复制重建命令" :value="rebuildStarter" />
+        <p>重建会清空临时预约。请先核对本轮清理结果，验收历史会保留。</p>
+      </template>
+      <p v-else-if="bundled">
         {{
           project.scenarioId === 'tea-shop'
             ? '茶饮店示例支持核对应用清单。'
@@ -312,6 +322,14 @@ async function save(action: IntegrationAction) {
         {{ contract.scenarioRevision }} 版
       </p>
       <div class="ac-row">
+        <a
+          v-if="contract.scenarioId === 'study-room'"
+          class="link-btn"
+          :href="starterGuide"
+          target="_blank"
+          rel="noreferrer"
+          >Java 实战模板<ExternalLink :size="13"
+        /></a>
         <a
           class="link-btn"
           :href="repository + '/blob/main/docs/integration.md'"

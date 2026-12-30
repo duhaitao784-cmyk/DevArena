@@ -2,6 +2,14 @@
 
 按版本从新到旧排列，日期取自对应的 Git 提交。
 
+## V1.2.1 · Java 学员实战模板与自习室预约练习（2026-12-30）
+
+- 新增可在 IDEA 独立打开的 [Spring Boot 自习室模板](dev-arena-starters/study-room-starter/README.md)。支持 JDK 17 和 21，带 Maven Wrapper、应用清单、四个预约接口、按项目隔离的内存日程表和可选的异步通知。单独运行无需数据库或模型密钥。
+- 第一道练习在 [BookingWindow.java](dev-arena-starters/study-room-starter/src/main/java/com/devarena/studyroom/BookingWindow.java) 留出预约时间校验。提供 15 项基础测试、8 项单独运行的边界自测和 [IDEA HTTP 请求](dev-arena-starters/study-room-starter/study-room.http)。初始平台验收预期为 14/15，修复后可[对比两轮报告](docs/images/study-room-comparison-v1.2.1.png)。
+- 新增 [Docker 练习环境](compose.practice.yaml)，默认在 8091 使用学员源码，单独保存项目和报告。8090 的演示继续使用参考应用。工作台新增[五步练习](docs/images/study-room-starter-v1.2.1.png)、预约窗口失败提示和重建命令。
+- 新增 [练习环境自动验收](docs/local-demo.md#自动验收)。在 `dev-arena-web` 用 `npm run test:practice` 验证初始模板，完成练习后可用 `npm run test:practice -- --solved` 检查完整验收、三项演练和评审回查。
+- 从 V1.2.0 升级时，更新代码后在根目录运行 `docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait`，打开 [Java 实战指南](http://127.0.0.1:8091/guide#study-room)。修改代码后可用指南里的命令只重建自习室应用，重建前先核对测试预约的清理结果。原演示和开发库无需迁移或修改 `.env`。
+
 ## V1.2.0 · 本地一键启动与部署体验优化（2026-12-30）
 
 - 新增根目录 [Docker Compose 演示环境](compose.yaml)，一次启动工作台、Spring Boot、MySQL 8.4 和自习室、茶饮店两个学员应用。首次构建在容器里完成，电脑无需单独安装 JDK、Maven 或 Node.js。

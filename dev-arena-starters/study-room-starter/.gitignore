@@ -1,0 +1,13 @@
+target/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+out/
+.env
+.env.*
+*.log
+*.http.private.env.json
+http-client.private.env.json

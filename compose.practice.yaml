@@ -1,0 +1,15 @@
+# Use with compose.yaml. Keep the reference demo and its project history separate.
+name: devarena-practice
+
+services:
+  web:
+    build:
+      args:
+        WORKBENCH_MODE: practice
+    ports: !override
+      - "127.0.0.1:${DEVARENA_PRACTICE_PORT:-8091}:8088"
+
+  study-room:
+    build:
+      target: starter
+    command: []

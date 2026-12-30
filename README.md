@@ -2,9 +2,11 @@
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
+**V1.2.1 · [用 Java 修好第一条预约规则](#用-java-修好第一条预约规则)**　想自己写代码，打开 [Spring Boot 学员模板](dev-arena-starters/study-room-starter/README.md)。想先看完整流程，可以直接启动下方的参考演示。
+
 ## 用 Docker 一键启动
 
-**V1.2.0** 提供完整本地演示。下载并解压仓库，启动 Docker Desktop，Windows 用户双击根目录的 [demo.cmd](demo.cmd)，服务就绪后会自动打开工作台。也可以在仓库根目录执行以下命令。
+下载并解压仓库，启动 Docker Desktop，Windows 用户双击根目录的 [demo.cmd](demo.cmd)，服务就绪后会自动打开工作台。也可以在仓库根目录执行以下命令。
 
 ```sh
 docker compose up -d --build --wait
@@ -15,6 +17,27 @@ docker compose up -d --build --wait
 在「接入验收」中保留预填地址，先点「绑定应用」，再点「检查连接」。自习室支持完整验收和三项演练，茶饮店支持检查清单。运行 `docker compose stop` 停止演示，项目和报告保存在独立数据卷中。端口调整、再次启动与排错见[本地演示指南](docs/local-demo.md)。
 
 ![Docker 演示版场景大厅与自习室五步练习入口](docs/images/scenario-library.png)
+
+## 用 Java 修好第一条预约规则
+
+王经理要求按门店日期限制预约范围。为什么顾客还可以订到下个月？带着这个问题，先运行一次验收，再亲手修复代码。
+
+| 练习方式 | 怎么开始 |
+| --- | --- |
+| 只用 IDEA | 独立打开 [study-room-starter/pom.xml](dev-arena-starters/study-room-starter/pom.xml)，选 JDK 17 或 21，运行 [BookingWindowExercise](dev-arena-starters/study-room-starter/src/test/java/com/devarena/studyroom/BookingWindowExercise.java)。模板不需要数据库或模型密钥 |
+| 带工作台练习 | 在仓库根目录执行下方命令，打开 [8091 的 Java 五步练习](http://127.0.0.1:8091/guide#study-room)。它与 8090 的参考演示分别保存项目 |
+
+```sh
+docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait
+```
+
+在自习室项目中绑定预填地址，检查连接后发起验收。初始模板应有 **14/15** 通过。查看「超出预约窗口」，只修改 [BookingWindow.java](dev-arena-starters/study-room-starter/src/main/java/com/devarena/studyroom/BookingWindow.java) 中的 `allows` 方法。自测通过并确认测试预约已清理后，保持工作台运行，在仓库根目录重新构建学员应用。
+
+```sh
+docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait --no-deps study-room
+```
+
+回到原项目复测，目标是 **15/15**。查看[修复前后的报告对比](docs/images/study-room-comparison-v1.2.1.png)。停止练习版用 `docker compose -f compose.yaml -f compose.practice.yaml stop`。完整步骤、IDEA 调试和端口设置见[学员指南](dev-arena-starters/study-room-starter/README.md)。
 
 ## 在浏览器里开始练习
 

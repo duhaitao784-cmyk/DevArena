@@ -2,9 +2,15 @@ import { Bot, ClipboardCheck, MessagesSquare, ScanSearch } from '@lucide/vue'
 
 export const version = __APP_VERSION__
 export const arenaMark = '/arena.svg'
-// Only the Compose image ships with both learner processes and the local model.
-export const bundledDemo = import.meta.env.MODE === 'compose'
+// Both Compose builds use the local model and container-only learner addresses.
+export const javaPractice = import.meta.env.MODE === 'practice'
+export const bundledDemo = import.meta.env.MODE === 'compose' || javaPractice
+export const composeCommand = javaPractice
+  ? 'docker compose -f compose.yaml -f compose.practice.yaml'
+  : 'docker compose'
+export const rebuildStarter = composeCommand + ' up -d --build --wait --no-deps study-room'
 export const repository = 'https://github.com/duhaitao784-cmyk/DevArena'
+export const starterGuide = repository + '/tree/main/dev-arena-starters/study-room-starter'
 
 export const scenes = {
   'study-room': {

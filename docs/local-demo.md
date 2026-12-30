@@ -2,6 +2,8 @@
 
 V1.2.0 提供一套独立的 Docker 练习环境。它适合在自己的电脑上体验完整训练，默认只监听本机，未配置公网登录或多用户隔离。需要连接自己的 Java 应用、调用真实模型或调试源码时，请看[开发模式](#切换到开发模式)。
 
+**V1.2.1 加入 [Java 学员实战](../dev-arena-starters/study-room-starter/README.md)。** 下面的 8090 演示始终使用参考实现。想亲手修复预约窗口，请使用 [8091 练习环境](#启动-java-实战环境)。
+
 ## 第一次启动
 
 准备支持 Linux 容器的 Docker 和带有 `--wait` 的 Docker Compose。Windows 用户可直接启动 Docker Desktop。首次构建需要联网下载基础镜像、Maven 和 npm 依赖。电脑上无需另外安装 JDK、Node.js、Maven 或 MySQL，也无需复制 `.env`、填写密码或申请模型密钥。
@@ -92,6 +94,26 @@ DEVARENA_DEMO_PORT=8091 docker compose up -d --build --wait
 
 `server`、`study-room` 和 `tea-shop` 共享 `web` 的网络空间。Spring Boot 仍绑定 `127.0.0.1:8080`，两个示例通过回环地址与它通信。这样既保留原有的学员端口限制和通知回调检查，也无需把后端和示例应用发布到宿主机。数据库只在 Compose 网络内供应用使用。
 
+## 启动 Java 实战环境
+
+在根目录用 [compose.practice.yaml](../compose.practice.yaml) 叠加 [compose.yaml](../compose.yaml)。使用支持 `!override` 的 Compose。默认的 `devarena-practice` 使用单独的数据库和凭据卷，两个环境可以同时运行。若自定义了 `COMPOSE_PROJECT_NAME`，请确保两个环境使用不同项目名。首次启动练习版无需先启动参考演示。
+
+```sh
+docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait
+```
+
+打开 [Java 实战五步练习](http://127.0.0.1:8091/guide#study-room)。按[模板指南](../dev-arena-starters/study-room-starter/README.md)完成练习。初始验收仅「超出预约窗口」失败，展开后可看到要修改的文件和自测类。练习版只替换自习室应用，茶饮店依旧提供清单检查。
+
+![Java 实战的访谈、复现、修改、重建与复测步骤](images/study-room-starter-v1.2.1.png)
+
+工作台运行时，以下命令只重建学员应用。重建会丢弃学员应用里的临时预约，项目和报告仍在练习库中。
+
+```sh
+docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait --no-deps study-room
+```
+
+完成复测后，用 `docker compose -f compose.yaml -f compose.practice.yaml stop` 停止练习版。
+
 ## 切换到开发模式
 
 希望在 IDEA 中调试或接入自己开发的服务时，按[前端开发指南](../dev-arena-web/README.md#第一次启动)单独启动后端和前端。要保存项目，按[开发数据库指南](database.md#首次启动)准备开发库。真实模型只需在开发环境按[模型配置说明](../README.md#接入真实模型)启用。不要把个人密钥写进镜像或提交到 Git。
@@ -107,3 +129,10 @@ npm run test:demo
 ```
 
 [验收脚本](../dev-arena-web/scripts/demo.mjs)创建随机命名的独立 Compose 项目，使用系统分配的回环端口，先确认项目库为空。它检查场景大厅刷新、封面加载和内部接口隔离，再由浏览器完成自习室全流程、回包丢失后的恢复和茶饮店清单检查。保留卷重建容器后，通过原链接核对两份报告。结束时只清理本次测试创建的容器、卷、网络和项目镜像。无需预先在宿主机打包后端。
+
+验证 Java 实战时，在 `dev-arena-web` 中按当前代码选一条命令。两条命令都只读取本地源码，使用独立的临时项目，不修改练习答案。
+
+| 命令 | 适用范围 |
+| --- | --- |
+| `npm run test:practice` | 未修改的初始模板。核对 14/15、唯一失败项、清理回执和重建后的报告链接 |
+| `npm run test:practice -- --solved` | 学员完成预约窗口后。用学员应用跑两轮验收、三项演练、两份本地评审和历史恢复 |

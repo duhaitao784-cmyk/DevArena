@@ -4,6 +4,11 @@
 !dev-arena-examples/learner-app/LearnerApp.java
 !dev-arena-examples/web-client/chat.mjs
 !dev-arena-examples/web-client/chat.d.mts
+!dev-arena-starters/study-room-starter/.mvn/wrapper/maven-wrapper.properties
+!dev-arena-starters/study-room-starter/mvnw
+!dev-arena-starters/study-room-starter/pom.xml
+!dev-arena-starters/study-room-starter/src/main/java/**/*.java
+!dev-arena-starters/study-room-starter/src/main/resources/application.yml
 !dev-arena-scenarios/*/scenario.yml
 !dev-arena-scenarios/*/client-profile.yml
 !dev-arena-scenarios/*/business-rules.yml
