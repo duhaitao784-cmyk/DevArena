@@ -6,7 +6,7 @@ import type { Scenario } from '../api/catalog'
 import { apiError, type ApiError } from '../api/http'
 import { useCatalog } from '../stores/catalog'
 import { usePreferences } from '../stores/preferences'
-import { scenePresentation } from '../content'
+import { javaPractice, practiceGoal, scenePresentation } from '../content'
 import DifficultyTag from '../components/DifficultyTag.vue'
 import EmptyState from '../components/EmptyState.vue'
 import FavoriteButton from '../components/FavoriteButton.vue'
@@ -70,7 +70,7 @@ watch(
         <p>{{ scene.brief.summary }}</p>
         <section class="mission">
           <h2><Target :size="18" />本次任务</h2>
-          <p>{{ scene.brief.task }}</p>
+          <p>{{ javaPractice && scene.id === 'study-room' ? practiceGoal : scene.brief.task }}</p>
         </section>
         <footer>
           <span>场景版本 · 第 {{ scene.revision }} 版</span>

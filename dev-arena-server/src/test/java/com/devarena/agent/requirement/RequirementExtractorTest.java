@@ -94,6 +94,16 @@ class RequirementExtractorTest {
     }
 
     @Test
+    void demoPreservesTheWindowBoundaryOnlyWhenTheClientActuallySaidIt() {
+        String full = QUOTE + "开始时间正好是现在可以订，已经过去的时段不能订。";
+        var turns = List.of(new InterviewTurn("能提前几天？", 2, QUOTE),
+                new InterviewTurn("现在能订吗？", 4, "【本地演示】" + full));
+        var result = new DemoRequirementExtractor().extract(turns, TestExecutions.analyst());
+        RequirementEvidence.verify(turns, result);
+        assertThat(result).extracting(RequirementCandidate::sourceQuote).containsExactly(QUOTE, full);
+    }
+
+    @Test
     void demoUsesDisclosedRepliesOnlyAndPreservesNegotiableLanguage() {
         String preference = "我倾向于让顾客至少提前 30 分钟取消，正好到这个时间也可以。具体时长能商量。";
         var turns = List.of(new InterviewTurn(QUOTE, 2, "还没商量好。"),

@@ -12,6 +12,7 @@ import {
   receipt,
   required,
   room,
+  windowResult,
 } from '../acceptance-data'
 
 const board = '/projects/7?view=acceptance'
@@ -425,6 +426,40 @@ test('按状态、清理结果和版本组合筛选，翻页并定位不在首�
   await expect(page.locator('.plan')).toBeVisible()
   await button(page, '返回报告').click()
   await expect(report(page)).toContainText('验收失败')
+  expect(api.writes).toHaveLength(0)
+})
+
+test('历史只展示各自保存的 Java 自测，单独对比变化且不影响平台修复数', async ({ page }) => {
+  const first = failed()
+  first.bookingWindow = windowResult('PAST_TODAY', 'YESTERDAY')
+  first.bookingWindow.results.NOW = 'ERROR'
+  const last = receipt(2)
+  last.bookingWindow = windowResult()
+  const api = await acceptanceServer(page, {
+    reports: [last, first, receipt(3)],
+    intercept: async (route, path) => {
+      if (path !== '/acceptance/runs/compare') return false
+      await route.fulfill({ json: fixedComparison(first, last) })
+      return true
+    },
+  })
+  await page.goto(board)
+  const details = report(page).locator('.self-tests')
+  await expect(details).toContainText('8 / 8')
+  await history(page).last().click()
+  await expect(report(page)).toContainText(receipt(3).runId)
+  await expect(details).toHaveCount(0)
+  await history(page).nth(1).click()
+  await expect(details).toContainText('5 / 8')
+  await expect(details).toContainText('自测运行时出现异常')
+  await button(page, '设为基准').click()
+  await history(page).first().click()
+  await button(page, '与基准对比').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('修复 1 项')
+  await dialog.getByText('Java 自测变化 · 3 项').click()
+  await expect(dialog.locator('.test-diff p')).toHaveCount(3)
+  await expect(dialog.locator('.test-diff')).toContainText('异常 → 通过')
   expect(api.writes).toHaveLength(0)
 })
 

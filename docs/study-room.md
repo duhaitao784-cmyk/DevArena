@@ -26,7 +26,7 @@
 
 ## 开发自己的学员应用
 
-从 [Spring Boot 自习室模板](../dev-arena-starters/study-room-starter/README.md) 开始可以省去接口和环境准备。模板已实现四个业务动作和可选通知，留出预约窗口判断供练习。用 [模板内的 HTTP 请求](../dev-arena-starters/study-room-starter/study-room.http) 可直接访问学员端。使用工作台时，先确认连接清单里的应用版本为 `1.2.1`，初始模板预期只有「超出预约窗口」失败。上面的参考应用与模板默认都监听 8081，单独启动时请选其中一个。
+从 [Spring Boot 自习室模板](../dev-arena-starters/study-room-starter/README.md) 开始可以省去接口和环境准备。模板已实现四个业务动作和可选通知，留出预约窗口判断供练习。用 [模板内的 HTTP 请求](../dev-arena-starters/study-room-starter/study-room.http) 可直接访问学员端。使用工作台时，先确认连接清单里的应用版本为 `1.2.2`，初始模板的 Java 自测应通过 4/8，平台验收只有「超出预约窗口」失败。上面的参考应用与模板默认都监听 8081，单独启动时请选其中一个。
 
 可将 [OpenAPI 3.1 文件](../dev-arena-server/src/main/resources/contracts/study-room-v1.yaml)导入 Apifox，也可以启动 DevArena 后访问 `GET /api/v1/scenarios/study-room/integration-contract/openapi` 下载。这份契约描述学员应用的清单和四个业务接口，读取它无需 MySQL。业务调用需要启用 `mysql` 并先完成[接入检查](integration.md)。
 
@@ -98,7 +98,7 @@ java "-Dlearner.cancelNoticeMinutes=15" .\dev-arena-examples\learner-app\Learner
 
 ## 如何处理失败
 
-空位和预约查询成功时，平台返回 `Cache-Control: no-store`，避免重复使用旧数据。平台先检查项目状态、场景版本、接入版本、`CONNECTED` 状态和已声明能力。每次操作都会先重新读取清单，核对应用版本和能力集合，再向固定业务路径发请求。复核和业务请求各自使用[接入超时](integration.md#调整本机端口和超时)，默认各 3 秒。平台在复核后、业务请求返回后都会再次检查项目和接入版本。整个过程不会更新上一次手动检查的快照或版本。
+空位和预约查询成功时，平台返回 `Cache-Control: no-store`，避免重复使用旧数据。平台先检查项目状态、场景版本、接入版本、`CONNECTED` 状态和已声明能力。每次操作都会先重新读取清单，核对应用版本、能力集合和[可选的预约窗口自测](integration.md#可选的预约窗口自测)，再向固定业务路径发请求。复核和业务请求各自使用[接入超时](integration.md#调整本机端口和超时)，默认各 3 秒。平台在复核后、业务请求返回后都会再次检查项目和接入版本。整个过程不会更新上一次手动检查的快照或版本。
 
 | HTTP 状态和错误码 | 处理方式 |
 | --- | --- |

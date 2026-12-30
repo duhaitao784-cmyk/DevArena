@@ -7,7 +7,7 @@ import { useCatalog } from '../stores/catalog'
 import { usePreferences } from '../stores/preferences'
 import { filterScenarios, onShelf, type Shelf } from '../library'
 import { pageTitle } from '../router'
-import { arenaMark, bundledDemo } from '../content'
+import { arenaMark, bundledDemo, javaPractice } from '../content'
 import DifficultyFilter from '../components/DifficultyFilter.vue'
 import ScenarioCard from '../components/ScenarioCard.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -99,9 +99,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       </div>
       <div class="library-note">
         <template v-if="bundledDemo && shelf === 'scenarios'">
-          <span>本地演示 · 无需模型密钥</span>
+          <span>{{ javaPractice ? 'Java 实战 · 学员应用' : '本地演示 · 参考应用' }}</span>
           <RouterLink class="tour" to="/guide#study-room">
             自习室五步练习<ArrowRight :size="15" />
+          </RouterLink>
+          <RouterLink v-if="!javaPractice" class="tour" to="/guide#java-practice">
+            如何开始 Java 实战<ArrowRight :size="15" />
           </RouterLink>
         </template>
         <p v-else>{{ descriptions[shelf] }}</p>

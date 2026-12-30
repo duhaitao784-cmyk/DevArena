@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue'
 import type { ProjectScore } from '../api/projectScore'
 import type { Project } from '../api/projects'
+import { javaPractice } from '../content'
 import type { EventType, ReviewVisit } from '../projectReview'
 import {
   type Area,
@@ -73,6 +74,9 @@ function open({ to }: ReturnType<typeof evidenceTarget>) {
 <template>
   <div class="score-board">
     <ScoreSummary :result="result" />
+    <p v-if="javaPractice && project.scenarioId === 'study-room'" class="muted">
+      Java 边界自测不计入项目评分。请在「接入验收」查看练习进度。
+    </p>
     <div class="assessment">
       <section class="panel dimensions" aria-label="评分维度">
         <h2><ChartNoAxesColumn :size="19" />评分维度</h2>

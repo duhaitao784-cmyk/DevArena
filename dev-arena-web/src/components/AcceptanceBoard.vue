@@ -28,6 +28,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   busy: [value: boolean]
+  uncertain: [value: boolean]
+  refreshProgress: []
   report: [id?: string]
   coverage: [id: string]
   currentCoverage: [requirementId?: number]
@@ -118,6 +120,10 @@ const disabledReason = computed(() => {
 })
 const guard = computed(() => !!disabledReason.value || blocked.value || !!launchError.value)
 watch(blocked, (value) => emit('busy', value), { flush: 'sync' })
+watch(
+  () => unknown.value || !!unconfirmed.value,
+  (value) => emit('uncertain', value),
+)
 function goTo(panel?: HTMLElement) {
   if (!panel) return
   panel.focus({ preventScroll: true })
@@ -131,6 +137,7 @@ function choose(id: string) {
 }
 function refresh() {
   reloadConnection()
+  emit('refreshProgress')
   if (contractError.value) reloadContract()
   if (!unknown.value) launchError.value = undefined
 }
@@ -142,6 +149,10 @@ function checkHistory() {
   search({ offset: 0, limit: filter.value.limit })
   lookedUp.value = true
   plan.value = false
+}
+function refreshHistory() {
+  reloadHistory()
+  emit('refreshProgress')
 }
 async function dismiss() {
   if (!(await discardReceipt())) return
@@ -184,7 +195,7 @@ async function start() {
           @unpin="baseline = undefined"
           @search="search"
           @select="choose"
-          @reload="reloadHistory"
+          @reload="refreshHistory"
         />
       </div>
     </div>

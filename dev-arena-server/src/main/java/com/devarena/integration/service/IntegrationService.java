@@ -3,6 +3,7 @@ package com.devarena.integration.service;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
@@ -121,6 +122,7 @@ public class IntegrationService {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "APPLICATION_UNAVAILABLE", "无法连接学员应用，未发起业务请求");
         }
         if (live.errorCode() != null || !saved.applicationVersion().equals(live.manifest().applicationVersion())
+                || !Objects.equals(saved.bookingWindow(), live.manifest().bookingWindow())
                 || !Set.copyOf(saved.capabilities()).equals(Set.copyOf(live.manifest().capabilities()))) {
             throw new ApiException(HttpStatus.CONFLICT, "INTEGRATION_RECHECK_REQUIRED",
                     "应用清单已变化或不再有效，请重新执行连接检查");
@@ -169,6 +171,6 @@ public class IntegrationService {
     }
 
     private ApplicationManifest manifest(IntegrationRecord item) {
-        return LearnerHttpClient.JSON.readValue(item.manifest(), ApplicationManifest.class);
+        return ManifestProbe.MANIFEST.readValue(item.manifest());
     }
 }

@@ -16,7 +16,7 @@ import type { Conversation } from '../api/projects'
 import type { Scenario } from '../api/catalog'
 import { useProjectInterview } from '../composables/useProjectInterview'
 import { conversationName } from '../projects'
-import { bundledDemo, scenePresentation } from '../content'
+import { bundledDemo, javaPractice, scenePresentation } from '../content'
 import ConversationDialog from './ConversationDialog.vue'
 import InterviewTranscript from './InterviewTranscript.vue'
 import PixelAvatar from './PixelAvatar.vue'
@@ -272,7 +272,11 @@ async function copyIds() {
       </div>
       <p class="hint">
         追问会携带最近 10 轮问答。{{
-          bundledDemo ? '当前使用本地演示模型。' : '使用真实模型会消耗额度。'
+          javaPractice && scenarioId === 'study-room'
+            ? '王经理使用本地演示模型回答，验收使用你的 Java 应用。'
+            : bundledDemo
+              ? '当前使用本地演示模型。'
+              : '使用真实模型会消耗额度。'
         }}
       </p>
     </form>

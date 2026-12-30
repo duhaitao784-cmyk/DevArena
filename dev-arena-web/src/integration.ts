@@ -1,3 +1,5 @@
+import type { WindowResult } from './practice'
+
 export const connectionLabels = {
   UNBOUND: '未绑定',
   UNCHECKED: '待检查',
@@ -14,6 +16,7 @@ export interface Contract {
   supportedCapabilities: string[]
 }
 export interface Manifest {
+  bookingWindow?: WindowResult
   protocolVersion: number
   scenarioId: string
   scenarioRevision: number

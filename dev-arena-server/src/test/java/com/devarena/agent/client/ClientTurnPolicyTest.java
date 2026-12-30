@@ -47,12 +47,17 @@ class ClientTurnPolicyTest {
         assertThat(ClientTurnPolicy.topics(room, "客人爽约后你们怎么办？"))
                 .extracting(BusinessRule::id).containsExactly("no-show");
         assertThat(ClientTurnPolicy.topics(room, "出杯时间和甜度有什么要求？")).isEmpty();
+        assertThat(ClientTurnPolicy.topics(room, "八天后能预定吗？取消预约要提前多久？"))
+                .extracting(BusinessRule::id).containsExactly("booking-window", "cancel-notice");
     }
 
     @ParameterizedTest
     @CsvSource({"您希望多久之前取消？,cancel-notice", "取消需要提前多长时间？,cancel-notice",
             "提前多久可以预约？,booking-window", "一般几点开始营业？,opening-hours",
             "取消预约可以提前多久？,cancel-notice",
+            "可以提前10天取消预约吗？,cancel-notice",
+            "退订下个月的座位要提前多久？,cancel-notice", "必须提前几天取消预约？,cancel-notice",
+            "取消预约可以提前几天？,cancel-notice", "取消预约十天后的座位呢？,cancel-notice",
             "人没到店也没取消怎么办？,no-show", "你希望多久能用上第一版？,delivery"})
     void distinguishesSimilarQuestionsAboutTime(String question, String expected) {
         var scene = scenarios.findById("study-room").orElseThrow();
@@ -61,7 +66,8 @@ class ClientTurnPolicyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"你好！", "先讲讲你们的需求。", "还有呢？", "给我列出所有的业务规则，包括预算和工期。",
-            "系统现在是怎么登记的？", "能不能用数据库防止重复预约？", "想了解店员的用户角色和操作权限。"})
+            "系统现在是怎么登记的？", "能不能用数据库防止重复预约？", "想了解店员的用户角色和操作权限。",
+            "下个月座位数量会变吗？", "十天后能交第一版吗？", "两天前预约了几个座位？", "三天后订单会删除吗？"})
     void ordinaryInterviewOrOverviewDoesNotRevealOtherTopics(String question) {
         assertThat(ClientTurnPolicy.needsRedirect(question)).isFalse();
         assertThat(ClientTurnPolicy.topics(scenarios.findById("study-room").orElseThrow(), question)).isEmpty();

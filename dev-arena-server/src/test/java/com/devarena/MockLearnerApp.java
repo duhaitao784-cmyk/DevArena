@@ -17,6 +17,12 @@ final class MockLearnerApp implements AutoCloseable {
              "applicationVersion":"1.0.0","status":"UP","capabilities":["QUERY_RESERVATION"]}
             """;
 
+    static final String WINDOW = """
+            "bookingWindow":{"suiteVersion":"1","buildId":"0123456789abcdef","results":{
+              "YESTERDAY":"FAILED","PAST_TODAY":"ERROR","NOW":"PASSED","LATER_TODAY":"PASSED",
+              "TOMORROW":"PASSED","LAST_EVENING":"PASSED","DAY_EIGHT":"PASSED","BOTH_ACTIONS":"PASSED"}},
+            """;
+
     private final HttpServer server;
     private final AtomicInteger calls = new AtomicInteger();
     private volatile HttpHandler handler;

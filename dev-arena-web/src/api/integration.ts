@@ -1,5 +1,6 @@
 import { isObject, member, requiredText, validId } from './catalog'
 import { ApiError, request } from './http'
+import { parseWindow } from '../practice'
 import { nonNegative, positive, timestamp, type Project } from './projects'
 import {
   connectionLabels,
@@ -47,6 +48,7 @@ function parseManifest(raw: unknown, project: Project): Manifest {
   return {
     ...identity(raw, project),
     applicationVersion,
+    bookingWindow: parseWindow(raw.bookingWindow, project.scenarioId),
     status: 'UP',
     capabilities: capabilityList(raw.capabilities),
   }

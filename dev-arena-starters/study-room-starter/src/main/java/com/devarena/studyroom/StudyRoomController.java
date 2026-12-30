@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 class StudyRoomController {
 
     record Manifest(int protocolVersion, String scenarioId, int scenarioRevision, String applicationVersion,
-                    String status, List<String> capabilities) {
+                    String status, List<String> capabilities, BookingWindowSelfTest bookingWindow) {
     }
 
     record Availability(long projectId, String date, String startTime, String endTime, List<String> availableSeatIds) {
@@ -31,6 +31,7 @@ class StudyRoomController {
 
     private final ReservationService reservations;
     private final NotificationSender notifications;
+    private final BookingWindowSelfTest bookingWindow = BookingWindowSelfTest.run();
 
     StudyRoomController(ReservationService reservations, NotificationSender notifications) {
         this.reservations = reservations;
@@ -44,7 +45,7 @@ class StudyRoomController {
         if (notifications.enabled()) {
             actions.add("RESERVATION_NOTIFICATION");
         }
-        return ok(new Manifest(1, "study-room", 2, "1.2.1", "UP", actions));
+        return ok(new Manifest(1, "study-room", 2, "1.2.2", "UP", actions, bookingWindow));
     }
 
     @GetMapping("/study-room/seats/available")

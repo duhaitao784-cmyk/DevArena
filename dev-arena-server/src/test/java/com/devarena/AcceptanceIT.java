@@ -27,6 +27,37 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AcceptanceIT extends StudyRoomRunTestSupport {
 
     @Test
+    void preservesPracticeEvidenceWithoutChangingScoringAndRequiresRecheckAfterRebuild() throws Exception {
+        var window = new AtomicReference<>(MockLearnerApp.WINDOW);
+        app.handle(exchange -> {
+            var reply = forward(exchange);
+            if (exchange.getRequestURI().getPath().equals("/dev-arena/v1/manifest")) {
+                reply = new Reply(200, reply.body().replace("{", "{" + window.get()));
+            }
+            reply.send(exchange);
+        });
+        var first = connect(app.url()).at("/manifest/bookingWindow");
+        assertThat(first.at("/results/YESTERDAY").asString()).isEqualTo("FAILED");
+        var report = execute();
+        assertThat(report.get("bookingWindow")).isEqualTo(first);
+        assertThat(report.get("passed").asInt()).isEqualTo(15);
+        window.set(MockLearnerApp.WINDOW.replace("0123456789abcdef", "abcdef0123456789"));
+        var stale = execute();
+        assertThat(stale.get("status").asString()).isEqualTo("BLOCKED");
+        assertThat(stale.get("bookingWindow")).isEqualTo(first);
+        assertThat(stale.at("/checks/0/code").asString()).isEqualTo("INTEGRATION_RECHECK_REQUIRED");
+        var next = send(post(integration + "/check").content("{\"version\":2}"), 200);
+        assertThat(next.at("/manifest/bookingWindow/buildId").asString()).isEqualTo("abcdef0123456789");
+        assertThat(send(get(history + "/" + report.get("runId").asString()), 200)).isEqualTo(report);
+        // 旧版 evidence 没有自测字段，不能在回查时套用后来应用的成绩。
+        String id = report.get("runId").asString();
+        jdbc.update("UPDATE acceptance_run SET evidence = JSON_REMOVE(evidence, '$.bookingWindow') WHERE run_id = ?", id);
+        var legacy = send(get(history + "/" + id), 200);
+        assertThat(legacy.has("bookingWindow")).isFalse();
+        assertThat(legacy.get("passed").asInt()).isEqualTo(15);
+    }
+
+    @Test
     void runsAllCasesAgainstTheRealSampleTwiceWithoutChangingManualBookingsOrProjectData() throws Exception {
         var snapshot = connect("http://127.0.0.1:" + sample.manifest().getPort());
         String reservations = integration + "/study-room/reservations";

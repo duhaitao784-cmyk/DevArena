@@ -139,7 +139,24 @@ class ManifestProbeTest {
 
     static Stream<Arguments> invalidManifests() {
         var invalid = CheckFailure.INVALID_MANIFEST;
+        var practice = MANIFEST.replace("{", "{" + MockLearnerApp.WINDOW);
         return Stream.of(
+                Arguments.of(practice.replace("\"suiteVersion\":\"1\"", "\"suiteVersion\":\"2\""), invalid),
+                Arguments.of(practice.replace("\"suiteVersion\":\"1\"", "\"suiteVersion\":1"), invalid),
+                Arguments.of(practice.replace("\"suiteVersion\":\"1\"", "\"suiteVersion\":\"1\",\"extra\":true"), invalid),
+                Arguments.of(practice.replace("0123456789abcdef", "invalid"), invalid),
+                Arguments.of(practice.replace("YESTERDAY", "UNKNOWN"), invalid),
+                Arguments.of(practice.replace("ERROR", "SKIPPED"), invalid),
+                Arguments.of(practice.replace("\"NOW\":\"PASSED\",", ""), invalid),
+                Arguments.of(practice.replace("PAST_TODAY", "YESTERDAY"), invalid),
+                Arguments.of(practice.replace("\"FAILED\"", "null"), invalid),
+                Arguments.of(practice.replace("study-room", "tea-shop"), invalid),
+                Arguments.of(MANIFEST.replace("\"protocolVersion\":1,", ""), invalid),
+                Arguments.of(MANIFEST.replace("\"scenarioRevision\":2,", ""), invalid),
+                Arguments.of(MANIFEST.replace("\"status\":\"UP\",", ""), invalid),
+                Arguments.of(MANIFEST.replace("\"applicationVersion\":\"1.0.0\",", ""), invalid),
+                Arguments.of(MANIFEST.replace("\"scenarioId\":\"study-room\",", ""), invalid),
+                Arguments.of(MANIFEST.replace(",\"capabilities\":[\"QUERY_RESERVATION\"]", ""), invalid),
                 Arguments.of("null", invalid), Arguments.of("{}", invalid), Arguments.of("broken", invalid),
                 Arguments.of(MANIFEST + " {}", invalid),
                 Arguments.of(MANIFEST.replace("{", "{\"status\":\"DOWN\","), invalid),

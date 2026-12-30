@@ -8,6 +8,7 @@ import {
   ChartNoAxesCombined,
   ChartPie,
   ClipboardCheck,
+  Code2,
   FolderHeart,
   Folders,
   GitCompareArrows,
@@ -25,6 +26,7 @@ import {
   rebuildStarter,
   repository,
   starterGuide,
+  startPractice,
 } from '../content'
 import { useRoute } from 'vue-router'
 import CopyCode from '../components/CopyCode.vue'
@@ -45,22 +47,24 @@ const route = useRoute()
         <ChevronDown :size="17" />
       </summary>
       <p v-if="javaPractice">
-        王经理发现，顾客竟然可以预约下个月的座位。先复现问题，再用 Java
-        修复它。练习库和演示库的记录互相独立。
+        王经理收到了一笔十天后的预约。先复现问题，再用 Java 修复它。练习库和演示库的记录互相独立。
       </p>
       <p v-else-if="bundledDemo">
-        本地演示已包含数据库和示例学员应用，使用内置回答，无需密钥。验收和演练会创建并取消测试预约。
+        本地演示已包含数据库和参考应用，使用内置回答，无需密钥。验收和演练会创建并取消测试预约。
       </p>
       <p v-else>用 <code>demo,mysql</code> 后端和示例学员应用练习。验收和演练会创建并取消测试预约。</p>
       <ol v-if="javaPractice">
         <li>
           <b>访谈店主</b>
-          <span>新建自习室项目，问王经理「最多可以提前几天预约？」留意他按日期还是按小时计算。</span>
+          <span
+            >新建自习室项目，问王经理「能不能预约下个月的座位？」再确认最早能订什么时候。卡住时可逐条打开「分级提示」。</span
+          >
         </li>
         <li>
           <b>复现问题</b>
           <span
-            >打开「接入验收」，保留预填地址，点「绑定应用」和「检查连接」。验收初始模板，查看「超出预约窗口」为什么失败。</span
+            >打开「接入验收」，保留预填地址，点「绑定应用」和「检查连接」。初始模板的 Java 自测应通过 4 /
+            8。开始验收，查看「超出预约窗口」为什么失败。</span
           >
         </li>
         <li>
@@ -79,7 +83,8 @@ const route = useRoute()
         <li>
           <b>复测对比</b>
           <span
-            >回到原项目再次验收。在验收历史里把首轮设为基准，与新结果对比。全部通过后可做三项故障演练。</span
+            >回到原项目，重新点「检查连接」再验收。将首轮设为基准，对比两轮结果。Java 自测 8 /
+            8、平台验收 15 / 15 且清理完成后，可继续故障演练。</span
           >
         </li>
       </ol>
@@ -120,6 +125,9 @@ const route = useRoute()
         </li>
       </ol>
       <CopyCode v-if="javaPractice" class="rebuild" label="复制重建命令" :value="rebuildStarter" />
+      <p v-if="javaPractice">
+        「重新练习」会保留旧项目，另建空白项目。所有实战项目共用本机代码。需要恢复初始代码时，先备份解答，再下载初始文件替换并重建。
+      </p>
       <div class="walkthrough-links">
         <RouterLink class="btn primary" to="/scenarios/study-room"
           >打开自习室场景<ArrowRight :size="15"
@@ -134,6 +142,28 @@ const route = useRoute()
         >
         <a class="link-btn" :href="starterGuide" target="_blank" rel="noreferrer">Java 实战模板与说明</a>
       </div>
+    </details>
+    <details
+      v-if="bundledDemo && !javaPractice"
+      id="java-practice"
+      class="walkthrough"
+      :open="route.hash === '#java-practice'"
+    >
+      <summary><Code2 :size="21" />如何开始 Java 实战<ChevronDown :size="17" /></summary>
+      <p>
+        当前演示使用参考应用。要亲手修复预约窗口，请在仓库根目录运行下方命令，启动独立的练习环境。两边的项目和成绩分开保存。
+      </p>
+      <CopyCode class="rebuild start-practice" label="复制实战启动命令" :value="startPractice" />
+      <p>
+        等服务就绪后，打开
+        <a
+          class="link-btn"
+          href="http://127.0.0.1:8091/guide#study-room"
+          target="_blank"
+          rel="noreferrer"
+          >Java 实战工作台（默认 8091）</a
+        >，新建自习室项目。若设置了自定义端口，请使用对应地址。
+      </p>
     </details>
     <section>
       <h2><FolderHeart />选择场景</h2>
@@ -408,6 +438,9 @@ const route = useRoute()
   margin: 0 0 20px 33px;
   justify-content: space-between;
   max-width: 55rem;
+}
+.start-practice {
+  margin-block: 12px;
 }
 .walkthrough-links {
   margin-left: 33px;

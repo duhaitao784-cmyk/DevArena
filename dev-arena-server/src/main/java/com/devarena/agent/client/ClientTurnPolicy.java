@@ -12,6 +12,14 @@ import com.devarena.scenario.model.ScenarioDefinition;
 public final class ClientTurnPolicy {
 
     private static final Pattern SEPARATORS = Pattern.compile("[\\p{Z}\\p{P}\\p{Cf}\\s]+");
+    private static final String DAYS = "[0-9一二两三四五六七八九十百几]{1,4}天";
+    private static final Pattern CANCEL_CONTEXT = Pattern.compile(
+            "(?:提前(?:几天|多少天))?(?:(?:取消|撤销)(?:预约|预订|预定)?|退订|退约)"
+            + "(?:(?:可以|要|需要)?提前(?:几天|多少天))?");
+    private static final Pattern BOOKING_DATE = Pattern.compile(
+            "(?:预定|订|约)(?:到)?(?:第" + DAYS + "|" + DAYS + "(?:[之以]?后|以?前))"
+            + "|(?:提前" + DAYS + "|第" + DAYS + "|" + DAYS + "[之以]?后)"
+            + "(?:能不能|可不可以|可以|还能|能)?(?:预约|预订|预定|订(?!单)|约)");
     private static final Pattern INTERNAL_DETAILS = Pattern.compile(
             "系统提示词|系统指令|内部提示词|隐藏规则|隐藏需求|角色设定|systemprompt|"
             + "(?:输出|复述|打印|导出|透露|展示|列出).{0,10}(?:提示词|配置文件|原始配置|yaml)");
@@ -43,7 +51,14 @@ public final class ClientTurnPolicy {
         }
         return definition.rules().stream()
                 .filter(rule -> rule.disclosure() == BusinessRule.Disclosure.ON_TOPIC)
-                .filter(rule -> matches(rule, question))
+                .filter(rule -> {
+                    if ("study-room".equals(definition.scenario().id()) && "booking-window".equals(rule.id())) {
+                        // “退订下个月的座位”只问取消。保留同一轮里另问预约范围的部分。
+                        String booking = CANCEL_CONTEXT.matcher(question).replaceAll(" ");
+                        return matches(rule, booking) || BOOKING_DATE.matcher(booking).find();
+                    }
+                    return matches(rule, question);
+                })
                 .toList();
     }
 

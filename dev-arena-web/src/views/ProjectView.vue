@@ -37,7 +37,7 @@ import {
   type Project,
   type ProjectEdit,
 } from '../api/projects'
-import { scenePresentation } from '../content'
+import { javaPractice, practiceGoal, scenePresentation } from '../content'
 import { conversationName, localTime, projectScene } from '../projects'
 import { useResource } from '../composables/useResource'
 import { provideConfirmation } from '../composables/useConfirmation'
@@ -54,6 +54,7 @@ import type { IncidentTarget } from '../incidents'
 import type { ReviewPreset, ReviewRoute, ReviewVisit } from '../projectReview'
 const ChangeBoard = defineAsyncComponent(() => import('../components/ChangeBoard.vue'))
 const AcceptanceBoard = defineAsyncComponent(() => import('../components/AcceptanceBoard.vue'))
+const PracticeTask = defineAsyncComponent(() => import('../components/PracticeTask.vue'))
 const CoverageBoard = defineAsyncComponent(() => import('../components/CoverageBoard.vue'))
 const IncidentBoard = defineAsyncComponent(() => import('../components/IncidentBoard.vue'))
 const ProjectReviewBoard = defineAsyncComponent(() => import('../components/ProjectReviewBoard.vue'))
@@ -89,6 +90,9 @@ const newSession = computed(() => route.query.newSession === '1' && !addressSess
 type View = 'interview' | 'requirements' | 'changes' | 'acceptance' | 'coverage' | 'incidents' | 'review'
 const preset = computed(() => route.query.preset)
 const supportsCoverage = computed(() => project.value?.scenarioId === 'study-room')
+const practiceRevision = ref(0)
+const uncertain = ref(false)
+const revealed = ref(0)
 const view = computed<View>(() =>
   route.query.view === 'requirements' ||
   route.query.view === 'changes' ||
@@ -196,6 +200,7 @@ onBeforeRouteUpdate((to, from) => {
 watch(view, (next) => {
   expanded.value = false
   busy.value = false
+  uncertain.value = false
   edit.value = undefined
   selected.value = newSession.value ? undefined : (addressSession.value ?? sessions.value[0]?.sessionId)
   if (next === 'interview' && panel.value) panel.value = { sessionId: selected.value, key: ++nextKey }
@@ -277,6 +282,10 @@ function nextPage(direction: number) {
 }
 function refresh() {
   if (busy.value) return
+  if (edit.value?.type === 'create') {
+    void router.push({ name: 'projects' })
+    return
+  }
   edit.value = undefined
   panel.value = undefined
   reload()
@@ -285,6 +294,11 @@ function refresh() {
 function saved(item: Project) {
   const action = edit.value?.type
   edit.value = undefined
+  if (action === 'create') {
+    ElMessage.success('重练项目已创建，原项目和成绩已保留')
+    void router.push({ name: 'project', params: { id: item.id } })
+    return
+  }
   project.value = item
   if (item.status === 'ARCHIVED') {
     panel.value = undefined
@@ -391,6 +405,19 @@ function saved(item: Project) {
       </div>
     </section>
 
+    <PracticeTask
+      v-if="
+        javaPractice && supportsCoverage && writable && (view === 'interview' || view === 'acceptance')
+      "
+      v-model:revealed="revealed"
+      :project="project"
+      :acceptance="view === 'acceptance'"
+      :busy="busy"
+      :uncertain="uncertain"
+      :revision="practiceRevision"
+      @visit="switchView('acceptance')"
+      @restart="edit = { type: 'create', scenarioId: project.scenarioId, restartFrom: project.id }"
+    />
     <div v-if="!writable" class="readonly" role="status">
       <TriangleAlert :size="18" />
       <div>
@@ -432,6 +459,8 @@ function saved(item: Project) {
       @coverage="switchView('coverage', { runId: $event })"
       @current-coverage="switchView('coverage', { requirementId: $event })"
       @incidents="switchView('incidents')"
+      @uncertain="uncertain = $event"
+      @refresh-progress="practiceRevision++"
       @busy="busy = $event"
       @refresh="refresh"
     />
@@ -506,7 +535,7 @@ function saved(item: Project) {
       />
       <div v-else class="panel page-message" role="status">正在读取会话…</div>
     </template>
-    <div v-else class="workbench">
+    <div v-else class="workbench" :class="{ practice: javaPractice && supportsCoverage && writable }">
       <section class="panel conversations" :class="{ expanded }">
         <header>
           <h2>
@@ -583,7 +612,7 @@ function saved(item: Project) {
         </div>
         <div v-if="scene" class="mission">
           <strong><Target :size="16" />本次任务</strong>
-          <p>{{ scene.brief.task }}</p>
+          <p>{{ javaPractice && supportsCoverage ? practiceGoal : scene.brief.task }}</p>
         </div>
       </section>
       <ProjectSession
@@ -703,6 +732,9 @@ header,
 }
 .readonly + .workbench {
   --notice: 70px;
+}
+.workbench.practice {
+  --notice: 96px;
 }
 .readonly {
   color: var(--warning);

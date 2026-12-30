@@ -13,6 +13,7 @@ import {
 import { localTime } from '../projects'
 import { javaPractice } from '../content'
 import CleanupReceipt from './CleanupReceipt.vue'
+import WindowResults from './WindowResults.vue'
 const props = defineProps<{
   report: Report
   currentVersion?: number
@@ -60,7 +61,7 @@ const stale = computed(
         <div>
           <strong
             >{{ report.passed }}<small> / {{ report.total }}</small></strong
-          ><span>用例通过</span>
+          ><span>{{ report.bookingWindow ? '平台验收' : '用例通过' }}</span>
         </div>
       </div>
       <div class="detail">
@@ -78,6 +79,11 @@ const stale = computed(
       </div>
     </div>
     <CleanupReceipt :receipt="report.cleanup" />
+    <p v-if="report.checks.some((row) => row.code === 'INTEGRATION_RECHECK_REQUIRED')" class="ac-alert">
+      学员应用已变化。请先点「检查连接」，再用新应用验收。下方如有自测，来自上次连接检查。
+    </p>
+    <WindowResults v-if="report.bookingWindow" :key="report.runId" :result="report.bookingWindow" />
+    <p v-else-if="javaPractice" class="muted">本轮没有 Java 自测记录。</p>
     <div class="report-actions ac-row">
       <div class="identifier">
         <span>编号</span><CopyCode label="复制验收编号" :value="report.runId" />

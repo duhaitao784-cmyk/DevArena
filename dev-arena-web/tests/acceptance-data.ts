@@ -1,6 +1,7 @@
 import type { Connection, Contract } from '../src/integration'
 import type { Project } from '../src/api/projects'
 import type { Report, Suite, RunSummary } from '../src/acceptance'
+import type { WindowResult } from '../src/practice'
 
 const time = '2026-12-28T02:45:00Z'
 export const room: Project = {
@@ -134,8 +135,22 @@ export function needsReview(seq = 1) {
   return report
 }
 export function summary(report: Report): RunSummary {
-  const { checks: _, seatId: _seat, slot: _slot, cleanup, ...rest } = report
+  const { checks: _, seatId: _seat, slot: _slot, bookingWindow: _window, cleanup, ...rest } = report
   return { ...rest, cleanupStatus: cleanup.status }
+}
+export function windowResult(...failures: (keyof WindowResult['results'])[]): WindowResult {
+  const results: WindowResult['results'] = {
+    YESTERDAY: 'PASSED',
+    PAST_TODAY: 'PASSED',
+    NOW: 'PASSED',
+    LATER_TODAY: 'PASSED',
+    TOMORROW: 'PASSED',
+    LAST_EVENING: 'PASSED',
+    DAY_EIGHT: 'PASSED',
+    BOTH_ACTIONS: 'PASSED',
+  }
+  for (const id of failures) results[id] = 'FAILED'
+  return { suiteVersion: '1', buildId: 'aabbccdd00112233', results }
 }
 export function fixedComparison(first = failed(1), last = receipt(2)) {
   const cleanup = { status: 'VERIFIED', seatCheck: 'AVAILABLE', pendingCodes: [] }

@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { Menu, Moon, PanelLeft, Sun, X } from '@lucide/vue'
 import { ElDrawer } from 'element-plus'
 import { pageTitle, navigation } from './router'
-import { arenaMark } from './content'
+import { arenaMark, bundledDemo, environmentLabel } from './content'
 import { useCatalog } from './stores/catalog'
 import { usePreferences } from './stores/preferences'
 import ArenaWordmark from './components/ArenaWordmark.vue'
@@ -17,6 +17,9 @@ const prefs = usePreferences()
 const mobileOpen = ref(false)
 const settingsOpen = ref(false)
 const status = computed(() => (catalog.checking ? '连接中' : catalog.online ? '服务已连接' : '离线预览'))
+const statusLabel = computed(() =>
+  bundledDemo && catalog.online && !catalog.checking ? environmentLabel : status.value,
+)
 const parent = computed(() => {
   if (route.name === 'detail') return 'scenarios'
   if (route.name === 'project') return 'projects'
@@ -92,11 +95,11 @@ onUnmounted(() => mobile.removeEventListener('change', closeMenu))
           <button
             class="status-button"
             :data-status="catalog.checking ? 'checking' : catalog.online ? 'online' : 'offline'"
-            :aria-label="status + '，查看服务状态'"
-            title="查看服务状态"
+            :aria-label="statusLabel + '，查看服务状态'"
+            :title="bundledDemo ? environmentLabel + ' · ' + status : '查看服务状态'"
             @click="settings"
           >
-            <span class="status-dot"></span><span aria-live="polite">{{ status }}</span>
+            <span class="status-dot"></span><span aria-live="polite">{{ statusLabel }}</span>
           </button>
           <span class="short-divider"></span>
           <button

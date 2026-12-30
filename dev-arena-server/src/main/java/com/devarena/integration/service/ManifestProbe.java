@@ -9,11 +9,19 @@ import com.devarena.scenario.model.Scenario;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectReader;
 
 /** 连接检查和业务动作前的复核使用完全相同的清单校验。 */
 @Component
 @Profile("mysql")
 public class ManifestProbe {
+
+    // 只有清单允许省略自测，旧协议的六个字段仍必填。业务回执继续用严格的原始 mapper。
+    static final ObjectReader MANIFEST = LearnerHttpClient.JSON.readerFor(ApplicationManifest.class)
+            .without(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
+            .without(DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES)
+            .with(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES);
 
     public record Result(ApplicationManifest manifest, CheckFailure errorCode) {
         static Result failed(CheckFailure code) {
@@ -45,7 +53,7 @@ public class ManifestProbe {
     static Result verify(byte[] body, IntegrationContract contract) {
         ApplicationManifest manifest;
         try {
-            manifest = LearnerHttpClient.JSON.readValue(body, ApplicationManifest.class);
+            manifest = MANIFEST.readValue(body);
         } catch (JacksonException ex) {
             return Result.failed(CheckFailure.INVALID_MANIFEST);
         }

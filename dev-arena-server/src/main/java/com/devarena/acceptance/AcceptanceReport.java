@@ -5,12 +5,15 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import com.devarena.integration.model.ApplicationManifest;
+import com.devarena.integration.model.BookingWindowResult;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 /** 本次验收的可核对证据。仅包含平台生成的描述和校验过的业务编号。 */
 public record AcceptanceReport(String runId, long projectId, int integrationVersion, String applicationVersion,
                                String scenarioId, int scenarioRevision, String suiteVersion, Instant startedAt,
                                long durationMs, Status status, String seatId, Slot slot, int total, int passed,
-                               int failed, int blocked, int skipped, List<Check> checks, Cleanup cleanup) {
+                               int failed, int blocked, int skipped, List<Check> checks, Cleanup cleanup,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) BookingWindowResult bookingWindow) {
 
     public enum Status { PASSED, FAILED, BLOCKED, SKIPPED }
 
@@ -39,7 +42,8 @@ public record AcceptanceReport(String runId, long projectId, int integrationVers
         return new AcceptanceReport(runId, projectId, version, manifest.applicationVersion(), manifest.scenarioId(),
                 manifest.scenarioRevision(), StudyRoomSuite.VERSION, startedAt,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start), result.status(), seatId, slot, checks.size(),
-                result.passed(), result.failed(), result.blocked(), result.skipped(), List.copyOf(checks), cleanup);
+                result.passed(), result.failed(), result.blocked(), result.skipped(), List.copyOf(checks), cleanup,
+                manifest.bookingWindow());
     }
 
     record Counts(Status status, int passed, int failed, int blocked, int skipped) {

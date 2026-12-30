@@ -34,6 +34,19 @@ class ChatControllerTest {
 
     private static final String CHAT = "/api/v1/chat";
 
+    @ParameterizedTest
+    @ValueSource(strings = {"能不能预约下个月的座位？", "我今天能订十天后的位置吗？", "提前 １０ 天可以预订吗？",
+            "今天已经过去的时段还能订吗？", "第七天晚上还能约吗？", "可以订到哪天？",
+            "最早和最晚能订什么时候？", "九天后可以订吗？", "能预定 8 天以后的座位吗？"})
+    void answersBookingWindowQuestionsInTheLocalPractice(String question) throws Exception {
+        var reply = mvc.perform(post(CHAT).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("scenarioId", "study-room", "message", question))))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(json.readTree(reply.getContentAsByteArray()).get("content").asString())
+                .contains("第 7 天", "正好是现在可以订", "已经过去的时段不能订")
+                .doesNotContain("120 个座位", "5000 元", "30 分钟");
+    }
+
     @Autowired
     MockMvc mvc;
 

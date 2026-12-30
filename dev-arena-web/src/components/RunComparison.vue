@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ElDialog } from 'element-plus'
 import type { Project } from '../api/projects'
 import { compareRuns } from '../api/acceptanceComparison'
@@ -7,9 +7,22 @@ import { useResource } from '../composables/useResource'
 import { localTime } from '../projects'
 import { runLabels, checkLabels, deltaLabels, duration, type Report } from '../acceptance'
 import CleanupReceipt from './CleanupReceipt.vue'
+import { windowPassed, caseIds, windowCases, outcomes } from '../practice'
 const props = defineProps<{ project: Project; from: Report; to: Report }>()
 defineEmits<{ close: [] }>()
 const open = ref(true)
+const selfTestChanges = computed(() => {
+  const before = props.from.bookingWindow?.results
+  const after = props.to.bookingWindow?.results
+  if (!before || !after) return
+  return caseIds
+    .filter((id) => before[id] !== after[id])
+    .map((id) => ({
+      title: windowCases[id][0],
+      before: outcomes[before[id]],
+      after: outcomes[after[id]],
+    }))
+})
 const {
   data: result,
   problem,
@@ -42,6 +55,13 @@ function sign(value: number) {
             通过 {{ record.passed }} / {{ record.total }} · 应用 {{ record.applicationVersion }} · 接入
             v{{ record.integrationVersion }}
           </p>
+          <p v-if="from.bookingWindow || to.bookingWindow">
+            Java 自测
+            <template v-if="record.bookingWindow"
+              >{{ windowPassed(record.bookingWindow) }} / {{ caseIds.length }}</template
+            >
+            <template v-else>未记录</template>
+          </p>
           <time :datetime="record.startedAt">{{ localTime(record.startedAt) }}</time>
         </div>
       </div>
@@ -62,7 +82,13 @@ function sign(value: number) {
             }}{{ duration(Math.abs(result.durationDeltaMs)) }}</span
           >
         </div>
-        <h3>用例差异</h3>
+        <details v-if="selfTestChanges?.length" class="test-diff">
+          <summary>Java 自测变化 · {{ selfTestChanges.length }} 项</summary>
+          <p v-for="change in selfTestChanges" :key="change.title">
+            <span>{{ change.title }}</span><span>{{ change.before }} → {{ change.after }}</span>
+          </p>
+        </details>
+        <h3>{{ selfTestChanges ? '平台用例差异' : '用例差异' }}</h3>
         <p v-if="!result.differences.length">两轮检查的状态和结果码相同。</p>
         <p v-else class="muted small">从阻塞或跳过恢复执行的用例单独标记，只有失败变通过才计为修复。</p>
         <div v-for="entry in result.differences" :key="entry.id" class="difference">
@@ -133,6 +159,23 @@ p {
 .difference {
   border-top: 1px solid var(--line);
   padding: 12px 0;
+}
+.test-diff {
+  margin-top: 12px;
+}
+.test-diff summary {
+  color: var(--primary-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.test-diff p {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  padding: 5px 10px;
+  background: var(--canvas);
+  border-radius: 6px;
 }
 h3 {
   margin: 18px 0 5px;

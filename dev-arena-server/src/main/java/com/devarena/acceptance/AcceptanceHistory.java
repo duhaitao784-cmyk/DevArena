@@ -11,6 +11,7 @@ import com.devarena.acceptance.AcceptanceReport.CleanupStatus;
 import com.devarena.acceptance.AcceptanceReport.Slot;
 import com.devarena.acceptance.AcceptanceReport.Status;
 import com.devarena.common.exception.ApiException;
+import com.devarena.integration.model.BookingWindowResult;
 import com.devarena.project.service.ProjectService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,7 +41,8 @@ public class AcceptanceHistory {
     /** 只写一行。执行期间即使解绑或归档，也要保留原版本的阻塞结果和清理回执。 */
     boolean append(AcceptanceReport report, List<RequirementCases> requirements) {
         try {
-            var evidence = new Evidence(report.seatId(), report.slot(), report.checks(), report.cleanup());
+            var evidence = new Evidence(report.seatId(), report.slot(), report.checks(), report.cleanup(),
+                    report.bookingWindow());
             runs.insert(report, json.writeValueAsString(evidence), json.writeValueAsString(requirements));
             return true;
         } catch (DataAccessException | JacksonException ex) {
@@ -159,12 +161,13 @@ public class AcceptanceHistory {
     private record Stored(long id, AcceptanceReport report) {
     }
 
-    private record Evidence(String seatId, Slot slot, List<Check> checks, Cleanup cleanup) {
+    private record Evidence(String seatId, Slot slot, List<Check> checks, Cleanup cleanup,
+                            BookingWindowResult bookingWindow) {
         AcceptanceReport restore(AcceptanceSummary row) {
             return new AcceptanceReport(row.runId(), row.projectId(), row.integrationVersion(), row.applicationVersion(),
                     row.scenarioId(), row.scenarioRevision(), row.suiteVersion(), row.startedAt(), row.durationMs(),
                     row.status(), seatId, slot, row.total(), row.passed(), row.failed(), row.blocked(), row.skipped(),
-                    List.copyOf(checks), cleanup);
+                    List.copyOf(checks), cleanup, bookingWindow);
         }
     }
 }

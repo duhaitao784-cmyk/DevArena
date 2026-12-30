@@ -1,4 +1,5 @@
 import { downloadFile } from './download'
+import type { WindowResult } from './practice'
 import { filterOptions } from './selectOptions'
 import {
   capabilityLabel,
@@ -79,10 +80,23 @@ export interface RunSummary {
   cleanupStatus: CleanupStatus
 }
 export interface Report extends Omit<RunSummary, 'cleanupStatus'> {
+  bookingWindow?: WindowResult
   seatId: string | null
   slot: Slot
   checks: Check[]
   cleanup: Cleanup
+}
+export function matchesSuite(report: Report, suite: Suite) {
+  return (
+    report.suiteVersion === suite.suiteVersion &&
+    report.total === suite.cases.length &&
+    suite.cases.every(
+      (row, i) =>
+        row.id === report.checks[i]?.id &&
+        row.expected === report.checks[i]?.expected &&
+        row.title === report.checks[i]?.title,
+    )
+  )
 }
 export interface Difference {
   id: string
@@ -132,7 +146,7 @@ export function beforeRun(
   return undefined
 }
 export function asSummary(report: Report): RunSummary {
-  const { checks: _, seatId: _seat, slot: _slot, cleanup, ...summary } = report
+  const { checks: _, seatId: _seat, slot: _slot, bookingWindow: _window, cleanup, ...summary } = report
   return { ...summary, cleanupStatus: cleanup.status }
 }
 export function sameSummary(a: RunSummary, b: RunSummary) {

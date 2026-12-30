@@ -11,7 +11,7 @@ import {
   WifiOff,
 } from '@lucide/vue'
 import { ElMessage } from 'element-plus'
-import { bundledDemo, scenePresentation } from '../content'
+import { bundledDemo, javaPractice, scenePresentation } from '../content'
 import type { Scenario } from '../api/catalog'
 import { newSessionId, useInterviewStream } from '../composables/useInterviewStream'
 import { useCatalog } from '../stores/catalog'
@@ -116,7 +116,7 @@ async function copyIds() {
         </div>
       </div>
       <p v-if="bundledDemo" class="hint">
-        本地演示仅试访一轮。发送后会创建练习，完整问答保存在演示库中。
+        仅试访一轮。发送后会创建项目，完整问答保存在{{ javaPractice ? '练习库' : '演示库' }}中。
       </p>
       <p v-else class="hint">
         本次只试访一轮。使用真实模型会消耗额度，启用 MySQL 时还会创建练习并保存完整问答。

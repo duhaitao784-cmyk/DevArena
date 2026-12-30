@@ -28,9 +28,17 @@ docker compose up -d --build --wait
 docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait
 ```
 
-打开 [Java 实战指南（8091）](http://127.0.0.1:8091/guide#study-room)，复现「超出预约窗口」失败，修复后[重建学员应用](docs/local-demo.md#启动-java-实战环境)并复测。对照[两轮报告](docs/images/study-room-comparison-v1.2.1.png)，确认通过项从 **14/15** 变为 **15/15**。
+打开 [Java 实战指南（8091）](http://127.0.0.1:8091/guide#study-room)，新建自习室项目，问王经理「能不能预约下个月的座位？」跟着工作台的任务指引复现问题，卡住时逐条查看[分级提示](docs/images/study-room-hints-v1.2.2.png)。修改后[重建学员应用](docs/local-demo.md#启动-java-实战环境)，回到原项目点「检查连接」，再验收。
 
-![DevArena 场景大厅中的自习室预约和茶饮店自提点单](docs/images/scenario-library.png)
+| 练习阶段 | Java 边界自测 | 平台验收 |
+| --- | --- | --- |
+| 初始模板 | 4/8 | 14/15 |
+| 只修好预约上限 | 6/8 | 15/15 |
+| 同时正确处理过去的时间与可预约的最后一天 | 8/8 | 15/15 |
+
+两组检查全部通过并确认清理后，工作台会显示「练习完成」。可以[对比修复前后的两轮报告](docs/images/study-room-comparison-v1.2.2.png)，也可以点「重新练习」，旧项目和成绩会保留。
+
+![自习室初始模板的 Java 自测和平台验收结果](docs/images/study-room-practice-v1.2.2.png)
 
 ## 文档
 

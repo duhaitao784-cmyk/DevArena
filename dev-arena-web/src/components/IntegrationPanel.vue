@@ -26,6 +26,7 @@ import {
 import { duration, type Suite } from '../acceptance'
 import { localTime, projectUnavailable } from '../projects'
 import { bundledDemo, javaPractice, rebuildStarter, repository, starterGuide } from '../content'
+import { windowPassed, caseIds } from '../practice'
 import CopyCode from './CopyCode.vue'
 const props = defineProps<{
   project: Project
@@ -47,6 +48,7 @@ const emit = defineEmits<{
 const example = computed(() => ['study-room', 'tea-shop'].includes(props.project.scenarioId))
 const bundled = computed(() => bundledDemo && example.value)
 const starter = computed(() => javaPractice && props.project.scenarioId === 'study-room')
+const appLabel = computed(() => (bundled.value && !starter.value ? '参考应用' : '学员应用'))
 const defaultAddress = computed(() =>
   bundled.value && props.project.scenarioId === 'tea-shop'
     ? 'http://127.0.0.1:8082'
@@ -119,9 +121,9 @@ async function save(action: IntegrationAction) {
 }
 </script>
 <template>
-  <section class="panel integration" aria-label="学员应用">
+  <section class="panel integration" :aria-label="appLabel">
     <header class="ac-row">
-      <h2><Plug :size="18" />学员应用</h2>
+      <h2><Plug :size="18" />{{ appLabel }}</h2>
       <span v-if="current" class="ac-tag" :class="current.status">{{
         connectionLabels[current.status]
       }}</span>
@@ -149,6 +151,9 @@ async function save(action: IntegrationAction) {
         </div>
         <p v-if="current.checkedAt" class="muted small">
           上次检查 <time :datetime="current.checkedAt">{{ localTime(current.checkedAt) }}</time>
+          <template v-if="current.manifest?.bookingWindow">
+            · Java 自测 {{ windowPassed(current.manifest.bookingWindow) }} / {{ caseIds.length }}
+          </template>
         </p>
         <div v-if="current.errorCode" class="ac-alert" role="status">
           <strong>{{ current.message }}</strong>
@@ -287,7 +292,7 @@ async function save(action: IntegrationAction) {
       <template v-if="starter">
         <p>
           首次验收时，查看「超出预约窗口」的结果。修改 BookingWindow.java
-          后，在仓库根目录重建应用，再回到这里复测。
+          后，在仓库根目录重建应用，再点「检查连接」和「开始验收」。
         </p>
         <CopyCode class="example-command" label="复制重建命令" :value="rebuildStarter" />
         <p>重建会清空临时预约。请先核对本轮清理结果，验收历史会保留。</p>

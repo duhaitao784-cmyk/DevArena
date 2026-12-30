@@ -37,7 +37,8 @@ export interface ProjectFilter {
 }
 
 export type ProjectEdit =
-  { type: 'create'; scenarioId?: string } | { type: 'rename' | 'archive' | 'restore'; project: Project }
+  | { type: 'create'; scenarioId?: string; restartFrom?: number }
+  | { type: 'rename' | 'archive' | 'restore'; project: Project }
 
 export function positive(raw: unknown) {
   if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw <= 0) throw new Error('无效编号')

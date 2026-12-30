@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { ArrowRight } from '@lucide/vue'
 import type { Scenario } from '../api/catalog'
-import { scenePresentation } from '../content'
+import { scenePresentation, javaPractice } from '../content'
 import PixelAvatar from './PixelAvatar.vue'
 import DifficultyTag from './DifficultyTag.vue'
 import FavoriteButton from './FavoriteButton.vue'
@@ -22,6 +22,10 @@ const presentation = computed(() => scenePresentation(props.scene.id))
         <DifficultyTag :level="scene.brief.difficulty" />
       </div>
       <p class="summary">{{ scene.brief.summary }}</p>
+      <p v-if="scene.id === 'study-room'" class="capabilities">
+        {{ javaPractice ? 'Java 修复练习 · ' : '' }}自动验收 · 故障演练
+      </p>
+      <p v-else-if="scene.id === 'tea-shop'" class="capabilities">需求访谈 · 应用清单检查</p>
       <footer>
         <div class="contact">
           <PixelAvatar :kind="scene.id" />
@@ -42,6 +46,15 @@ const presentation = computed(() => scenePresentation(props.scene.id))
 </template>
 
 <style scoped>
+.capabilities {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--primary-text);
+  margin: 6px 0 16px;
+}
+.card-body .summary:has(+ .capabilities) {
+  margin-bottom: 0;
+}
 .scenario-card {
   position: relative;
   container-type: inline-size;

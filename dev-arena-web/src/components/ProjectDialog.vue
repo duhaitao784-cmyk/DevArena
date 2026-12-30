@@ -11,7 +11,14 @@ const props = defineProps<{ edit: ProjectEdit }>()
 const emit = defineEmits<{ close: []; saved: [project: Project]; refresh: [] }>()
 const catalog = useCatalog()
 const open = ref(true)
-const name = ref(props.edit.type === 'rename' ? props.edit.project.name : '')
+const restart = props.edit.type === 'create' ? props.edit.restartFrom : undefined
+const name = ref(
+  props.edit.type === 'rename'
+    ? props.edit.project.name
+    : restart
+      ? '预约窗口 · 重练自 #' + restart
+      : '',
+)
 const sceneId = ref(
   props.edit.type === 'create' ? (props.edit.scenarioId ?? catalog.scenarios[0]?.id ?? '') : '',
 )
@@ -60,7 +67,7 @@ async function submit() {
 <template>
   <ElDialog
     v-model="open"
-    :title="names[edit.type]"
+    :title="restart ? '重新练习预约窗口' : names[edit.type]"
     class="arena-dialog"
     width="514px"
     align-center
@@ -71,7 +78,18 @@ async function submit() {
     @closed="$emit('close')"
   >
     <form id="edit-project" @submit.prevent="submit">
-      <fieldset v-if="edit.type === 'create'" :disabled="pending">
+      <div v-if="restart" class="restart">
+        <strong>从空白项目开始，保留原项目 #{{ restart }} 的成绩</strong>
+        <p>已保存的访谈、需求、验收和复盘仍可在「我的项目」中查看。离开前请另存未发送的草稿。</p>
+        <p>
+          所有实战项目共用本机代码。若要从头做，请先备份自己的解答，再用初始文件替换模板中的
+          BookingWindow.java。确认测试预约已清理后，按「练习步骤」重建应用。
+        </p>
+        <a class="link-btn" href="/practice/BookingWindow.java.txt" download="BookingWindow.java"
+          >下载初始代码</a
+        >
+      </div>
+      <fieldset v-else-if="edit.type === 'create'" :disabled="pending">
         <legend>训练场景</legend>
         <div class="scene-options">
           <label
@@ -108,7 +126,11 @@ async function submit() {
           autocomplete="off"
         />
         <p v-if="edit.type === 'create'" class="notice">
-          创建后场景和版本固定。你可以在同一项目下开展多次访谈。
+          {{
+            restart
+              ? '新项目需要重新绑定应用。创建项目不会改动本机代码。'
+              : '创建后场景和版本固定。你可以在同一项目下开展多次访谈。'
+          }}
         </p>
       </template>
       <template v-else-if="edit.type === 'archive' || edit.type === 'restore'">
@@ -129,7 +151,7 @@ async function submit() {
         <button v-if="uncertain" class="btn primary" @click="$emit('refresh')">重新读取项目</button>
         <button v-else type="submit" form="edit-project" class="btn primary" :disabled="!canSave">
           <LoaderCircle v-if="pending" class="spin" :size="16" />{{
-            pending ? '提交中…' : verbs[edit.type]
+            pending ? '提交中…' : restart ? '创建重练项目' : verbs[edit.type]
           }}
         </button>
       </div>
@@ -147,6 +169,13 @@ fieldset {
   padding: 0;
   margin: 0 0 19px;
   min-width: 0;
+}
+.restart {
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.restart p {
+  margin-bottom: 8px;
 }
 legend,
 .form-line label,

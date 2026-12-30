@@ -5,10 +5,13 @@ export const arenaMark = '/arena.svg'
 // Both Compose builds use the local model and container-only learner addresses.
 export const javaPractice = import.meta.env.MODE === 'practice'
 export const bundledDemo = import.meta.env.MODE === 'compose' || javaPractice
-export const composeCommand = javaPractice
-  ? 'docker compose -f compose.yaml -f compose.practice.yaml'
-  : 'docker compose'
-export const rebuildStarter = composeCommand + ' up -d --build --wait --no-deps study-room'
+export const environmentLabel = javaPractice ? 'Java 实战' : '本地演示'
+export const practiceGoal =
+  '王经理收到了一笔十天后的预约。问清哪些时段能订，修复 BookingWindow.java，让查询空位和创建预约遵守同一条规则。'
+const practiceCompose = 'docker compose -f compose.yaml -f compose.practice.yaml'
+export const composeCommand = javaPractice ? practiceCompose : 'docker compose'
+export const startPractice = practiceCompose + ' up -d --build --wait'
+export const rebuildStarter = startPractice + ' --no-deps study-room'
 export const repository = 'https://github.com/duhaitao784-cmyk/DevArena'
 export const starterGuide = repository + '/tree/main/dev-arena-starters/study-room-starter'
 
@@ -17,7 +20,7 @@ export const scenes = {
     cover: '/scenarios/study-room-ink.webp',
     person: '王经理',
     role: '自习室店主',
-    question: '平时顾客是怎么预约座位的？',
+    question: javaPractice ? '能不能预约下个月的座位？' : '平时顾客是怎么预约座位的？',
     followUp: '顾客最多能提前几天预约座位？',
   },
   'tea-shop': {

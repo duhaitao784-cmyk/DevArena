@@ -1,5 +1,6 @@
 import { isObject, member, requiredText } from './catalog'
 import { ApiError, request } from './http'
+import { matchesWindow, parseWindow } from '../practice'
 import { nonNegative, positive, rows, timestamp, type Project } from './projects'
 import { capabilityList } from './integration'
 import { validApplicationVersion, type Connection } from '../integration'
@@ -10,6 +11,7 @@ import {
   runKey,
   resultStatus,
   sameSummary,
+  matchesSuite,
   asSummary,
   type RunSummary,
   type Check,
@@ -150,6 +152,7 @@ export function parseReport(raw: unknown, project: Project, expected?: string): 
     throw new Error('验收结论与逐项结果或清理记录不一致')
   return {
     ...info,
+    bookingWindow: parseWindow(raw.bookingWindow, project.scenarioId),
     seatId: raw.seatId == null ? null : requiredText(raw.seatId),
     slot: slot(raw.slot),
     checks,
@@ -210,15 +213,9 @@ export async function runAcceptance(project: Project, connection: Connection, su
     const report = parseReport(raw, project)
     if (
       report.integrationVersion !== version ||
+      !matchesWindow(report.bookingWindow, connection.manifest?.bookingWindow) ||
       report.applicationVersion !== app ||
-      report.suiteVersion !== suite.suiteVersion ||
-      report.total !== suite.cases.length ||
-      suite.cases.some(
-        (row, i) =>
-          row.id !== report.checks[i]?.id ||
-          row.expected !== report.checks[i]?.expected ||
-          row.title !== report.checks[i]?.title,
-      )
+      !matchesSuite(report, suite)
     )
       throw new ApiError('INVALID_RESPONSE', '回执与本次接入或验收标准不符，请回查历史。')
     return report
