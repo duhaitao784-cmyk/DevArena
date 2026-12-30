@@ -60,6 +60,25 @@ test('通过服务获取角色，导航支持收起、错误页和恢复', async
   await expect(page.getByRole('article')).toHaveCount(2)
 })
 
+test('大厅与导航共用站点图标，折叠和手机布局都能通过标志返回大厅', async ({ page }) => {
+  await serve(page)
+  await page.goto('/scenarios')
+  const icon = await page.locator('link[rel="icon"]').evaluate((link: HTMLLinkElement) => link.href)
+  const home = page.getByRole('link', { name: 'DevArena 场景大厅', exact: true })
+  const mark = page.locator('main h1 img')
+  await mark.evaluate((image: HTMLImageElement) => image.decode())
+  await expect(mark).toHaveJSProperty('src', icon)
+  await expect(home.locator('img')).toHaveJSProperty('src', icon)
+  await page.getByRole('button', { name: '收起侧栏' }).click()
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/favorites')
+    await expect(home.locator('img')).toBeVisible()
+    await home.click()
+    await expect(page).toHaveURL('/scenarios')
+  }
+})
+
 test('离线简介不提交试访，可重连，正常空响应不回退到本地', async ({ page }) => {
   const server = { online: false, items: [] }
   const calls = await serve(page, server)
@@ -94,6 +113,32 @@ test('窄屏可用抽屉切换页面，最近访问按时间排序并可清除',
   await page.getByRole('button', { name: '完成' }).click()
   await expect(page.getByText('还没有访问过场景')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('手机列表可搜索、收藏并打开场景，切回网格后保留筛选和收藏', async ({ page }) => {
+  await serve(page)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/scenarios')
+  const input = page.getByRole('searchbox')
+  const article = page.getByRole('article')
+  await page.getByRole('button', { name: '列表视图' }).click()
+  await input.fill('林店长')
+  await expect(article).toHaveCount(1)
+  await expect(article.locator('img')).toBeHidden()
+  await article.getByRole('button', { name: '收藏茶饮店点单' }).click()
+  await page.getByRole('button', { name: '网格视图' }).click()
+  await expect(input).toHaveValue('林店长')
+  await expect(article.getByRole('button', { name: '取消收藏茶饮店点单' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(article.locator('img')).toBeVisible()
+  await page.getByRole('button', { name: '清除搜索' }).click()
+  await expect(input).toBeFocused()
+  await expect(article).toHaveCount(2)
+  await page.getByRole('button', { name: '列表视图' }).click()
+  await page.getByRole('link', { name: '进入场景 · 茶饮店点单' }).click()
+  await expect(page).toHaveURL('/scenarios/tea-shop')
 })
 
 test('320 到 1440 像素宽度下场景大厅和详情页没有水平滚动', async ({ page }) => {

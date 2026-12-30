@@ -1,6 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
-  <path fill="#5948d9" d="M7 4h22v3h4v4h2v17h-4v4h-7v4H12v-4H5v-4H1V11h2V7h4z"/>
-  <path fill="#7661fa" d="M7 2h22v3h4v4h2v15h-4v4h-7v4H12v-4H5v-4H1V9h2V5h4z"/>
-  <path fill="#fffffe" d="M9 8h4v3h3v3h3v4h-3v3h-3v3H9v-4h3v-3h3v-2h-3v-3H9zm10 12h8v4h-8z"/>
-  <path fill="#bcfffa" d="M23 0h6v4h-6zm8 5h4v4h-4z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 0 104 104">
+  <title>DevArena</title>
+  <desc>环形竞技场与对话气泡共用一个轮廓，场馆正面是代码符号。</desc>
+  <g transform="rotate(-7 50 50)" fill="#fff9ef">
+    <path fill="#cb5732" d="M2 26C2 13 23 5 50 5s48 8 48 21v34c0 14-19 24-48 24q-4.5 0-9-.4L17 95.8Q13 98 14 93l3.4-14.4C7.6 74 2 67.7 2 60Z"/>
+    <ellipse fill="#ffac6d" cx="50" cy="26" rx="36" ry="10"/>
+    <path d="M21.2 32a36 10 0 0 0 57.6 0Q50 22 21.2 32Z"/>
+    <path d="M29 43q1.4-.7 2.2.9l3 5.6q.8 1.7-1 2.5L23 56l10 8q1.5 1.2.2 2.6l-4.1 4.5q-1.1 1.2-2.7-.1L12.6 58.3c-2.9-2.7-2.4-5.8 1-7.5Z"/>
+    <path d="M52 46h7.5q2 0 1.1 2L49.3 73q-.6 1.5-2.2 1.5h-7.5q-2 0-1.1-2L49.8 47.6q.7-1.6 2.2-1.6Z"/>
+    <path d="M71 43q-1.4-.7-2.2.9l-3 5.6q-.8 1.7 1 2.5L77 56l-10 8q-1.5 1.2-.2 2.6l4.1 4.5q1.1 1.2 2.7-.1l13.8-12.7c2.9-2.7 2.4-5.8-1-7.5Z"/>
+  </g>
 </svg>

@@ -23,7 +23,7 @@ docker compose up -d --build --wait
 
 等命令成功退出后，打开[场景大厅](http://127.0.0.1:8090/)。顶栏应显示「服务已连接」，大厅有「自习室五步练习」入口。首次运行由 Flyway 自动建表，以后启动沿用原来的记录。
 
-![本地演示的场景大厅](images/local-demo-v1.2.0.png)
+![本地演示的场景大厅](images/scenario-library.png)
 
 ## 从第一次访谈到验收
 

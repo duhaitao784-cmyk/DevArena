@@ -1,20 +1,21 @@
 import { Bot, ClipboardCheck, MessagesSquare, ScanSearch } from '@lucide/vue'
 
 export const version = __APP_VERSION__
+export const arenaMark = '/arena.svg'
 // Only the Compose image ships with both learner processes and the local model.
 export const bundledDemo = import.meta.env.MODE === 'compose'
 export const repository = 'https://github.com/duhaitao784-cmyk/DevArena'
 
 export const scenes = {
   'study-room': {
-    cover: '/scenarios/study-room.webp',
+    cover: '/scenarios/study-room-ink.webp',
     person: '王经理',
     role: '自习室店主',
     question: '平时顾客是怎么预约座位的？',
     followUp: '顾客最多能提前几天预约座位？',
   },
   'tea-shop': {
-    cover: '/scenarios/tea-shop.webp',
+    cover: '/scenarios/tea-shop-ink.webp',
     person: '林店长',
     role: '茶饮店店长',
     question: '如果顾客想取消订单，店里怎么处理？',

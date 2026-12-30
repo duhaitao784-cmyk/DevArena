@@ -267,7 +267,8 @@ function changeStatus(project: Project) {
       </EmptyState>
       <section v-else class="panel first-project">
         <div class="covers" aria-hidden="true">
-          <img src="/scenarios/study-room.webp" alt="" /><img src="/scenarios/tea-shop.webp" alt="" />
+          <img :src="scenePresentation('study-room').cover" alt="" />
+          <img :src="scenePresentation('tea-shop').cover" alt="" />
         </div>
         <h2>{{ status === 'ACTIVE' ? '还没有进行中的项目' : '还没有项目' }}</h2>
         <p v-if="canCreate">给练习起个名字，在同一项目里保存每次访谈。</p>
@@ -483,7 +484,7 @@ time {
   object-fit: cover;
   border: 4px solid var(--surface);
   border-radius: 12px;
-  box-shadow: 0 6px 16px #21254b29;
+  box-shadow: var(--elevated);
   transform: rotate(-9deg);
 }
 .covers img + img {

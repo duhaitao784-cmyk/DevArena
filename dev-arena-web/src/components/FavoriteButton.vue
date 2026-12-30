@@ -34,22 +34,23 @@ function toggle() {
 .favorite-button {
   display: grid;
   place-items: center;
-  width: 35px;
-  height: 35px;
-  border-radius: 10px;
-  background: #fffffff2;
-  color: #39425c;
-  box-shadow: 0 2px 9px #1722461f;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #fffdf7ed;
+  color: #39362e;
+  box-shadow: 0 1px 5px #34251624;
 }
 .favorite-button:hover {
   background: #fff;
-  color: #bd6e0c;
+  color: #a44425;
 }
 .favorite-button.saved {
-  color: #f5a318;
-  background: #fff9ea;
+  color: #b34b2b;
+  background: #fff5ea;
 }
 .favorite-button:focus-visible {
-  outline-color: #ffc94e;
+  outline-color: #2c2b26;
+  box-shadow: 0 0 0 3px white;
 }
 </style>

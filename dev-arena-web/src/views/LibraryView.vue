@@ -19,7 +19,7 @@ import { useCatalog } from '../stores/catalog'
 import { usePreferences } from '../stores/preferences'
 import { filterScenarios, onShelf, type Shelf } from '../library'
 import { pageTitle } from '../router'
-import { bundledDemo } from '../content'
+import { arenaMark, bundledDemo } from '../content'
 import ScenarioCard from '../components/ScenarioCard.vue'
 import EmptyState from '../components/EmptyState.vue'
 
@@ -83,63 +83,72 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
 <template>
   <section class="library" :aria-label="pageTitle(shelf)">
-    <header class="scene-banner">
-      <div class="banner-copy">
-        <h1>{{ pageTitle(shelf) }}</h1>
+    <header class="library-header">
+      <h1>
+        <img class="arena-mark" :src="arenaMark" width="44" height="44" alt="" />
+        {{ shelf === 'scenarios' ? '今天想练习什么？' : pageTitle(shelf) }}
+      </h1>
+      <div class="search-bar" role="search" aria-label="查找场景">
+        <label class="searchbox">
+          <Search :size="20" />
+          <input
+            ref="input"
+            v-model="search"
+            type="search"
+            maxlength="100"
+            aria-label="搜索场景"
+            placeholder="搜索场景或关键词"
+            aria-keyshortcuts="/"
+            @keydown.esc="clearSearch"
+          />
+          <kbd v-if="!search" aria-hidden="true">/</kbd>
+        </label>
+        <button v-if="search" type="button" class="icon-btn" aria-label="清除搜索" @click="clearSearch">
+          <X :size="16" />
+        </button>
+        <label class="level-filter" :class="{ chosen: difficulty }">
+          <SlidersHorizontal :size="16" />
+          <select v-model="difficulty" aria-label="按难度筛选">
+            <option value="">全部难度</option>
+            <option v-for="(text, key) in difficulties" :key="key" :value="key">{{ text }}</option>
+          </select>
+          <ChevronDown :size="15" />
+        </label>
+      </div>
+      <div class="library-note">
         <template v-if="bundledDemo && shelf === 'scenarios'">
-          <p>本地演示 · 无需模型密钥</p>
-          <RouterLink class="tour" to="/guide#study-room"
-            >自习室五步练习<ArrowRight :size="16"
-          /></RouterLink>
+          <span>本地演示 · 无需模型密钥</span>
+          <RouterLink class="tour" to="/guide#study-room">
+            自习室五步练习<ArrowRight :size="15" />
+          </RouterLink>
         </template>
         <p v-else>{{ descriptions[shelf] }}</p>
       </div>
     </header>
     <div class="library-toolbar">
-      <label class="searchbox">
-        <Search :size="18" />
-        <input
-          ref="input"
-          v-model="search"
-          type="search"
-          maxlength="100"
-          aria-label="搜索场景"
-          placeholder="搜索场景或关键词"
-          @keydown.esc="clearSearch"
-        />
-        <button v-if="search" aria-label="清除搜索" @click.prevent="clearSearch">
-          <X :size="16" />
+      <h2>
+        {{ filtered ? '筛选结果' : '全部场景' }}
+        <span class="count" role="status" :aria-label="'共 ' + results.length + ' 个场景'">
+          {{ results.length }}
+        </span>
+      </h2>
+      <div class="segmented" role="group" aria-label="展示方式">
+        <button
+          aria-label="网格视图"
+          title="网格视图"
+          :aria-pressed="prefs.layout === 'grid'"
+          @click="prefs.layout = 'grid'"
+        >
+          <LayoutGrid :size="16" />
         </button>
-        <kbd v-else aria-hidden="true">/</kbd>
-      </label>
-      <label class="level-filter" :class="{ chosen: difficulty }">
-        <SlidersHorizontal :size="16" />
-        <select v-model="difficulty" aria-label="按难度筛选">
-          <option value="">全部难度</option>
-          <option v-for="(text, key) in difficulties" :key="key" :value="key">{{ text }}</option>
-        </select>
-        <ChevronDown :size="15" />
-      </label>
-      <div class="toolbar-right">
-        <span class="count" aria-live="polite">共 {{ results.length }} 个场景</span>
-        <div class="segmented" role="group" aria-label="展示方式">
-          <button
-            aria-label="网格视图"
-            title="网格视图"
-            :aria-pressed="prefs.layout === 'grid'"
-            @click="prefs.layout = 'grid'"
-          >
-            <LayoutGrid :size="17" />
-          </button>
-          <button
-            aria-label="列表视图"
-            title="列表视图"
-            :aria-pressed="prefs.layout === 'list'"
-            @click="prefs.layout = 'list'"
-          >
-            <List :size="18" />
-          </button>
-        </div>
+        <button
+          aria-label="列表视图"
+          title="列表视图"
+          :aria-pressed="prefs.layout === 'list'"
+          @click="prefs.layout = 'list'"
+        >
+          <List :size="18" />
+        </button>
       </div>
     </div>
     <div v-if="catalog.problem" class="offline-message" role="status">
@@ -175,7 +184,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       :title="shelf === 'favorites' ? '还没有收藏场景' : '还没有访问过场景'"
       :description="
         shelf === 'favorites'
-          ? '点击场景封面上的星标，收藏想练习的场景。'
+          ? '点击场景卡片上的星标，收藏想练习的场景。'
           : '打开场景详情后，会在这里保留最近的访问记录。'
       "
     >
@@ -188,129 +197,72 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 </template>
 
 <style scoped>
-.scene-banner {
-  min-height: clamp(142px, 11.4vw, 172px);
+.library {
+  max-width: 940px;
+  margin: 0 auto;
+}
+.library-header {
+  max-width: 700px;
+  margin: clamp(8px, 20vh - 144px, 68px) auto clamp(26px, 10vh - 48px, 56px);
+  text-align: center;
+}
+.library-header h1 {
   display: flex;
   align-items: center;
-  position: relative;
-  overflow: hidden;
-  padding: 24px clamp(25px, 2.6vw, 42px);
-  border-radius: var(--radius);
-  background: linear-gradient(100deg, #efedff 2%, #e7e8ff 45%, #d5d9fe 92%);
+  justify-content: center;
+  gap: 14px;
+  font: 550 clamp(32px, 3vw, 42px)/1.4 var(--serif);
+  letter-spacing: -0.025em;
+  text-spacing-trim: trim-both;
 }
-.scene-banner::before {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  height: 100%;
-  aspect-ratio: 3;
-  max-width: 55%;
-  background: #d3d9fc url('/arena.webp') right bottom / auto var(--art-height, 100%) no-repeat;
-  mask-image: linear-gradient(to right, transparent 0%, #000 35%);
+.arena-mark {
+  flex: none;
+  width: 1.16em;
+  height: 1.16em;
 }
-.banner-copy {
-  position: relative;
-  z-index: 1;
-}
-.banner-copy h1 {
-  font-size: clamp(28px, 2.2vw, 34px);
-  color: #1a1e3c;
-  font-weight: 700;
-  line-height: 1.4;
-  letter-spacing: -0.8px;
-}
-.banner-copy p {
-  color: #575e7d;
-  font-size: 15px;
-  line-height: 1.75;
-  margin-top: 8px;
-}
-.dark .scene-banner {
-  background: linear-gradient(110deg, #2b2a49, #424478);
-}
-.dark .scene-banner::before {
-  filter: brightness(0.78) saturate(1.15);
-  mask-image: linear-gradient(to right, transparent, #000 50%);
-}
-@media (min-width: 1230px) {
-  .scene-banner::after {
-    content: '';
-    position: absolute;
-    right: 38%;
-    bottom: 0;
-    width: 27%;
-    height: 100%;
-    background: url('/clouds.svg') center / contain no-repeat;
-    opacity: 0.67;
-  }
-  .dark .scene-banner::after {
-    opacity: 0.28;
-  }
-}
-.dark .banner-copy h1 {
-  color: #fff;
-}
-.dark .banner-copy p {
-  color: #cccde8;
-}
-.tour {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 36px;
-  margin-top: 6px;
-  color: #4936c5;
-  font-size: 14px;
-  font-weight: 600;
-}
-.tour:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.dark .tour {
-  color: #d3cdff;
-}
-.library-toolbar,
+.search-bar,
 .searchbox,
 .level-filter,
-.toolbar-right,
+.library-note,
+.library-toolbar,
+.library-toolbar h2,
 .offline-message {
   display: flex;
   align-items: center;
 }
-.library-toolbar {
-  margin: 26px 0 20px;
-  gap: 12px;
-}
-.searchbox,
-.level-filter {
-  background: var(--surface);
+.search-bar {
+  margin-top: clamp(18px, 6vh - 28px, 28px);
+  padding: 0 9px 0 21px;
+  height: 64px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  height: 42px;
-  color: var(--muted);
-  box-shadow: 0 1px 2px #25396303;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--elevated);
+  transition:
+    border-color 0.18s,
+    box-shadow 0.18s;
+}
+.search-bar:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring), var(--elevated);
 }
 .searchbox {
-  gap: 10px;
-  padding: 0 11px 0 14px;
-  width: min(310px, 40%);
-}
-.searchbox:focus-within,
-.level-filter:focus-within {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px #7965f51c;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  color: var(--muted);
+  cursor: text;
 }
 .searchbox input {
   outline: none;
   border: 0;
   color: var(--ink);
-  width: 100%;
+  flex: 1;
   min-width: 0;
   background: none;
-  font-size: 14px;
+  font-size: 16px;
   padding: 0;
+  height: 48px;
 }
 .searchbox input::-webkit-search-cancel-button {
   display: none;
@@ -324,29 +276,38 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   border: 1px solid var(--line);
   background: var(--canvas);
   border-radius: 5px;
-  padding: 0 6px;
-  height: 22px;
+  width: 23px;
+  height: 23px;
   font:
-    12px ui-monospace,
+    14px ui-monospace,
+    Consolas,
     monospace;
-}
-.searchbox button {
-  display: grid;
-  place-items: center;
 }
 .level-filter {
   position: relative;
   color: var(--text);
+  margin-left: 26px;
+}
+.level-filter::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  height: 22px;
+  border-left: 1px solid var(--line);
 }
 .level-filter select {
   appearance: none;
   outline: none;
-  width: 132px;
-  height: 100%;
+  height: 42px;
   background: transparent;
-  padding: 0 28px 0 38px;
+  padding: 0 34px 0 37px;
+  border-radius: 10px;
   border: none;
   cursor: pointer;
+}
+.level-filter select:hover,
+.level-filter select:focus-visible {
+  background: var(--hover);
 }
 .level-filter option {
   color: var(--ink);
@@ -355,36 +316,90 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .level-filter svg {
   position: absolute;
   pointer-events: none;
-  left: 13px;
+  left: 12px;
 }
 .level-filter svg:last-child {
   left: auto;
-  right: 12px;
+  right: 11px;
 }
 .level-filter.chosen {
   color: var(--primary-text);
-  border-color: var(--primary);
 }
-.toolbar-right {
-  gap: 19px;
-  margin-left: auto;
-}
-.count {
+.library-note {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 13px;
+  min-height: 28px;
   color: var(--muted);
   font-size: 13px;
+  line-height: 1.6;
+}
+.tour {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--primary-text);
+  font-weight: 500;
+  min-height: 28px;
+}
+.tour:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.library-toolbar {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.library-toolbar h2 {
+  gap: 9px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  background: var(--hover);
+  color: var(--muted);
+  border-radius: 7px;
+  font:
+    13px ui-monospace,
+    Consolas,
+    monospace;
+}
+.segmented {
+  border: 0;
+  background: var(--hover);
+}
+.segmented button {
+  height: 29px;
+}
+.segmented button:hover {
+  color: var(--ink);
+}
+.segmented button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 1px 4px #231f1524;
+}
+.dark .segmented button[aria-pressed='true'] {
+  background: var(--border);
 }
 .scene-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
+  gap: 22px;
 }
 .scene-grid.rows {
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 .skeleton {
-  min-height: 330px;
-  background: linear-gradient(var(--line) 53%, var(--surface) 53%);
+  min-height: 320px;
+  background: linear-gradient(var(--line) 48%, var(--surface) 48%);
 }
 .offline-message {
   background: var(--warning-soft);
@@ -402,105 +417,54 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 @media (max-width: 1100px) {
   .scene-grid {
-    gap: 17px;
-  }
-  .banner-copy p {
-    font-size: 14px;
-    max-width: 355px;
-  }
-  .library-toolbar {
-    margin: 22px 0 17px;
-  }
-}
-@media (max-width: 820px) {
-  .scene-banner::before {
-    right: -26px;
+    gap: 16px;
   }
 }
 @media (max-width: 689px) {
-  .scene-banner {
-    min-height: 128px;
-    padding: 20px;
+  .library-header {
+    margin-block: 21px 28px;
   }
-  .scene-banner::before {
-    right: -20px;
-    --art-height: 92%;
-    max-width: 52%;
+  .library-header h1 {
+    gap: 9px;
+    font-size: clamp(26px, 7.4vw, 32px);
   }
-  .banner-copy {
-    width: 57%;
+  .search-bar {
+    margin-top: 20px;
+    height: 54px;
+    padding: 0 5px 0 14px;
+    border-radius: 15px;
   }
-  .banner-copy h1 {
-    font-size: 25px;
+  .searchbox {
+    gap: 8px;
   }
-  .banner-copy p {
+  .searchbox kbd,
+  .level-filter svg:first-child {
+    display: none;
+  }
+  .level-filter {
+    margin-left: 10px;
+  }
+  .level-filter::before {
+    left: -3px;
+  }
+  .level-filter select {
+    padding-inline: 10px 28px;
     font-size: 13px;
-    line-height: 1.65;
-    margin-top: 5px;
+  }
+  .library-note {
+    margin-top: 9px;
+    gap: 2px 10px;
+    font-size: 12px;
   }
   .scene-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
   }
   .library-toolbar {
-    flex-wrap: wrap;
-    gap: 12px 9px;
-    margin: 18px 0 14px;
+    margin-bottom: 12px;
   }
-  .searchbox {
-    width: calc(100% - 128px);
-    height: 40px;
-    gap: 7px;
-    padding-inline: 11px;
-  }
-  .level-filter {
-    height: 40px;
-  }
-  .level-filter select {
-    width: 117px;
-    font-size: 13px;
-    padding-left: 35px;
-  }
-  .searchbox input {
-    font-size: 13px;
-  }
-  .searchbox kbd {
-    display: none;
-  }
-  .toolbar-right {
-    width: 100%;
-    justify-content: space-between;
-  }
-  .toolbar-right .segmented {
-    display: none;
-  }
-  .count {
-    font-size: 12px;
-  }
-}
-@media (max-width: 490px) {
-  .scene-banner {
-    padding: 17px;
-  }
-  .banner-copy {
-    width: 60%;
-  }
-  .scene-banner::before {
-    right: -28px;
-    --art-height: 82%;
-    max-width: 54%;
-  }
-  .dark .scene-banner::before {
-    mask-image: linear-gradient(to right, transparent, #000 32%);
-  }
-}
-@media (max-width: 375px) {
-  .scene-banner::before {
-    right: -38px;
-    --art-height: 70%;
-  }
-  .searchbox input {
-    font-size: 12px;
+  .segmented button {
+    min-width: 38px;
+    height: 34px;
   }
 }
 </style>

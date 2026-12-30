@@ -54,7 +54,7 @@ async function checkDemo(page) {
   const home = await page.reload()
   assert.equal(home?.status(), 200)
   await expect(page).toHaveURL('/scenarios')
-  await expect(page.locator('.banner-copy')).toContainText('无需模型密钥')
+  await expect(page.getByText('本地演示 · 无需模型密钥')).toBeVisible()
   await link('自习室五步练习').click()
   await expect(page.locator('.walkthrough')).toContainText('保留预填地址，点「绑定应用」')
   await link('打开自习室场景').click()
@@ -89,7 +89,14 @@ process.once('SIGTERM', () => process.exit(143))
 try {
   console.log('启动独立演示环境', name)
   const url = start(true)
-  for (const path of ['scenarios', 'scenarios/', 'guide', 'projects', 'scenarios/study-room.webp']) {
+  for (const path of [
+    'scenarios',
+    'scenarios/',
+    'guide',
+    'projects',
+    'scenarios/study-room-ink.webp',
+    'scenarios/tea-shop-ink.webp',
+  ]) {
     const response = await fetch(url + path, { redirect: 'manual', method: 'HEAD' })
     assert.equal(response.status, 200, path)
     assert.match(

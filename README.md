@@ -1,4 +1,4 @@
-# DevArena
+# <img src="dev-arena-web/public/arena.svg" alt="" width="36" height="36" align="middle"> DevArena
 
 DevArena 是一个软件工程实战平台。你扮演开发者，分别采访自习室的王经理和茶饮店的林店长。可以先问王经理每天如何登记预约，再追问最近一次重复预约是怎么发生的。
 
@@ -14,7 +14,7 @@ docker compose up -d --build --wait
 
 在「接入验收」中保留预填地址，先点「绑定应用」，再点「检查连接」。自习室支持完整验收和三项演练，茶饮店支持检查清单。运行 `docker compose stop` 停止演示，项目和报告保存在独立数据卷中。端口调整、再次启动与排错见[本地演示指南](docs/local-demo.md)。
 
-![Docker 演示版场景大厅与自习室五步练习入口](docs/images/local-demo-v1.2.0.png)
+![Docker 演示版场景大厅与自习室五步练习入口](docs/images/scenario-library.png)
 
 ## 在浏览器里开始练习
 

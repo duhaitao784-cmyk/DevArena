@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, X } from '@lucide/vue'
+import { Menu, Moon, PanelLeft, Sun, X } from '@lucide/vue'
 import { ElDrawer } from 'element-plus'
 import { pageTitle, navigation } from './router'
+import { arenaMark } from './content'
 import { useCatalog } from './stores/catalog'
 import { usePreferences } from './stores/preferences'
-import PixelAvatar from './components/PixelAvatar.vue'
+import ArenaWordmark from './components/ArenaWordmark.vue'
 import SidebarNav from './components/SidebarNav.vue'
 import WorkspaceSettings from './components/WorkspaceSettings.vue'
 
@@ -66,7 +67,7 @@ onUnmounted(() => mobile.removeEventListener('change', closeMenu))
             :title="prefs.collapsed ? '展开侧栏' : '收起侧栏'"
             @click="prefs.collapsed = !prefs.collapsed"
           >
-            <PanelLeftOpen v-if="prefs.collapsed" :size="19" /><PanelLeftClose v-else :size="19" />
+            <PanelLeft :size="19" />
           </button>
           <button
             class="icon-btn toggle-mobile"
@@ -77,14 +78,14 @@ onUnmounted(() => mobile.removeEventListener('change', closeMenu))
             <Menu :size="21" />
           </button>
           <RouterLink class="mobile-brand" to="/scenarios" aria-label="DevArena 场景大厅">
-            <img src="/arena.svg" width="24" height="24" alt="" />DevArena
+            <img :src="arenaMark" width="26" height="26" alt="" />
+            <ArenaWordmark />
           </RouterLink>
-          <span class="short-divider"></span>
           <RouterLink v-if="parent" :to="{ name: parent }" class="crumb-parent">{{
             pageTitle(parent)
           }}</RouterLink>
           <span v-else class="crumb-parent">{{ section }}</span>
-          <ChevronRight class="crumb-arrow" :size="14" />
+          <span class="crumb-arrow" aria-hidden="true">/</span>
           <span class="crumb-active">{{ pageTitle(route.name, route.query.view) }}</span>
         </div>
         <div class="top-actions">
@@ -107,7 +108,7 @@ onUnmounted(() => mobile.removeEventListener('change', closeMenu))
             <Sun v-if="prefs.theme === 'dark'" :size="19" /><Moon v-else :size="19" />
           </button>
           <button class="profile-btn" aria-label="本地学员，打开设置" title="本地学员" @click="settings">
-            <PixelAvatar />
+            <span aria-hidden="true">D</span>
           </button>
         </div>
       </header>

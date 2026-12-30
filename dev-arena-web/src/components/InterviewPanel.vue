@@ -238,7 +238,7 @@ form label {
 }
 .composer:focus-within {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px #8160ee16;
+  box-shadow: var(--focus-ring);
 }
 textarea {
   min-height: 100px;

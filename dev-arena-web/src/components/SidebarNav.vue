@@ -3,8 +3,9 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { Settings, ArrowUpRight, CodeXml } from '@lucide/vue'
 import { navigation } from '../router'
-import { version, repository } from '../content'
+import { arenaMark, version, repository } from '../content'
 import { usePreferences } from '../stores/preferences'
+import ArenaWordmark from './ArenaWordmark.vue'
 
 defineProps<{ compact?: boolean }>()
 defineEmits<{ close: []; settings: [] }>()
@@ -20,8 +21,8 @@ const prefs = usePreferences()
 <template>
   <div class="side-inner" :class="{ compact }">
     <RouterLink class="wordmark" to="/scenarios" aria-label="DevArena 场景大厅" @click="$emit('close')">
-      <img src="/arena.svg" width="36" height="36" alt="" />
-      <span v-if="!compact">DevArena</span>
+      <img :src="arenaMark" width="34" height="34" alt="" />
+      <ArenaWordmark v-if="!compact" />
     </RouterLink>
     <nav class="side-nav" aria-label="主导航">
       <section v-for="group in navigation" :key="group.title" :aria-label="group.title">
@@ -36,7 +37,7 @@ const prefs = usePreferences()
           :title="compact ? item.label : undefined"
           @click="$emit('close')"
         >
-          <component :is="item.icon" :size="19" />
+          <component :is="item.icon" :size="18" />
           <span v-if="!compact">{{ item.label }}</span>
           <span
             v-if="item.name === 'favorites' && prefs.favorites.length && !compact"
@@ -56,7 +57,7 @@ const prefs = usePreferences()
         target="_blank"
         rel="noreferrer"
       >
-        <CodeXml :size="19" /><span v-if="!compact">GitHub 仓库</span>
+        <CodeXml :size="18" /><span v-if="!compact">GitHub 仓库</span>
         <ArrowUpRight v-if="!compact" class="out-icon" :size="15" />
       </a>
       <button
@@ -66,7 +67,7 @@ const prefs = usePreferences()
         title="工作台设置"
         @click="$emit('settings')"
       >
-        <Settings :size="19" /><span v-if="!compact">工作台设置</span>
+        <Settings :size="18" /><span v-if="!compact">工作台设置</span>
         <small v-if="!compact" class="version">v{{ version }}</small>
       </button>
     </div>

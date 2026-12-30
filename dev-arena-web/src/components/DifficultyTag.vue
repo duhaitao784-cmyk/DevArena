@@ -16,23 +16,23 @@ defineProps<{ level: Difficulty }>()
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 9px;
+  padding: 3px 8px;
   background: var(--success-soft);
   color: var(--success);
-  border-radius: 7px;
+  border-radius: 6px;
   font-size: 12px;
   line-height: 16px;
-  font-weight: 550;
+  font-weight: 500;
 }
 .level-icon {
-  height: 12px;
+  height: 11px;
   display: inline-flex;
   gap: 2px;
   align-items: flex-end;
 }
 .level-icon i {
   display: block;
-  width: 3px;
+  width: 2.5px;
   background: currentColor;
   height: 40%;
   border-radius: 1px;
@@ -43,7 +43,8 @@ defineProps<{ level: Difficulty }>()
 .level-icon i:nth-child(3) {
   height: 100%;
 }
-[data-difficulty='BEGINNER'] .level-icon i:nth-child(3) {
+[data-difficulty='BEGINNER'] .level-icon i:not(:first-child),
+[data-difficulty='INTERMEDIATE'] .level-icon i:last-child {
   opacity: 0.36;
 }
 [data-difficulty='INTERMEDIATE'] {
