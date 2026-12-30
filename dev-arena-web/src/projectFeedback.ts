@@ -12,7 +12,7 @@ export function reportMark(result: Pick<ReportSummary, 'score' | 'range'>) {
 
 // 历史快照中的事实保持不变。只有可定位到具体报告的链接指向过去，其余入口标明当前范围。
 export function practiceLink(
-  feedback: Feedback,
+  feedback: Pick<Feedback, 'assessment'>,
   id: Metric,
 ): { label: string; to: ReviewVisit | { view: 'overview' } } {
   const a = feedback.assessment,

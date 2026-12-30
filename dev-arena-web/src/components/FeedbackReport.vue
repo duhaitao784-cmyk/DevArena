@@ -1,19 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  ArrowRight,
-  BadgeCheck,
-  Bot,
-  ChevronDown,
-  Download,
-  FileCheck2,
-  ListOrdered,
-  Target,
-} from '@lucide/vue'
+import { ArrowRight, BadgeCheck, Bot, ChevronDown, Download, FileCheck2 } from '@lucide/vue'
 import { metricOf, providers, type ReviewReceipt } from '../api/projectFeedback'
 import { displayPoints as show, itemLabels, type Metric } from '../projectScore'
 import { downloadFeedback, practiceLink, reportMark } from '../projectFeedback'
 import { eventDay, eventTime, type ReviewVisit } from '../projectReview'
+import FeedbackSteps from './FeedbackSteps.vue'
 import CopyCode from './CopyCode.vue'
 
 const props = defineProps<{
@@ -31,7 +23,6 @@ function reference<T extends { metric: Metric }>(entry: T) {
     link: practiceLink(feedback.value, entry.metric),
   }
 }
-const steps = computed(() => feedback.value.nextSteps.map(reference))
 const strengths = computed(() => feedback.value.strengths.map(reference))
 function open({ to }: ReturnType<typeof practiceLink>) {
   if (to.view === 'overview') emit('overview')
@@ -68,30 +59,12 @@ function open({ to }: ReturnType<typeof practiceLink>) {
       <p>{{ feedback.summary }}</p>
     </div>
 
-    <section aria-label="改进建议">
-      <h3><ListOrdered :size="18" />下一步练习<span class="muted">按优先级排列</span></h3>
-      <ol>
-        <li v-for="step in steps" :key="step.metric">
-          <span class="ordinal">{{ step.priority }}</span>
-          <div>
-            <div class="ac-row">
-              <h4>{{ step.goal }}</h4>
-              <span class="topic">{{ step.title }}</span>
-            </div>
-            <p class="action">{{ step.action }}</p>
-            <p class="verify">
-              <Target :size="15" /><span><b>如何验证</b>{{ step.verify }}</span>
-            </p>
-            <div class="proof">
-              <span>依据 · {{ step.evidence }}</span>
-              <button v-if="!temporary" class="link-btn" @click="open(step.link)">
-                {{ step.link.label }}<ArrowRight :size="14" />
-              </button>
-            </div>
-          </div>
-        </li>
-      </ol>
-    </section>
+    <FeedbackSteps
+      :feedback="feedback"
+      :temporary="temporary"
+      @visit="emit('visit', $event)"
+      @overview="emit('overview')"
+    />
 
     <section v-if="strengths.length" aria-label="值得保留的实践" class="good">
       <h3><BadgeCheck :size="18" />值得保留的实践</h3>
@@ -160,9 +133,7 @@ function open({ to }: ReturnType<typeof practiceLink>) {
 .heading time,
 footer,
 .proof,
-.topic,
 .origin,
-h3 span,
 summary span {
   font-size: 12px;
   color: var(--muted);
@@ -209,8 +180,7 @@ summary span {
   padding-left: 20px;
 }
 h3,
-summary,
-.verify {
+summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -218,7 +188,6 @@ summary,
 h3 {
   font-size: 16px;
 }
-h3 span,
 summary span {
   font-weight: 400;
 }
@@ -231,57 +200,9 @@ h4 {
   font-size: 15px;
   color: var(--ink);
 }
-ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-li {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
-  gap: 12px;
-  padding: 14px 0;
-}
-li + li,
 details,
 footer {
   border-top: 1px solid var(--line);
-}
-.ordinal {
-  border-radius: 8px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  background: var(--primary-soft);
-  color: var(--primary-text);
-  font-size: 14px;
-  font-weight: 700;
-}
-li:first-child .ordinal {
-  color: white;
-  background: var(--primary);
-}
-.topic {
-  padding: 0 7px;
-  border-radius: 5px;
-  background: var(--canvas);
-}
-.action {
-  margin: 5px 0;
-}
-.verify {
-  align-items: flex-start;
-  font-size: 13px;
-  gap: 6px;
-}
-.verify svg {
-  color: var(--success);
-  margin-top: 4px;
-  flex: none;
-}
-.verify b {
-  color: var(--success);
-  margin-right: 7px;
 }
 .proof {
   display: flex;
@@ -406,17 +327,6 @@ footer > .ac-row:last-child {
   }
   .heading button span {
     display: none;
-  }
-  li {
-    grid-template-columns: 22px minmax(0, 1fr);
-    gap: 9px;
-  }
-  .ordinal {
-    height: 23px;
-    font-size: 13px;
-  }
-  li .ac-row {
-    gap: 2px 6px;
   }
   .proof span {
     flex-basis: 100%;

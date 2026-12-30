@@ -1,6 +1,6 @@
 # DevArena Web 工作台
 
-用 `demo` 启动后端，可以在场景详情向店主试问一轮。使用 `demo,mysql` 可以[管理训练项目](#管理训练项目)、[连续访谈](#连续访谈)、[提取和审核需求](#提取和审核需求)、[提出与审批变更](#变更申请与版本对比)，再[接入学员应用并验收](#学员应用接入与自动验收)、[核对需求覆盖与快照](#需求覆盖与验收快照)、[开展故障演练](#故障演练中心与前置检查)和[导出演练复盘](#故障演练综合复盘与导出)。通过[项目复盘与事件时间线](#项目复盘与事件时间线)回查原记录。查看[项目评分与评分依据](#项目评分与评分依据)后，可以使用 V1.1.11 新增的 [AI 项目评审与评审报告](#ai-项目评审与评审报告)决定下一步练习。
+用 `demo` 启动后端，可以在场景详情向店主试问一轮。使用 `demo,mysql` 可以[管理训练项目](#管理训练项目)、[连续访谈](#连续访谈)、[提取和审核需求](#提取和审核需求)、[提出与审批变更](#变更申请与版本对比)，再[接入学员应用并验收](#学员应用接入与自动验收)、[核对需求覆盖与快照](#需求覆盖与验收快照)、[开展故障演练](#故障演练中心与前置检查)和[导出演练复盘](#故障演练综合复盘与导出)。通过[项目复盘与事件时间线](#项目复盘与事件时间线)回查原记录。查看[项目评分与评分依据](#项目评分与评分依据)后，通过 [AI 项目评审](#ai-项目评审与评审报告)决定下一步练习。V1.1.12 新增[评审对比与进步分析](#评审对比与进步分析)。
 
 ![工作台里的训练项目](../docs/images/projects-v1.1.1.png)
 
@@ -225,6 +225,17 @@ Set-Location .\dev-arena-server
 
 断网后先点「回查评审历史」或「查看执行记录」。如果提示「报告保存待核对」，关闭页面前先下载临时回执，再点「按编号回查」。页面只查询已保存的内容，不会自动重发评审。手动再次提交真实评审可能再次计费。详见[评审方式与异常处理](../docs/project-feedback.md)。
 
+## 评审对比与进步分析
+
+进入「我的项目 → 项目复盘 → 评审对比」。第一次打开时，工作台自动对比最近保存的两份报告。如果报告不足，可以在「AI 评审」里保存一份本地评审，完成一次练习后再保存一份。进行中和已归档的项目都支持对比。
+
+1. **选择报告。** 点「选择报告」，勾选两份后点「开始对比」。每页最多 6 份，支持跨页选择。底部显示先后顺序，点击已选项可以移除。点「选最近两份」可快速更换选择。[手机端示例](../docs/images/project-comparison-mobile-v1.1.12.png)。
+2. **先看计分范围。** [两次都是正式成绩](../docs/images/project-comparison-v1.1.12.png)且范围一致时，显示百分制分差。两次都有待评项且范围一致时，分别展示上下限变化。正式成绩和区间之间切换，或[适用分发生变化](../docs/images/project-comparison-scope-v1.1.12.png)时，保留各自的结果。维度图始终使用原始分。
+3. **核对指标。** 点击维度或选择「有进步」「有退步」「有失分」「仍待评」，展开指标核对两次记录。失分和待评按后一次的证据统计，可能重叠。点「前一次」或「后一次」回看完整报告。验收和演练入口按当时的记录编号定位，需求和变更清单显示当前状态。
+4. **继续练习。** 下一步练习沿用后一份报告的建议。点「导出 Markdown」可下载 `project-{项目编号}-review-comparison.md`，其中包含全部维度、指标和建议。页面筛选不裁剪文件。分享前请核对内容，特别是模型生成的评语。
+
+对比地址保留两份报告的编号。刷新时继续显示同一对，打开带编号的地址无需先读取列表。若报告不兼容，可以分别打开原报告或重新选择。查询、筛选和导出都不会创建新评审、调用模型或运行学员应用。
+
 ## 页面与数据
 
 | 地址 | 可以做什么 | 数据来源 |
@@ -243,6 +254,7 @@ Set-Location .\dev-arena-server
 | `/projects/:id?view=review&timeline=1` | 按时间查看事件。附加 `&type=INTERVIEW_TURN` 只查看访谈问答 | [事件及原始记录](../docs/project-review.md#沿事件找到原记录) |
 | `/projects/:id?view=review&score=1` | 项目得分、区间、分项依据、失分明细和规则 | [项目评分](../docs/project-scoring.md#在浏览器里体验) |
 | `/projects/:id?view=review&feedback=1` | 生成评审、筛选历史、查看建议和评分依据，附加 `&reportId=<编号>` 直达已保存的报告 | [评审报告](../docs/project-reports.md#在工作台回查报告) |
+| `/projects/:id?view=review&compare=1` | 默认对比最近两份报告，追加 `&fromReportId=<前一次编号>&toReportId=<后一次编号>` 固定对比 | [进步分析与导出](../docs/project-report-comparison.md#在工作台对比两次评审) |
 | `/favorites`、`/recent` | 重新找到收藏或最近打开的场景 | 本地编号与当前场景列表 |
 | `/agents` | 查看服务当前提供的角色和能力 | `GET /api/v1/agents` |
 | `/guide` | 查看操作提示和联调入口 | 随应用发布 |
@@ -276,6 +288,8 @@ Set-Location .\dev-arena-server
 [项目评分](src/components/ProjectScoreBoard.vue)读取[评分结果](src/api/projectScore.ts)，核对项目、场景版本、来源、分项数量、分值及百分制结果。切换维度复用同一份结果。展开[失分明细](src/api/scoreLosses.ts)才读取对应记录，打开[规则说明](src/components/ScoringRules.vue)才查询规则。发现版本、报告编号或统计不一致时，保留评分并提示重新核对。
 
 [AI 评审](src/components/ProjectFeedbackBoard.vue)在确认后向 [`POST /projects/{id}/review/feedback`](src/api/projectFeedback.ts) 提交评审方式。成功时先展示生成结果，再更新[评审历史](src/composables/useReportHistory.ts)。列表和详情分别读取 `GET /projects/{id}/review/reports` 和 `GET /projects/{id}/review/reports/{reportId}`，按编号、来源、分数和状态核对。快速换选时取消旧请求。跳转到原记录和生成下载文件的逻辑见[报告操作](src/projectFeedback.ts)。
+
+[评审对比](src/components/ProjectComparisonBoard.vue)与[报告选择窗口](src/components/ReportPairDialog.vue)使用报告列表的保存顺序。[对比接口](src/api/reportComparison.ts)只向 `GET /projects/{id}/review/reports/compare` 和 `GET /projects/{id}/review/reports/compare/document` 传递两个编号。对比结果复用评分与建议校验，下载时核对报告、分数和指标依据。切换报告会取消未完成的请求。详见[对比规则](../docs/project-report-comparison.md#如何读对比结果)。
 
 ## 地址和部署
 

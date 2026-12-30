@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   FolderHeart,
   Folders,
+  GitCompareArrows,
   GitPullRequest,
   ListChecks,
   MessagesSquare,
@@ -169,6 +170,18 @@ import ScoringRules from '../components/ScoringRules.vue'
       </p>
       <p>
         断线后先回查评审历史和时间线里的执行记录。如果显示保存待核对，先下载临时回执，再按编号回查，避免重复付费。
+      </p>
+    </section>
+    <section>
+      <h2><GitCompareArrows />评审对比与进步分析</h2>
+      <p>
+        保存两份报告后，在「项目复盘 →
+        评审对比」查看最近两次结果。点「选择报告」可跨页选取任意两份，系统按保存顺序自动排列。
+        点击维度或「有进步」「有失分」「仍待评」查看指标依据。
+      </p>
+      <p>
+        计分范围变化时，先核对适用分和原始分。新增变更申请可能让分数下限降低，即使没有新增失分。 点「导出
+        Markdown」下载成长报告，分享前请核对其中的评审建议。
       </p>
     </section>
     <section>

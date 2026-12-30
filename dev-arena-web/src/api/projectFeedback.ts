@@ -30,7 +30,7 @@ function points(n: unknown) {
   check(typeof n === 'number' && n >= 0 && n <= 100 && Math.round(n * 100) / 100 === n)
   return n
 }
-function summary(raw: unknown) {
+export function parseReportSummary(raw: unknown) {
   const d = record(raw),
     mode = member(reviewModes, d.mode),
     status = member(reportStates, d.status)
@@ -50,11 +50,11 @@ function summary(raw: unknown) {
     range: limits,
   }
 }
-export type ReportSummary = ReturnType<typeof summary>
+export type ReportSummary = ReturnType<typeof parseReportSummary>
 export function parseReportPage(raw: unknown, query: ReportQuery) {
   const d = record(raw)
   check(d.projectId === query.projectId)
-  const reports = rows(d.reports, summary, 'reportId')
+  const reports = rows(d.reports, parseReportSummary, 'reportId')
   check(reports.length <= reportLimit)
   for (const entry of reports) {
     check(
@@ -89,6 +89,36 @@ export function metricOf(score: ProjectScore, id: Metric) {
   return score.dimensions.find((d) => d.id === owners[id])!.items.find((i) => i.id === id)!
 }
 
+function reference(assessment: ProjectScore, item: Record<string, unknown>) {
+  const metric = member(owners, item.metric),
+    row = metricOf(assessment, metric)
+  const source =
+    '/api/v1/projects/' + assessment.projectId + evidenceTarget(metric, assessment.verification).path
+  check(row.counts && item.source === source && item.evidence === row.detail)
+  return { metric, source, evidence: row.detail }
+}
+
+export function parseNextSteps(raw: unknown, assessment: ProjectScore) {
+  const nextSteps = rows(
+    raw,
+    (raw) => {
+      const value = record(raw)
+      return {
+        ...reference(assessment, value),
+        priority: positive(value.priority),
+        goal: requiredText(value.goal),
+        action: requiredText(value.action),
+        verify: requiredText(value.verify),
+      }
+    },
+    'metric',
+  )
+  check(nextSteps.length <= 3 && nextSteps.every((s, i) => s.priority === i + 1))
+  const expected = assessment.status === 'SCORED' || assessment.status === 'PARTIAL'
+  check(nextSteps.length > 0 === expected)
+  return nextSteps
+}
+
 export function parseFeedback(raw: unknown, project: Project, expectedMode?: ReviewMode) {
   const d = record(raw)
   const assessment = parseProjectScore(d.assessment, project)
@@ -98,44 +128,22 @@ export function parseFeedback(raw: unknown, project: Project, expectedMode?: Rev
   const status = generated ? ('GENERATED' as const) : ('SKIPPED' as const)
   check(d.status === status && (generated || d.provider === null))
   const provider = generated ? origin(mode, d.provider) : null
-  function reference(item: Record<string, unknown>) {
-    const metric = member(owners, item.metric),
-      row = metricOf(assessment, metric)
-    const source =
-      '/api/v1/projects/' + project.id + evidenceTarget(metric, assessment.verification).path
-    check(row.counts && item.source === source && item.evidence === row.detail)
-    return { metric, source, evidence: row.detail }
-  }
   const strengths = rows(
     d.strengths,
     (raw) => {
       const value = record(raw),
-        ref = reference(value)
+        ref = reference(assessment, value)
       const counts = metricOf(assessment, ref.metric).counts!
       check(counts.met > 0 && counts.met === counts.total)
       return { ...ref, comment: requiredText(value.comment) }
     },
     'metric',
   )
-  const nextSteps = rows(
-    d.nextSteps,
-    (raw) => {
-      const value = record(raw)
-      return {
-        ...reference(value),
-        priority: positive(value.priority),
-        goal: requiredText(value.goal),
-        action: requiredText(value.action),
-        verify: requiredText(value.verify),
-      }
-    },
-    'metric',
-  )
+  const nextSteps = parseNextSteps(d.nextSteps, assessment)
   check(
     strengths.length <= 2 && new Set(strengths.map((s) => owners[s.metric])).size === strengths.length,
   )
-  check(nextSteps.length <= 3 && nextSteps.every((s, i) => s.priority === i + 1))
-  check(generated ? nextSteps.length > 0 : !strengths.length && !nextSteps.length)
+  check(generated || !strengths.length)
   return {
     agentId: d.agentId,
     mode,

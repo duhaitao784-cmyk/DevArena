@@ -42,6 +42,9 @@ export type ReviewRoute = {
   score?: '1'
   feedback?: '1'
   reportId?: string
+  compare?: '1'
+  fromReportId?: string
+  toReportId?: string
 }
 export type ReviewPreset =
   'DRAFT' | 'CONFIRMED' | 'PENDING' | 'UNCOVERED' | 'NOT_RUN' | 'REVIEW_REQUIRED'
