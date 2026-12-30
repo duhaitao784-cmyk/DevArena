@@ -339,7 +339,8 @@ function saved(item: Project) {
     <ProjectReviewBoard
       v-if="view === 'review'"
       :project="project"
-      :timeline="route.query.timeline === '1' || route.query.type !== undefined"
+      :timeline="route.query.timeline"
+      :score="route.query.score"
       :event-type="route.query.type"
       @target="switchView('review', $event)"
       @visit="visit"
@@ -408,7 +409,7 @@ function saved(item: Project) {
     <template v-else-if="view === 'requirements'">
       <RequirementBoard
         v-if="panel || sessionProblem"
-        :initial-status="preset === 'DRAFT' ? preset : undefined"
+        :initial-status="preset === 'DRAFT' || preset === 'CONFIRMED' ? preset : undefined"
         :project-id="project.id"
         :session-id="selected"
         :writable="writable"

@@ -1,25 +1,20 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
-import { ElDialog } from 'element-plus'
+import { computed } from 'vue'
 import {
   Activity,
   ArrowRight,
-  BadgeCheck,
   Bot,
   ChevronRight,
   ClipboardCheck,
   GitPullRequest,
   ListChecks,
-  ListTodo,
   MessagesSquare,
 } from '@lucide/vue'
 import { duration } from '../acceptance'
-import { getTurn } from '../api/eventEvidence'
-import type { Finding, ProjectReview } from '../api/projectReview'
-import { useResource } from '../composables/useResource'
-import { eventLabels, type EventType, type ReviewVisit, type TurnRef } from '../projectReview'
+import type { ProjectReview } from '../api/projectReview'
+import { eventLabels, type EventType, type ReviewVisit } from '../projectReview'
 import ProjectVerification from './ProjectVerification.vue'
-import ReviewExchange from './ReviewExchange.vue'
+import ReviewFindings from './ReviewFindings.vue'
 
 const props = defineProps<{ review: ProjectReview }>()
 const emit = defineEmits<{ visit: [to: ReviewVisit]; events: [type?: EventType] }>()
@@ -64,21 +59,6 @@ const stats = computed(() => {
   ] as const
 })
 const agent = computed(() => props.review.executions)
-const pendingTurn = shallowRef<TurnRef>()
-const {
-  data: turn,
-  problem,
-  reload,
-} = useResource(
-  () => pendingTurn.value,
-  (ref, signal) => getTurn(props.review.project.id, ref, signal),
-)
-function follow(finding: Finding) {
-  const { to } = finding
-  if (to.view === 'turn') pendingTurn.value = to.turn
-  else if (to.view === 'timeline') emit('events', to.type)
-  else emit('visit', to)
-}
 </script>
 <template>
   <section class="panel metrics" aria-label="项目累计记录">
@@ -103,27 +83,12 @@ function follow(finding: Finding) {
       @events="emit('events', $event)"
     />
     <div class="side">
-      <section class="panel findings" aria-label="待核对项">
-        <h2>
-          <ListTodo :size="19" />待核对项<span class="count">{{ review.findings.length }}</span>
-        </h2>
-        <ol v-if="review.findings.length">
-          <li
-            v-for="(item, index) in review.findings"
-            :key="item.code"
-            :class="{ warning: item.code.endsWith('_CLEANUP') }"
-          >
-            <span class="number" aria-hidden="true">{{ index + 1 }}</span>
-            <div>
-              <p>{{ item.message }}</p>
-              <button class="link-btn" @click="follow(item)">
-                {{ item.label }}<ArrowRight :size="14" />
-              </button>
-            </div>
-          </li>
-        </ol>
-        <p v-else class="clear"><BadgeCheck :size="18" />本次检查未发现待核对项。</p>
-      </section>
+      <ReviewFindings
+        :project-id="review.project.id"
+        :findings="review.findings"
+        @visit="emit('visit', $event)"
+        @events="emit('events', $event)"
+      />
       <section class="panel agent" aria-label="Agent 执行概况">
         <div class="ac-row">
           <h2><Bot :size="19" />Agent 执行</h2>
@@ -179,33 +144,6 @@ function follow(finding: Finding) {
       历史清理警告在重跑通过后仍保留。当前验证只使用与本次接入和版本匹配的最近一轮验收。覆盖率表示已关联用例的需求比例。
     </p>
   </details>
-  <ElDialog
-    v-if="pendingTurn"
-    :model-value="true"
-    class="arena-dialog acceptance-sheet scroll-dialog"
-    width="640px"
-    title="最早待分析的问答"
-    align-center
-    @close="pendingTurn = undefined"
-  >
-    <div v-if="problem" role="alert" class="ac-alert">
-      {{ problem.message }} <button class="link-btn" @click="reload">重新读取问答</button>
-    </div>
-    <ReviewExchange v-else-if="turn" :turn="turn" />
-    <p v-else role="status">正在读取问答…</p>
-    <template #footer>
-      <div class="ac-row">
-        <button class="btn" @click="pendingTurn = undefined">返回概览</button>
-        <button
-          v-if="turn"
-          class="btn primary"
-          @click="emit('visit', { view: 'interview', sessionId: turn.sessionId })"
-        >
-          打开原会话
-        </button>
-      </div>
-    </template>
-  </ElDialog>
 </template>
 <style scoped>
 .metrics.panel {
@@ -274,57 +212,6 @@ function follow(finding: Finding) {
 }
 .agent .ac-row {
   justify-content: space-between;
-}
-.count,
-.number {
-  color: var(--primary-text);
-  background: var(--primary-soft);
-  border-radius: 7px;
-  min-width: 24px;
-  text-align: center;
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 24px;
-}
-.count {
-  margin-left: auto;
-  padding-inline: 6px;
-}
-ol {
-  margin: 14px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 9px;
-  list-style: none;
-}
-li {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  border-radius: 10px;
-  padding: 12px 14px 8px;
-  background: var(--canvas);
-}
-li .link-btn {
-  margin-top: 3px;
-}
-.warning {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-.warning .link-btn {
-  color: inherit;
-}
-.warning .number {
-  background: var(--surface);
-  color: inherit;
-}
-.clear {
-  margin-top: 12px;
-  display: flex;
-  gap: 8px;
-  color: var(--success);
-  align-items: center;
 }
 .totals {
   display: grid;
@@ -420,10 +307,6 @@ details p {
   }
   .metrics .name svg {
     width: 14px;
-  }
-  li {
-    padding: 10px 11px 7px;
-    font-size: 13px;
   }
 }
 </style>

@@ -36,14 +36,15 @@ export const executionLabels = {
   CANCELLED: '已取消',
 }
 export const eventStatusLabels = { ...runLabels, ...requestStates, ...executionLabels, ...statusLabels }
-export type ReviewRoute = { timeline?: '1'; type?: EventType }
-export type ReviewPreset = 'DRAFT' | 'PENDING' | 'UNCOVERED' | 'NOT_RUN' | 'REVIEW_REQUIRED'
+export type ReviewRoute = { timeline?: '1'; type?: EventType; score?: '1' }
+export type ReviewPreset =
+  'DRAFT' | 'CONFIRMED' | 'PENDING' | 'UNCOVERED' | 'NOT_RUN' | 'REVIEW_REQUIRED'
 export type ReviewVisit =
   | { view: 'interview'; sessionId?: string }
-  | { view: 'requirements'; requirementId?: number; preset?: 'DRAFT' }
+  | { view: 'requirements'; requirementId?: number; preset?: 'DRAFT' | 'CONFIRMED' }
   | { view: 'changes'; requestId?: number; preset?: 'PENDING' }
   | { view: 'acceptance'; runId?: string; preset?: 'REVIEW_REQUIRED' }
-  | { view: 'coverage'; runId?: string; preset?: 'UNCOVERED' | 'NOT_RUN' }
+  | { view: 'coverage'; runId?: string; requirementId?: number; preset?: 'UNCOVERED' | 'NOT_RUN' }
   | { view: 'incidents'; runId?: string; history?: '1'; preset?: 'REVIEW_REQUIRED' }
   | { view: 'incidents'; review: '1'; asOfRunId?: string }
 export interface TurnRef {

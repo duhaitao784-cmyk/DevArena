@@ -15,6 +15,7 @@ import {
   RadioTower,
 } from '@lucide/vue'
 import { repository } from '../content'
+import ScoringRules from '../components/ScoringRules.vue'
 </script>
 
 <template>
@@ -147,6 +148,16 @@ import { repository } from '../content'
       </p>
     </section>
     <section>
+      <h2><BookOpen />项目评分与评分依据</h2>
+      <p>
+        在「项目复盘」中点「项目评分」。选一个维度查看计分依据、失分原因和待评事项，沿链接核对需求、变更申请或原始报告。核对后点「刷新评分」查看最新结果。
+      </p>
+      <p>
+        没有变更申请时，变更管理的权重不计入适用分。已有验收记录、还有演练未做时，可以查看分数区间。清理待核对时先检查预约回执。评分只读取项目记录，不调用模型。
+      </p>
+      <div class="guide-rules"><ScoringRules /></div>
+    </section>
+    <section>
       <h2><RadioTower />检查连接</h2>
       <p>
         点击顶栏的服务状态检查连接。离线时可以浏览公开简介和管理收藏。要体验本地回答，在后端使用 demo
@@ -190,7 +201,8 @@ import { repository } from '../content'
   padding: 24px 0;
   border-bottom: 1px solid var(--line);
 }
-.guide p {
+.guide p,
+.guide-rules {
   color: var(--text);
   margin: 10px 0 0 33px;
   max-width: 54em;
@@ -215,7 +227,8 @@ import { repository } from '../content'
   .guide {
     padding-inline: 20px;
   }
-  .guide p {
+  .guide p,
+  .guide-rules {
     margin-left: 0;
   }
 }

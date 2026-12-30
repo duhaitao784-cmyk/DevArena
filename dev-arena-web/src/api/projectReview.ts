@@ -98,7 +98,7 @@ function incidents(raw: unknown, runId: string | null) {
     throw new Error('演练统计或验收依据不一致')
   return { ...r, asOfRunId, catalogRevision, status }
 }
-function verification(raw: unknown, project: Project, confirmed: number) {
+export function parseVerification(raw: unknown, project: Project, confirmed: number) {
   const data = record(raw)
   const state = member(verificationLabels, data.state)
   const latestRunId = data.latestRunId === null ? null : reviewId(data.latestRunId)
@@ -139,7 +139,11 @@ export interface Finding {
 }
 
 // 来源只用于核对。按已知路径构造站内操作，不直接访问响应中提供的任意地址。
-function finding(raw: unknown, base: string, v: ReturnType<typeof verification>): Finding {
+export type Verification = ReturnType<typeof parseVerification>
+export function parseFindings(raw: unknown, projectId: number, checks: Verification) {
+  return rows(raw, (item) => finding(item, '/api/v1/projects/' + projectId, checks), 'code')
+}
+function finding(raw: unknown, base: string, v: Verification): Finding {
   const data = record(raw),
     code = requiredText(data.code),
     message = requiredText(data.message),
@@ -238,7 +242,7 @@ export function parseProjectReview(raw: unknown, expected: Project) {
     'acceptanceCleanupReviews',
     'incidentCleanupReviews',
   )
-  const checks = verification(data.verification, project, requirements.confirmed)
+  const checks = parseVerification(data.verification, project, requirements.confirmed)
   if (
     interviews.turns !== interviews.analyzed + interviews.pending ||
     interviews.conversations > interviews.turns ||
@@ -254,11 +258,7 @@ export function parseProjectReview(raw: unknown, expected: Project) {
         checks.incidents.cleanupReviewCount > history.incidentCleanupReviews))
   )
     throw new Error('项目复盘统计不一致')
-  const findings = rows(
-    data.findings,
-    (item) => finding(item, '/api/v1/projects/' + project.id, checks),
-    'code',
-  )
+  const findings = parseFindings(data.findings, project.id, checks)
   return {
     project,
     interviews,
