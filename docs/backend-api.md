@@ -1,8 +1,8 @@
-# DevArena V1.3.2 后端接口索引
+# DevArena V1.3.3 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.2 为[甲方来信](client-tasks.md#接口与状态)增加[交付验收、反馈与历史记录](client-delivery.md#反馈来源和接口)。申请中的 `bookingWindowChange` 仍由[项目验收计划](booking-window-changes.md#用-api-复现)校验。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.3 在[甲方来信](client-tasks.md#接口与状态)和[交付验收](client-delivery.md#反馈来源和接口)基础上，支持[按次数回查交付、项目复盘和评审](delivery-review.md#接口与模型边界)。申请中的 `bookingWindowChange` 仍由[项目验收计划](booking-window-changes.md#用-api-复现)校验。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
-按 HTTP 方法和路径模板去重，共 25 个控制器、87 条路由，含 58 个 GET、23 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 86 条。最后一条由学员应用回调，浏览器不应直接调用。
+按 HTTP 方法和路径模板去重，共 25 个控制器、88 条路由，含 59 个 GET、23 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 87 条。最后一条由学员应用回调，浏览器不应直接调用。
 
 - **通用** 支持内存和 MySQL。可用角色、场景能力、演练执行权限随配置变化，以响应为准。
 - **内存** 仅用于未启用 `mysql` 时的本地执行记录。启动 `mysql` 后查询要带项目路径，否则返回 400。
@@ -84,7 +84,7 @@
 | `POST /api/v1/projects/{projectId}/change-requests/{id}/approve` | 批准并生成新版 | MySQL | [change-requests · 10](../dev-arena-server/change-requests.http#L117) |
 | `POST /api/v1/projects/{projectId}/change-requests/{id}/reject` | 驳回申请 | MySQL | [change-requests · 7](../dev-arena-server/change-requests.http#L77) |
 
-## 甲方来信（4）
+## 甲方来信（5）
 
 [ClientTaskController](../dev-arena-server/src/main/java/com/devarena/clienttask/ClientTaskController.java) · [接口与状态](client-tasks.md#接口与状态)
 
@@ -94,6 +94,7 @@
 | `POST /api/v1/projects/{projectId}/client-tasks/{taskId}/conversation` | 创建或复用专属会话 | MySQL | [acceptance · 15](../dev-arena-server/acceptance.http#L165) |
 | `POST /api/v1/projects/{projectId}/client-tasks/{taskId}/deliver` | 提交合格报告 `runId` 并试订，`mode` 默认为 `DEMO` | MySQL | [acceptance · 16](../dev-arena-server/acceptance.http#L174) · [返工与重交](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) |
 | `GET /api/v1/projects/{projectId}/client-tasks/{taskId}/deliveries` | 按交付次数倒序返回回执，支持 `before`、`limit` | MySQL | [acceptance · 17](../dev-arena-server/acceptance.http#L184) |
+| `GET /api/v1/projects/{projectId}/client-tasks/{taskId}/deliveries/{attempt}` | 按项目、来信和交付次数回查一份专项回执 | MySQL | [交付复盘](delivery-review.md#接口与模型边界) |
 
 ## Agent、执行记录与评测（12）
 
@@ -159,11 +160,11 @@
 
 | 方法与路径 | 用途 | 模式 | 已验证示例 |
 | --- | --- | --- | --- |
-| `GET /api/v1/projects/{projectId}/review` | 项目复盘概览 | MySQL | [project-review · 2](../dev-arena-server/project-review.http#L24) |
-| `GET /api/v1/projects/{projectId}/review/events` | 事件时间线 | MySQL | [project-review · 18](../dev-arena-server/project-review.http#L194) |
+| `GET /api/v1/projects/{projectId}/review` | 项目概览与自习室交付表现 | MySQL | [project-review · 2](../dev-arena-server/project-review.http#L24) |
+| `GET /api/v1/projects/{projectId}/review/events` | 事件时间线，含来信与甲方交付 | MySQL | [project-review · 18](../dev-arena-server/project-review.http#L196) |
 | `GET /api/v1/scoring/rules` | 评分规则 | 通用 | [project-score · 1](../dev-arena-server/project-score.http#L10) |
 | `GET /api/v1/projects/{projectId}/review/score` | 当前得分或待评区间 | MySQL | [project-score · 3](../dev-arena-server/project-score.http#L35) |
-| `POST /api/v1/projects/{projectId}/review/feedback` | 生成评语，成功时保存报告 | MySQL | [project-feedback · 7](../dev-arena-server/project-feedback.http#L70) |
+| `POST /api/v1/projects/{projectId}/review/feedback` | 生成评语及交付练习，成功时保存报告 | MySQL | [project-feedback · 7](../dev-arena-server/project-feedback.http#L70) |
 | `GET /api/v1/projects/{projectId}/review/reports` | 评审历史 | MySQL | [project-reports · 8](../dev-arena-server/project-reports.http#L94) |
 | `GET /api/v1/projects/{projectId}/review/reports/{reportId}` | 指定评审报告 | MySQL | [project-reports · 12](../dev-arena-server/project-reports.http#L136) |
 | `GET /api/v1/projects/{projectId}/review/reports/latest` | 最近一份评审报告 | MySQL | [project-reports · 10](../dev-arena-server/project-reports.http#L116) |

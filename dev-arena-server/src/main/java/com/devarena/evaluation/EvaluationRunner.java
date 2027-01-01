@@ -99,13 +99,16 @@ final class EvaluationRunner {
                 }
                 case REVIEW_PROJECT -> {
                     var activity = trace.begin(ProjectReviewerAgent.ROLE, item.operation());
-                    var score = scoring.evaluate(EvaluationReview.changedRequirement());
+                    var review = EvaluationReview.fixture(item.id());
+                    var score = scoring.evaluate(review);
                     var mode = "demo".equals(provider) ? ProjectFeedback.Mode.DEMO : ProjectFeedback.Mode.LIVE;
                     var feedback = agents.require(ProjectReviewerAgent.ROLE)
-                            .execute(new ProjectReviewerAgent.Context(score, mode), activity);
+                            .execute(new ProjectReviewerAgent.Context(score, mode, review.delivery()), activity);
                     var advice = feedback.nextSteps().stream().map(step -> step.action() + step.verify())
                             .collect(Collectors.joining("。"));
-                    yield new Output(feedback.summary() + advice, List.of(), null, feedback);
+                    var delivery = feedback.delivery();
+                    String lesson = delivery == null ? "" : delivery.evidence() + delivery.goal() + delivery.action();
+                    yield new Output(feedback.summary() + advice + lesson, List.of(), null, feedback);
                 }
                 case ASK_REQUIREMENTS -> {
                     var activity = trace.begin(RequirementAnalystAgent.ROLE, item.operation());

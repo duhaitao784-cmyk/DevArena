@@ -17,7 +17,7 @@ if (args.includes('--help')) {
     console.log('node scripts/backend-audit/run.mjs [--check-stream-end | --check-first-turn | --check-client-tasks | --check-web | --check-workbench]');
     console.log('默认回放全部 .http 文件。--check-stream-end 检查流式结束状态与用量。');
     console.log('--check-first-turn 检查首轮失败恢复、重复提交和字段校验。两种专项都使用本机模拟模型。');
-    console.log('--check-client-tasks 使用本机模拟模型检查来信隔离、专项验收、反馈、回退和返工交付。');
+    console.log('--check-client-tasks 使用本机模拟模型检查来信隔离、专项验收、反馈回退、返工重交和两次项目评审。');
     console.log('--check-web 使用本地演示模式检查跨域、错误、流式聊天和文件下载。');
     console.log('--check-workbench 用真实浏览器完成自习室项目全流程，需要先安装工作台依赖和浏览器。');
     process.exit(0);

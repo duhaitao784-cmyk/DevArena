@@ -2,6 +2,8 @@
 
 同一个自习室项目，确认需求后区间下限从 5.88 升到 29.41。随后提出一份变更申请，下限又降到 25。**第二次变化没有产生新的失分**。此时变更管理开始参与计分，适用分值从 85 增至 100，已得的 25 分仍然保留。
 
+在自习室项目里，两次平台验收都可能通过 15/15，而王经理只有第二次订到了座位。打开[两次交付的评审对比](images/delivery-comparison-v1.3.3.png)，查看分数区间维持不变时，哪个返工问题有了修复证据。
+
 你可以选两份[历史评审报告](project-reports.md)，查看各维度的得分变化、哪些指标有进步、哪些证据还没补齐，再按后一份报告里的建议继续练习。对比和导出都是只读操作，使用保存的分数、计数和建议。不会重新评分、调用模型、连接学员应用或写入项目。
 
 ## 在工作台对比两次评审
@@ -81,6 +83,7 @@ GET {{reports}}/compare/document?fromReportId={{earlier}}&toReportId={{later}}
 | `dimensions[]` | 四个维度的 `before`、`after` 和 `delta`，按后一份报告的顺序返回 |
 | `dimensions[].items[]` | 七项指标各自的 `change` 和前后依据。`counts` 含统计总数、达标数、未达标数、待评数。`detail` 给出文字说明，`source` 提供回查路径 |
 | `notes` | 提醒核对演练基线、已关联但未验证的需求、统计数量变化等情况 |
+| `from.delivery`、`to.delivery` | 每一侧独立保留[甲方交付表现](delivery-review.md)和当时的练习。缺少快照时明确标记，不当作零次返工。交付统计不计算分差 |
 | `nextSteps` | 直接使用后一份报告保存的建议。优先阅读 `goal`，按 `action` 操作，再用 `verify` 核对结果 |
 
 每个指标只给出一个变化标记。判定同时参考原始分和计数，避免把新增待测项、减少样本或单纯改写评语当成修复。`progress.failed` 和 `progress.pending` 根据实际计数或待评状态提取，即使四舍五入后分值显示为 0.00，也会保留未处理项。
@@ -100,7 +103,7 @@ GET {{reports}}/compare/document?fromReportId={{earlier}}&toReportId={{later}}
 
 ## 导出与错误处理
 
-`/compare/document` 返回 UTF-8 编码的 `text/markdown` 附件，文件名为 `project-{projectId}-review-comparison.md`。文档含两份成绩、维度表、指标依据、练习建议、验证方法及报告路径。文件中可能包含真实模型生成的建议，请在分享前确认内容。两个成功响应都带 `Cache-Control: no-store`。
+`/compare/document` 返回 UTF-8 编码的 `text/markdown` 附件，文件名为 `project-{projectId}-review-comparison.md`。文档含两份成绩、维度表、指标依据、练习建议、验证方法及报告路径。只要一侧有交付快照，还会列出两次的交付次数、通过情况和练习建议。文件中可能包含真实模型生成的建议，请在分享前确认内容。两个成功响应都带 `Cache-Control: no-store`。
 
 | 返回结果 | 处理方式 |
 | --- | --- |

@@ -49,7 +49,7 @@ export function inspection(pass = true, attempt = 1, runId = ready.deliveryRunId
     fromDays: 7,
     toDays: 10,
     attempt,
-    applicationVersion: '1.3.2',
+    applicationVersion: '1.3.3',
     integrationVersion: 2,
     lastDay,
     outside,

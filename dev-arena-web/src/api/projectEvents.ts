@@ -4,6 +4,7 @@ import { incidentLabel } from '../incidents'
 import { eventLabels, executionLabels, operationLabels, type EventType } from '../projectReview'
 import { changeLabels, statusLabels } from '../requirements'
 import { member, requiredText } from './catalog'
+import { deliveryLabels } from './deliveries'
 import { ApiError, request } from './http'
 import { incidentKey } from './incidentReport'
 import { positive, rows, timestamp, validSession } from './projects'
@@ -38,6 +39,20 @@ export function parseEvent(raw: unknown, projectId: number) {
   }
   const d = record(e.details)
   switch (type) {
+    case 'CLIENT_TASK':
+      if (d.taskId !== id) throw new Error('来信编号与事件不符')
+      return event(type, '/client-tasks', null, { taskId: id, baselineRunId: reviewId(d.baselineRunId) })
+    case 'CLIENT_DELIVERY': {
+      const taskId = positive(d.taskId),
+        runId = reviewId(d.runId)
+      const attempt = optionalId(d.attempt)
+      const path = attempt ? `/client-tasks/${taskId}/deliveries/${attempt}` : '/client-tasks'
+      return event(type, path, attempt ? member(deliveryLabels, e.status) : 'LEGACY', {
+        taskId,
+        attempt,
+        runId,
+      })
+    }
     case 'AGENT_EXECUTION': {
       const executionId = reviewId(d.executionId),
         operation = member(operationLabels, d.operation)
@@ -140,6 +155,8 @@ const order: EventType[] = [
   'CHANGE_DECIDED',
   'ACCEPTANCE_RUN',
   'INCIDENT_RUN',
+  'CLIENT_DELIVERY',
+  'CLIENT_TASK',
 ]
 function follows(prev: ProjectEvent, row: ProjectEvent) {
   const delta = Date.parse(row.occurredAt) - Date.parse(prev.occurredAt)

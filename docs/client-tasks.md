@@ -60,6 +60,7 @@
 | `POST /{taskId}/conversation` | 无需正文。创建或复用专属会话。使用返回的 `sessionId` 和当前 `projectId` 在原聊天接口提问。 |
 | `POST /{taskId}/deliver` | 提交 `{"runId":"最新合格报告的 UUID"}`。可选 `mode` 为 `DEMO` 或 `LIVE`。返回任务和本次 `lastDelivery`，结果可能要求返工或核实。 |
 | `GET /{taskId}/deliveries` | 分页回看来信的交付记录。默认最新 10 条，支持 `before` 和 `limit`。只读，不发起试订或调用模型。 |
+| `GET /{taskId}/deliveries/{attempt}` | 按次数回查一份原始回执。[项目复盘与评审](delivery-review.md)的失败与修复依据可分别定位到对应尝试。 |
 
 来信的 `baselineRunId` 指向触发它的报告。`sessionId`、`hasReply`、`requestId`、`requestStatus`、`requirementId` 分别标明会话、已保存回答和最近关联申请。提交申请仍使用 [bookingWindowChange](booking-window-changes.md#用-api-复现)，由后端填写申请回执的 `clientTaskId`。
 
@@ -83,6 +84,6 @@
 ## 开发者验证
 
 - 按[本地自动验收说明](local-demo.md#自动验收)在 `dev-arena-web` 执行 `npm run test:demo -- --client-tasks`。浏览器会检查首封来信、澄清、审批、旧实现的失败用例和重启回查。
-- 在 `dev-arena-web` 执行 `npm run test:demo -- --client-delivery`，用两种模拟实现验证首次返工、修复后验收通过、历史翻页和重启回查。
+- 在 `dev-arena-web` 执行 `npm run test:demo -- --client-delivery`，用两种模拟实现验证首次返工、修复后验收通过、历史翻页、两次项目评审、对比导出和重启回查。
 - 用 JDK 21 在 `dev-arena-server` 执行 `./mvnw -Pmysql-it clean verify`，Windows 使用 `.\mvnw.cmd -Pmysql-it clean verify`。[ClientTaskIT](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) 覆盖三轮交付、并发点击、过期依据、项目归档与隔离。
 - 生成后端 JAR 后，在仓库根目录执行 `node scripts/backend-audit/run.mjs --check-client-tasks`。它会用本机模拟服务验证 OpenAI 和 DeepSeek 适配器的同步与流式请求、交付意见与不合规输出回退，不需要真实密钥。

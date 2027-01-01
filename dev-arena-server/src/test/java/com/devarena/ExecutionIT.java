@@ -59,7 +59,7 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
     void evaluationLeavesAllTrainingTablesUntouched() throws Exception {
         var before = trainingRows();
         var response = mvc.perform(post("/api/v1/evaluations/run").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(26))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(28))
                 .andExpect(jsonPath("$.failed").value(0)).andReturn().getResponse();
         assertThat(response.containsHeader(ExecutionMonitor.HEADER)).isFalse();
         assertThat(trainingRows()).isEqualTo(before);

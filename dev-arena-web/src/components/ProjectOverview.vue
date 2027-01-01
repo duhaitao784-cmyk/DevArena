@@ -14,6 +14,7 @@ import { duration } from '../acceptance'
 import type { ProjectReview } from '../api/projectReview'
 import { eventLabels, type EventType, type ReviewVisit } from '../projectReview'
 import ProjectVerification from './ProjectVerification.vue'
+import DeliveryPerformance from './DeliveryPerformance.vue'
 import ReviewFindings from './ReviewFindings.vue'
 
 const props = defineProps<{ review: ProjectReview }>()
@@ -76,6 +77,12 @@ const agent = computed(() => props.review.executions)
       <span class="muted small">{{ stat.info }}</span>
     </button>
   </section>
+  <DeliveryPerformance
+    v-if="review.delivery?.tasks.length"
+    :data="review.delivery"
+    @visit="emit('visit', $event)"
+    @events="emit('events', $event)"
+  />
   <div class="overview-grid">
     <ProjectVerification
       :checks="review.verification"

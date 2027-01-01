@@ -12,6 +12,8 @@ import {
   GitPullRequest,
   History,
   ListFilter,
+  Mail,
+  FileCheck2,
   MessagesSquare,
   Stamp,
 } from '@lucide/vue'
@@ -22,7 +24,7 @@ import {
   eventLabels,
   eventDay,
   eventTime,
-  eventStatusLabels,
+  eventStatusLabel,
   type EventType,
   type ReviewVisit,
 } from '../projectReview'
@@ -42,6 +44,8 @@ const icons = {
   CHANGE_DECIDED: Stamp,
   ACCEPTANCE_RUN: ClipboardCheck,
   INCIDENT_RUN: Activity,
+  CLIENT_TASK: Mail,
+  CLIENT_DELIVERY: FileCheck2,
 }
 const list = ref<HTMLElement>(),
   detail = ref<HTMLElement>()
@@ -142,7 +146,7 @@ function choose(item: ProjectEvent) {
               >
             </span>
             <span v-if="item.status" class="ac-tag" :class="item.status">{{
-              eventStatusLabels[item.status]
+              eventStatusLabel(item)
             }}</span>
             <ChevronRight v-else :size="16" />
           </button>

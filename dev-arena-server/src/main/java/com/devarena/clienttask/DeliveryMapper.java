@@ -19,8 +19,14 @@ public interface DeliveryMapper {
     @Select(SELECT + TASK + "ORDER BY attempt DESC LIMIT 1")
     Stored latest(long projectId, long taskId);
 
+    @Select(SELECT + TASK + "AND attempt = #{attempt}")
+    Stored find(long projectId, long taskId, int attempt);
+
     @Select(SELECT + TASK + "AND attempt < #{before} ORDER BY attempt DESC LIMIT #{limit}")
     List<Stored> history(long projectId, long taskId, int before, int limit);
+
+    @Select(SELECT + TASK + "AND attempt > #{after} AND attempt < #{last} ORDER BY attempt LIMIT 32")
+    List<Stored> earlier(long projectId, long taskId, int after, int last);
 
     @Select(SELECT + "WHERE status = 'REVIEWING'")
     List<Stored> incomplete();

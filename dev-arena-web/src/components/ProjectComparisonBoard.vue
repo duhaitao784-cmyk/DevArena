@@ -8,6 +8,7 @@ import { useResource } from '../composables/useResource'
 import type { ReviewVisit } from '../projectReview'
 import type { ReportPair, SelectedPair } from '../reportComparison'
 import ComparisonSummary from './ComparisonSummary.vue'
+import DeliveryComparison from './DeliveryComparison.vue'
 import ComparisonMetrics from './ComparisonMetrics.vue'
 import FeedbackSteps from './FeedbackSteps.vue'
 import ReportPairDialog from './ReportPairDialog.vue'
@@ -117,6 +118,12 @@ const advice = computed(() => {
     </div>
     <template v-else-if="result">
       <ComparisonSummary :result="result" @retry="reload" />
+      <DeliveryComparison
+        v-if="result.from.delivery || result.to.delivery"
+        :from="result.from"
+        :to="result.to"
+        @report="emit('report', $event)"
+      />
       <ComparisonMetrics :result="result" @visit="emit('visit', $event)" @overview="emit('overview')" />
       <div class="panel practice">
         <FeedbackSteps

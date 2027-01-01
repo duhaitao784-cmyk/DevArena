@@ -9,6 +9,7 @@ import {
 import type { Points, ScoreItem } from '../projectScore'
 import { differentWindow } from '../bookingRules'
 import { member, requiredText } from './catalog'
+import { parseDeliveryAdvice } from './deliveryPerformance'
 import { ApiError, request } from './http'
 import { parseNextSteps, parseReportSummary, type ReportSummary } from './projectFeedback'
 import { record } from './projectReview'
@@ -97,7 +98,7 @@ function snapshot(
     },
     project,
   )
-  return { ...info, source, assessment }
+  return { ...info, source, assessment, delivery: parseDeliveryAdvice(raw.delivery, project) }
 }
 export type ComparedReport = ReturnType<typeof snapshot>
 
@@ -275,6 +276,31 @@ function gradeMatches(row: string, report: ComparedReport) {
   )
 }
 
+function deliveryMatches(section: string, report: ComparedReport) {
+  const advice = report.delivery
+  if (!advice) return section === '这份评审未保存交付快照。'
+  const t = advice.performance.totals
+  const counts =
+    `收到 ${t.received} 封来信，已交付 ${t.delivered} 封，其中旧版凭证 ${t.legacy} 封。` +
+    `专项试订 ${t.attempts} 次，返工 ${t.rework} 次，待核实 ${t.blocked} 次，验收中 ${t.reviewing} 次。`
+  const issues = t.issues ? `，问题已解决 ${t.resolved} / ${t.issues}` : ''
+  const rates = t.evaluated
+    ? `首次通过 ${t.firstPassed} / ${t.evaluated}，最终通过 ${t.delivered - t.legacy} / ${t.evaluated}${issues}。\n\n`
+    : ''
+  return (
+    section ===
+    counts +
+      '\n\n' +
+      rates +
+      [
+        '- ' + plain(advice.evidence),
+        '- **' + plain(advice.goal) + '**　' + plain(advice.action),
+        '- ' + plain(advice.verify),
+        '- ' + plain(advice.question),
+      ].join('\n')
+  )
+}
+
 export function verifyComparisonDocument(content: string, type: unknown, result: ReportComparison) {
   if (typeof type !== 'string' || !/^text\/markdown(?:\s*;|$)/i.test(type))
     throw new ApiError('INVALID_RESPONSE', '没有收到 Markdown 成长报告，请检查后端连接。')
@@ -284,6 +310,10 @@ export function verifyComparisonDocument(content: string, type: unknown, result:
   const lines = body.split('\n')
   const headings = lines.filter((l) => l.startsWith('## '))
   const grades = lines.filter((l) => /^\| [前后] \| /.test(l))
+  const hasDelivery = !!(from.delivery || to.delivery)
+  const delivery = body.match(
+    /\n## 甲方交付表现\n[^#]*\n### 前一份\n\n([\s\S]*?)\n+### 后一份\n\n([\s\S]*?)\n+## 维度分值\n/,
+  )
   if (
     grades.length !== 2 ||
     !grades[0]?.startsWith('| 前 | ') ||
@@ -303,6 +333,11 @@ export function verifyComparisonDocument(content: string, type: unknown, result:
         summary +
         '**\n',
     ) ||
+    (hasDelivery &&
+      (headings.shift() !== '## 甲方交付表现' ||
+        !delivery ||
+        !deliveryMatches(delivery[1]!, from) ||
+        !deliveryMatches(delivery[2]!, to))) ||
     headings.join('|') !== '## 维度分值|## 指标变化与依据|## 后一份报告的练习建议|## 原始报告' ||
     !body.endsWith(
       '\n## 原始报告\n\n- 前一份　' + plain(from.source) + '\n- 后一份　' + plain(to.source),

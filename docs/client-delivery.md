@@ -54,6 +54,10 @@ docker compose up -d --no-deps --wait study-room
 
 两个参数只供参考应用使用，取值 1 至 30。省略创建上限时跟随查询上限。8091 的 [Java 实战](../dev-arena-starters/study-room-starter/README.md)按学员的代码运行。
 
+## 用交付结果复盘
+
+收到返工意见时，可以先在「项目复盘 → AI 评审」生成本地评审。再次交付后再做一次，[对照两次建议](delivery-review.md)，回查每项失败和修复所依据的回执。重新验收后还要完成专项试订，才能确认之前的交付问题已经修复。
+
 ## 六项检查和旧预约
 
 交付开始时按门店当地日期确定时段，今天算第 0 天。第一个不满足条件的步骤会停止后续业务请求，未执行项标为「跳过」。清理仍会执行。常规验收、专项回执与[项目评分](project-scoring.md)分别保留。
@@ -90,6 +94,7 @@ docker compose up -d --no-deps --wait study-room
 
 - `POST /deliver` 提交 `{"runId":"来自 READY 的 deliveryRunId"}`，可附加 `"mode":"DEMO"` 或 `"mode":"LIVE"`。未配置真实模型却请求 `LIVE` 会在试订前返回 409。响应中看任务 `stage` 和 `lastDelivery.status`，HTTP 200 也可能要求返工或核实。
 - `GET /deliveries` 按交付次数倒序返回回执。`limit` 默认 10，最多 30，`before` 是不包含在内的交付次数。例如 `?before=3&limit=2` 返回第 2 和第 1 次。归档仍可回查。
+- `GET /deliveries/{attempt}` 按次数读取这一封信的指定回执，`attempt` 从 1 开始。找不到该次交付时返回 `404 DELIVERY_NOT_FOUND`。
 - 一份平台报告只启动一次专项试订。并发提交同一报告共用结果。当前回执可重复读取，过期依据返回 409 `CLIENT_TASK_CHANGED`。保存结果未知时返回 503 `DELIVERY_SAVE_FAILED` 和 `receipt` 副本。
 
-开发者可在 `dev-arena-web` 执行 `npm run test:demo -- --client-delivery`，用临时容器和真实浏览器验证返工、重交和重启回查。另见[接口与状态](client-tasks.md#接口与状态)和[离线评测](evaluations.md)。
+开发者可在 `dev-arena-web` 执行 `npm run test:demo -- --client-delivery`，用临时容器和真实浏览器验证返工、重交、交付复盘、评审对比导出和重启回查。另见[接口与状态](client-tasks.md#接口与状态)和[离线评测](evaluations.md)。

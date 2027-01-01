@@ -1,4 +1,6 @@
 import { runLabels } from './acceptance'
+import { deliveryLabels } from './api/deliveries'
+import type { ProjectEvent } from './api/projectEvents'
 import { requestStates } from './changes'
 import { statusLabels } from './requirements'
 
@@ -18,6 +20,8 @@ export const eventLabels = {
   CHANGE_DECIDED: '审批变更',
   ACCEPTANCE_RUN: '自动验收',
   INCIDENT_RUN: '故障演练',
+  CLIENT_TASK: '甲方来信',
+  CLIENT_DELIVERY: '甲方交付',
 }
 export type EventType = keyof typeof eventLabels
 export const operationLabels = {
@@ -36,7 +40,17 @@ export const executionLabels = {
   SKIPPED: '已跳过',
   CANCELLED: '已取消',
 }
-export const eventStatusLabels = { ...runLabels, ...requestStates, ...executionLabels, ...statusLabels }
+const eventStatusLabels = {
+  ...runLabels,
+  ...requestStates,
+  ...executionLabels,
+  ...statusLabels,
+}
+export function eventStatusLabel(event: ProjectEvent) {
+  if (event.type === 'CLIENT_DELIVERY')
+    return event.status === 'LEGACY' ? '旧版已交付' : deliveryLabels[event.status]
+  return event.status ? eventStatusLabels[event.status] : ''
+}
 export type ReviewRoute = {
   timeline?: '1'
   type?: EventType
@@ -50,6 +64,7 @@ export type ReviewRoute = {
 export type ReviewPreset =
   'DRAFT' | 'CONFIRMED' | 'PENDING' | 'UNCOVERED' | 'NOT_RUN' | 'REVIEW_REQUIRED'
 export type ReviewVisit =
+  | { view: 'letter'; taskId: number }
   | { view: 'review'; feedback: '1'; reportId: string }
   | { view: 'interview'; sessionId?: string }
   | { view: 'requirements'; requirementId?: number; preset?: 'DRAFT' | 'CONFIRMED' }

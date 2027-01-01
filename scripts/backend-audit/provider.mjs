@@ -13,6 +13,7 @@ export function createProvider() {
             for await (const part of req) chunks.push(part);
             const data = JSON.parse(Buffer.concat(chunks).toString());
             mock.calls++;
+            mock.lastRequest = data;
             if (mock.mode === 'unavailable') {
                 res.writeHead(500, { 'content-type': 'application/json' });
                 return res.end(JSON.stringify({ error: { message: 'LOCAL_PRIVATE_DETAIL' } }));
@@ -28,7 +29,6 @@ export function createProvider() {
                     comment: mock.mode === 'delivery' ? info.openings[0] + info.topics[0] + info.endings[0]
                         : '已全部通过，无需再改。LOCAL_PRIVATE_DETAIL'
                 };
-                mock.lastRequest = data;
                 res.writeHead(200, { 'content-type': 'application/json' });
                 return res.end(JSON.stringify({
                     ...base, object: 'chat.completion',
@@ -37,7 +37,6 @@ export function createProvider() {
                 }));
             }
             if (mock.mode === 'client') {
-                mock.lastRequest = data;
                 if (!data.stream) {
                     res.writeHead(200, { 'content-type': 'application/json' });
                     return res.end(JSON.stringify({
@@ -73,6 +72,7 @@ export function createProvider() {
             const input = JSON.parse(data.messages[1].content);
             const feedback = {
                 summary: '保留已有约定，建立可供核对的验收依据。',
+                ...(input.delivery ? { deliveryQuestion: input.delivery.questions[1] } : {}),
                 strengths: input.strengths.map(metric => ({ metric, comment: '能够根据原始回答核实需求边界。' })),
                 nextSteps: input.nextSteps.map(({ metric }) => ({
                     metric, action: '在训练应用中执行当前版本的验收。', verify: '报告与已确认的需求和用例关联一致。'
@@ -182,9 +182,28 @@ export async function checkDelivery(origin, provider, mock, variables, incomplet
         assert.deepEqual(await api(path + '/deliver', body), record);
         assert.deepEqual((await api(path + '/deliveries'))[0], record.lastDelivery);
         assert.equal(mock.calls, before + 1);
+        assert.deepEqual(await api(path + '/deliveries/' + attempt), record.lastDelivery);
+        const overview = await api('/review');
+        assert.equal(overview.delivery.totals.attempts, attempt);
+        assert.equal(overview.delivery.totals.issues, 1);
+        assert.equal(overview.delivery.totals.resolved, Number(passed));
+        const score = await api('/review/score');
+        mock.mode = 'review';
+        const assessment = await api('/review/feedback', { mode: 'LIVE' });
+        assert.equal(assessment.provider, provider);
+        assert.deepEqual(assessment.assessment, score);
+        assert.deepEqual(assessment.delivery.performance, overview.delivery);
+        assert.match(assessment.delivery.goal, passed ? /回归测试/ : /返工项/);
+        const brief = JSON.parse(mock.lastRequest.messages[1].content);
+        assert.deepEqual(Object.keys(brief.delivery).sort(), ['evidence', 'goal', 'questions', 'totals']);
+        assert.deepEqual(brief.delivery.totals, overview.delivery.totals);
+        assert.equal(assessment.delivery.question, brief.delivery.questions[1]);
+        assert(!JSON.stringify(brief).match(/taskId|projectId|runId|guest-|sessionId|LOCAL_PRIVATE_DETAIL|寒假提前订座/));
+        assert.deepEqual((await api('/review/reports/latest')).feedback, assessment);
+        assert.equal(mock.calls, before + 2);
     }
     assert.equal((await api('/client-tasks'))[0].kind, 'RESTORE');
-    console.log(provider, '专项返工、真实模型适配器、错误评语回退、重交、同一报告免重复调用已通过。');
+    console.log(provider, '专项返工、模型意见回退、重交、匿名项目评审、快照回查及免重复调用已通过。');
 }
 
 export async function checkStreamEnd(origin, provider, mock) {

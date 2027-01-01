@@ -81,7 +81,9 @@ class ProjectReviewIT extends ProjectReviewTestSupport {
         assertThat(result.at("/verification/incidents/passed").asInt()).isOne();
         assertThat(findings(result)).containsExactly("INCIDENTS");
         var page = read(events);
-        assertThat(page.get("events").size()).isEqualTo(10);
+        assertThat(page.get("events").size()).isEqualTo(11);
+        assertThat(read(events + "?type=CLIENT_TASK").at("/events/0/details/baselineRunId").asString())
+                .isEqualTo(runId);
         assertThat(page + " " + result).doesNotContain("最多可以提前", "补充日期展示", "预约界面",
                 "sourceQuote", "description", "customerId", "reservationId", "steps", "pendingRequests");
         var answer = read(events + "?type=INTERVIEW_TURN").at("/events/0/details/answerMessageId");

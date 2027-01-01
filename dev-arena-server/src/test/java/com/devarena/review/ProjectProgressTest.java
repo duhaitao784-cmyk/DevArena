@@ -59,13 +59,13 @@ class ProjectProgressTest {
                 passed + failed + pending, passed, failed, 0, pending, passed + failed, 0);
         var review = new ProjectReview(project, new ProjectReview.Interviews(1, 1, 1, 0), null,
                 new ProjectReview.Requirements(1, 0, 1, 0, 1), changes, new ProjectReview.History(1, drills.runCount(), 0, 0),
-                new ProjectReview.Verification(ProjectReview.State.CURRENT, "acc", run, coverage, drills), List.of());
+                new ProjectReview.Verification(ProjectReview.State.CURRENT, "acc", run, coverage, drills), List.of(), null);
         return engine.evaluate(review);
     }
 
     private static ProjectReport report(String id, ProjectScore score, ProjectFeedback.NextStep... steps) {
         var feedback = new ProjectFeedback("project-reviewer", ProjectFeedback.Mode.DEMO, "demo",
-                ProjectFeedback.Status.GENERATED, score, "原文", List.of(), List.of(steps));
+                ProjectFeedback.Status.GENERATED, score, "原文", List.of(), List.of(steps), null);
         return new ProjectReport(id, 7, Instant.EPOCH, 1, feedback);
     }
 

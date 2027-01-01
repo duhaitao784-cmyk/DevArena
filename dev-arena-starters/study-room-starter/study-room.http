@@ -7,7 +7,7 @@ GET {{base}}/manifest
 
 > {%
     client.assert(response.status === 200 && response.body.scenarioId === "study-room", "请先启动学员应用");
-    client.assert(response.body.applicationVersion === "1.3.2", "请确认连接的是实战模板");
+    client.assert(response.body.applicationVersion === "1.3.3", "请确认连接的是实战模板");
     const selfTest = response.body.bookingWindow;
     client.assert(selfTest && selfTest.suiteVersion === "2" && Object.keys(selfTest.results).length === 8,
         "请确认当前模板包含 8 项预约窗口自测");

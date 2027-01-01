@@ -58,9 +58,9 @@ class ReviewPlanTest {
                                         AcceptanceSummary checks, Coverage coverage, Incidents drills) {
         var current = new Verification(checks == null ? State.STALE : State.CURRENT, "acc", checks, coverage, drills);
         var review = new ProjectReview(PROJECT, turns, ExecutionSummary.from(List.of()), requirements, changes,
-                new ProjectReview.History(1, drills.runCount(), 0, 0), current, List.of());
+                new ProjectReview.History(1, drills.runCount(), 0, 0), current, List.of(), null);
         var score = engine.evaluate(review);
-        var result = ReviewPlan.prepare(score, Mode.DEMO);
+        var result = ReviewPlan.prepare(score, Mode.DEMO, null);
         assertThat(result.assessment()).isSameAs(score);
         assertThat(result.strengths()).hasSizeLessThanOrEqualTo(2).extracting(Strength::metric).doesNotHaveDuplicates();
         assertThat(result.nextSteps()).hasSizeLessThanOrEqualTo(3).extracting(NextStep::metric).doesNotHaveDuplicates();

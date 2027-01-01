@@ -18,7 +18,7 @@ import { localTime } from '../projects'
 import CleanupReceipt from './CleanupReceipt.vue'
 
 const props = defineProps<{
-  task: ClientTask
+  task?: ClientTask
   latest: Delivery
   disabled: boolean
   temporary?: boolean
@@ -50,7 +50,7 @@ watch(
 onBeforeUnmount(() => controller?.abort())
 
 async function previous() {
-  if (loading.value || current.value.attempt <= 1) return
+  if (!props.task || loading.value || current.value.attempt <= 1) return
   error.value = ''
   if (index.value === older.value.length) {
     const next = new AbortController()
@@ -90,7 +90,7 @@ function download() {
       <time :datetime="current.completedAt ?? current.startedAt">{{
         localTime(current.completedAt ?? current.startedAt)
       }}</time>
-      <div v-if="latest.attempt > 1 && !temporary" class="pager">
+      <div v-if="task && latest.attempt > 1 && !temporary" class="pager">
         <button
           class="link-btn"
           :disabled="loading || disabled || current.attempt <= 1"
@@ -146,7 +146,7 @@ function download() {
         <p class="sample">
           旧单样本 ·
           <template v-if="inspection.existingOrder"
-            >第 {{ task.fromDays }} 天，回查与重放{{
+            >第 {{ current.fromDays }} 天，回查与重放{{
               outcomes[inspection.existingOrder]
             }}。来自应用的独立自测。</template
           >

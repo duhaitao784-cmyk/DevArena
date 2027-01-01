@@ -6,6 +6,7 @@ import { displayPoints as show, itemLabels, type Metric } from '../projectScore'
 import { downloadFeedback, practiceLink, reportMark } from '../projectFeedback'
 import { eventDay, eventTime, type ReviewVisit } from '../projectReview'
 import FeedbackSteps from './FeedbackSteps.vue'
+import DeliveryPerformance from './DeliveryPerformance.vue'
 import CopyCode from './CopyCode.vue'
 
 const props = defineProps<{
@@ -59,6 +60,21 @@ function open({ to }: ReturnType<typeof practiceLink>) {
       <p>{{ feedback.summary }}</p>
     </div>
 
+    <section v-if="feedback.delivery" class="coaching" aria-label="交付练习建议">
+      <h3><FileCheck2 :size="18" />交付练习 · {{ feedback.delivery.goal }}</h3>
+      <p v-if="!feedback.summary.includes(feedback.delivery.evidence)">
+        {{ feedback.delivery.evidence }}
+      </p>
+      <p><strong>下一步</strong>　{{ feedback.delivery.action }}</p>
+      <p><strong>如何验证</strong>　{{ feedback.delivery.verify }}</p>
+      <p class="question">{{ feedback.delivery.question }}</p>
+      <DeliveryPerformance
+        :data="feedback.delivery.performance"
+        snapshot
+        :temporary="temporary"
+        @visit="emit('visit', $event)"
+      />
+    </section>
     <FeedbackSteps
       :feedback="feedback"
       :temporary="temporary"
@@ -123,6 +139,25 @@ function open({ to }: ReturnType<typeof practiceLink>) {
   </article>
 </template>
 <style scoped>
+.coaching {
+  margin: 0 0 22px;
+}
+.coaching h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+.coaching p {
+  margin-top: 5px;
+}
+.coaching .question {
+  color: var(--primary-text);
+  background: var(--primary-soft);
+  padding: 9px 12px;
+  border-radius: 8px;
+  margin: 10px 0 18px;
+}
 .feedback-report {
   font-size: 14px;
   line-height: 1.75;

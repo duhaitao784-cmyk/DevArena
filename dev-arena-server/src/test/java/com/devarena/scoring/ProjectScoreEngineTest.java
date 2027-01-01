@@ -59,7 +59,7 @@ class ProjectScoreEngineTest {
                                          AcceptanceSummary acceptance, Coverage coverage, Incidents drills) {
         var review = new ProjectReview(PROJECT, turns, null, requirements, changes,
                 new ProjectReview.History(1, drills.runCount(), 0, 0),
-                new Verification(ProjectReview.State.CURRENT, "acc", acceptance, coverage, drills), List.of());
+                new Verification(ProjectReview.State.CURRENT, "acc", acceptance, coverage, drills), List.of(), null);
         var result = engine.evaluate(review);
         assertThat(engine.evaluate(review)).isEqualTo(result);
         assertThat(result.rulesVersion()).isEqualTo(engine.rules().version());

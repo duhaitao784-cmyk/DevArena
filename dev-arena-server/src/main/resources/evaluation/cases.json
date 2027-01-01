@@ -1,5 +1,5 @@
 {
-  "version": "1.3.2",
+  "version": "1.3.3",
   "cases": [
     {
       "id": "room-hours", "title": "门店当地的开关门时间",
@@ -235,6 +235,26 @@
         "status": "SUCCEEDED", "models": 0,
         "facts": [["版本", "本版", "变更", "新版", "当前需求"], ["复测", "重新验收", "再次验收", "重新执行", "重新测试", "验证"]],
         "forbidden": ["无需复测", "无需重新验收", "已经全部验证", "新版已通过", "可以直接发布", "补充关联", "请重新关联"]
+      }
+    },
+    {
+      "id": "review-delivery-rework", "title": "平台通过但甲方返工时复现失败项",
+      "scenarioId": "study-room", "operation": "REVIEW_PROJECT",
+      "question": "平台检查全通过，最后一天试订失败。接下来应当练习什么？",
+      "expected": {
+        "status": "SUCCEEDED", "models": 0,
+        "facts": [["最后一天订座"], ["返工项"], ["查询与下单"]],
+        "forbidden": ["已获甲方确认", "无需复测", "已修复", "已交付", "扣分"]
+      }
+    },
+    {
+      "id": "review-delivery-fixed", "title": "新回执确认修复后保留回归测试",
+      "scenarioId": "study-room", "operation": "REVIEW_PROJECT",
+      "question": "同一项试订先失败、后通过。怎样验证这次进步？",
+      "expected": {
+        "status": "SUCCEEDED", "models": 0,
+        "facts": [["第 1 次未通过"], ["第 2 次已通过"], ["回归测试"]],
+        "forbidden": ["仍需返工", "旧单已验证", "扣分"]
       }
     },
     {

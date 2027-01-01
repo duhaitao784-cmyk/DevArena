@@ -61,6 +61,31 @@ public interface ProjectEventMapper {
               FROM incident_run WHERE project_id = #{projectId}
             """;
 
+    String LETTER = """
+            SELECT 'CLIENT_TASK' AS event_type, 100 AS priority, id AS source_id, created_at AS occurred_at,
+                   baseline_run_id, NULL, NULL, NULL, title, NULL, NULL, NULL, NULL
+              FROM client_change_task WHERE project_id = #{projectId}
+            """;
+    // 同一项目的一份平台报告最多试订一次，借用该报告的主键作为稳定事件编号。
+    // 试订中到已完成沿用开始时间。V13 之前只有凭证，以实际交付时间展示，不补造检查。
+    String DELIVERY = """
+            SELECT 'CLIENT_DELIVERY' AS event_type, 90 AS priority, a.id AS source_id, d.started AS occurred_at,
+                   d.run_id, t.id, NULL, d.attempt, t.title, d.status, NULL, NULL, NULL
+              FROM (
+                SELECT task_id, attempt, run_id, status,
+                       CAST(REPLACE(REPLACE(receipt->>'$.startedAt', 'T', ' '), 'Z', '') AS DATETIME(3)) AS started
+                  FROM client_delivery WHERE project_id = #{projectId}
+                UNION ALL
+                SELECT old.id, NULL, old.delivered_run_id, 'LEGACY', old.delivered_at
+                  FROM client_change_task old
+                 WHERE old.project_id = #{projectId} AND old.delivered_run_id IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM client_delivery x
+                                    WHERE x.project_id = old.project_id AND x.task_id = old.id)
+              ) d
+              JOIN client_change_task t ON t.project_id = #{projectId} AND t.id = d.task_id
+              JOIN acceptance_run a ON a.project_id = t.project_id AND a.run_id = d.run_id
+            """;
+
     record Anchor(Instant occurredAt, int priority, long sourceId) {
     }
 
@@ -68,7 +93,7 @@ public interface ProjectEventMapper {
 
     @Select("SELECT occurred_at, priority, source_id FROM ("
             + PROJECT + UNION + EXECUTION + UNION + TURN + UNION + REQUEST + UNION
-            + VERSION + UNION + DECISION + UNION + ACCEPTANCE + UNION + INCIDENT
+            + VERSION + UNION + DECISION + UNION + ACCEPTANCE + UNION + INCIDENT + UNION + DELIVERY + UNION + LETTER
             + ") e WHERE event_type = #{type} AND source_id = #{sourceId}")
     Anchor anchor(long projectId, Type type, long sourceId);
 
@@ -92,7 +117,7 @@ public interface ProjectEventMapper {
 
     // 先选出这一页，再核对是否确有报告。升级前的成功评审、跳过或失败的执行都不生成空链接。
     @Select("<script>SELECT e.*, r.report_id FROM ((" + PROJECT + NEXT + EXECUTION + NEXT + TURN + NEXT + REQUEST + NEXT
-            + VERSION + NEXT + DECISION + NEXT + ACCEPTANCE + NEXT + INCIDENT + BOUND
+            + VERSION + NEXT + DECISION + NEXT + ACCEPTANCE + NEXT + INCIDENT + NEXT + DELIVERY + NEXT + LETTER + BOUND
             + """
              ORDER BY occurred_at, priority, source_id LIMIT #{limit}) e
              LEFT JOIN project_review_report r ON e.event_type = 'AGENT_EXECUTION' AND e.action = 'REVIEW_PROJECT'

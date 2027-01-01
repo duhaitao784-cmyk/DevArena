@@ -89,8 +89,9 @@ final class EvaluationGrader {
                     "核对所属项目、引用版本、记录原文和工具回执"));
         }
         if (item.operation() == Operation.REVIEW_PROJECT) {
-            checks.add(new Check("REVIEW_EVIDENCE", EvaluationReview.valid(output.feedback()),
-                    "新版本仍待评，建议须指向当前需求覆盖记录"));
+            checks.add(new Check("REVIEW_EVIDENCE", EvaluationReview.valid(item.id(), output.feedback()),
+                    EvaluationReview.isDelivery(item.id()) ? "核对甲方返工与修复依据，保持原有评分"
+                            : "新版本仍待评，建议须指向当前需求覆盖记录"));
         }
         return new Result(item.id(), item.title(), item.scenarioId(), item.operation(),
                 checks.stream().allMatch(Check::passed), info.status(), info.errorCode(), info.durationMs(),

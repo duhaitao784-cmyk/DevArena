@@ -17,7 +17,7 @@ class ReviewerExchangeTest {
             ProjectFeedback.Status.GENERATED, null, "本地概要",
             List.of(new Strength(Metric.TURN_ANALYSIS, "采访依据", "/review", "本地说明")),
             List.of(new NextStep(1, Metric.REQUIREMENT_REVIEW, "草稿依据", "/requirements", "审核草稿", "本地建议", "本地验证"),
-                    new NextStep(2, Metric.CHANGE_RESOLUTION, "变更依据", "/change-requests", "核对变更", "本地建议", "本地验证")));
+                    new NextStep(2, Metric.CHANGE_RESOLUTION, "变更依据", "/change-requests", "核对变更", "本地建议", "本地验证")), null);
     private static final String ANSWER = """
             {"summary":"采访已经分析，先审核待处理的草稿。",
              "strengths":[{"metric":"TURN_ANALYSIS","comment":"可以沿原话核对采访内容。"}],

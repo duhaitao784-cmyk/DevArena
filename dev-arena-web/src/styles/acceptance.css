@@ -71,7 +71,7 @@
   color: var(--success);
   background: var(--success-soft);
 }
-:is(.acceptance, .acceptance-sheet) .ac-tag:is(.FAILED, .REGRESSED) {
+:is(.acceptance, .acceptance-sheet) .ac-tag:is(.FAILED, .REGRESSED, .REWORK) {
   color: var(--fail-text);
   background: var(--fail-soft);
 }

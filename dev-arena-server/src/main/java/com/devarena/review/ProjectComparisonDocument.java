@@ -36,6 +36,13 @@ final class ProjectComparisonDocument {
             text.append("- ").append(plain(note)).append('\n');
         }
 
+        if (comparison.from().delivery() != null || comparison.to().delivery() != null) {
+            text.append("\n## 甲方交付表现\n\n仅对照两次评审时保存的记录，交付表现不计入总分。")
+                    .append("首次和最终通过均按有明确业务结论的来信统计。\n\n");
+            delivery(text, "前", comparison.from());
+            delivery(text, "后", comparison.to());
+        }
+
         text.append("\n## 维度分值\n\n")
                 .append("分值为折算前的原始分。变化量按后一份减前一份计算。\n\n")
                 .append("| 维度 | 前次已得 / 适用 | 后次已得 / 适用 | 已得变化 | 失分变化 | 待评变化 |\n")
@@ -65,6 +72,31 @@ final class ProjectComparisonDocument {
                 .append("- 前一份　").append(plain(comparison.from().source())).append('\n')
                 .append("- 后一份　").append(plain(comparison.to().source())).append('\n');
         return text.toString();
+    }
+
+    private static void delivery(StringBuilder text, String label, Snapshot snapshot) {
+        text.append("### ").append(label).append("一份\n\n");
+        var advice = snapshot.delivery();
+        if (advice == null) {
+            text.append("这份评审未保存交付快照。\n\n");
+            return;
+        }
+        var t = advice.performance().totals();
+        text.append("收到 ").append(t.received()).append(" 封来信，已交付 ").append(t.delivered())
+                .append(" 封，其中旧版凭证 ").append(t.legacy()).append(" 封。专项试订 ").append(t.attempts())
+                .append(" 次，返工 ").append(t.rework()).append(" 次，待核实 ").append(t.blocked())
+                .append(" 次，验收中 ").append(t.reviewing()).append(" 次。\n\n");
+        if (t.evaluated() > 0) {
+            text.append("首次通过 ").append(t.firstPassed()).append(" / ").append(t.evaluated())
+                    .append("，最终通过 ").append(t.delivered() - t.legacy()).append(" / ").append(t.evaluated());
+            if (t.issues() > 0) {
+                text.append("，问题已解决 ").append(t.resolved()).append(" / ").append(t.issues());
+            }
+            text.append("。\n\n");
+        }
+        text.append("- ").append(plain(advice.evidence())).append("\n- **").append(plain(advice.goal()))
+                .append("**　").append(plain(advice.action())).append("\n- ").append(plain(advice.verify()))
+                .append("\n- ").append(plain(advice.question())).append("\n\n");
     }
 
     private static void highlight(StringBuilder text, ProjectReportComparison comparison, String title, List<Metric> ids) {

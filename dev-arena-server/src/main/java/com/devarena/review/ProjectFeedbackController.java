@@ -64,7 +64,8 @@ public class ProjectFeedbackController {
             var review = reviews.review(projectId);
             trace.bind(projectId, null, null);
             var activity = trace.begin(ProjectReviewerAgent.ROLE, Operation.REVIEW_PROJECT);
-            var feedback = reviewer.execute(new ProjectReviewerAgent.Context(engine.evaluate(review), mode), activity);
+            var feedback = reviewer.execute(
+                    new ProjectReviewerAgent.Context(engine.evaluate(review), mode, review.delivery()), activity);
             if (feedback.status() == ProjectFeedback.Status.GENERATED) {
                 reports.append(trace.id(), feedback);
                 response.setHeader("X-Report-Id", trace.id());

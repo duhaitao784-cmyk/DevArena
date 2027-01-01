@@ -4,6 +4,7 @@ import { incidentConclusion, reviewLabels } from '../incidentReview'
 import { verificationLabels, type EventType, type ReviewVisit, type TurnRef } from '../projectReview'
 import { parseSummary } from './acceptance'
 import { isObject, member, requiredText } from './catalog'
+import { parsePerformance } from './deliveryPerformance'
 import { request } from './http'
 import { nonNegative, parseProject, positive, rows, type Project } from './projects'
 
@@ -262,6 +263,9 @@ export function parseProjectReview(raw: unknown, expected: Project) {
   )
     throw new Error('项目复盘统计不一致')
   const findings = parseFindings(data.findings, project.id, checks)
+  const delivery = parsePerformance(data.delivery, project)
+  if (delivery && delivery.totals.attempts + delivery.totals.legacy > history.acceptanceRuns)
+    throw new Error('试订次数超过可用验收报告数')
   return {
     project,
     interviews,
@@ -271,6 +275,7 @@ export function parseProjectReview(raw: unknown, expected: Project) {
     history,
     verification: checks,
     findings,
+    delivery,
   }
 }
 export type ProjectReview = ReturnType<typeof parseProjectReview>

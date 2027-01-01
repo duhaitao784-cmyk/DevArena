@@ -1,5 +1,6 @@
 // @ts-check
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { expect } from '@playwright/test'
 
 /**
@@ -84,9 +85,63 @@ export async function exerciseDelivery(page, deploy) {
       await expect(dialog).toHaveCount(0)
       await click('查看甲方反馈')
       await expect(proof).toContainText('第 2 次交付')
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
     }
+    await reviewAttempt(page, fixed)
   }
   return new URL(page.url())
+}
+
+/** @param {import('@playwright/test').Page} page @param {boolean} fixed */
+async function reviewAttempt(page, fixed) {
+  const click = (/** @type {string} */ name) => page.getByRole('button', { name, exact: true }).click()
+  const previous = page.url()
+  await click('项目复盘')
+  const stats = page.getByRole('region', { name: '甲方交付表现' })
+  await expect(stats).toContainText('首次通过率0%')
+  await expect(stats).toContainText(fixed ? '最终通过率100%' : '最终通过率0%')
+  await expect(stats).toContainText(fixed ? '第 2 次已通过' : '尚无通过证据')
+  await click('第 1 次未通过')
+  const modal = page.getByRole('dialog', { name: '核对交付回执' })
+  await expect(modal).toContainText('OUTSIDE_BOOKING_WINDOW')
+  await page.keyboard.press('Escape')
+  await expect(modal).toHaveCount(0)
+  if (fixed) {
+    await click('交付时间线')
+    const detail = page.getByRole('region', { name: '事件详情' })
+    await expect(detail).toContainText('OUTSIDE_BOOKING_WINDOW')
+    await page
+      .getByRole('region', { name: '事件列表' })
+      .getByRole('button', { name: /第 2 次交付/ })
+      .click()
+    await expect(detail).toContainText('王经理 · 验收通过')
+  }
+  await click('AI 评审')
+  await click('发起评审')
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/review/feedback')),
+    click('生成本地评审'),
+  ])
+  const report = await response.json()
+  assert.equal(report.mode, 'DEMO')
+  assert.equal(report.delivery.performance.totals.resolved, Number(fixed))
+  await expect(page).toHaveURL(/reportId=/)
+  const advice = page.getByRole('region', { name: '交付练习建议' })
+  await expect(advice).toContainText(fixed ? '把返工项补成回归测试' : '复现并修复返工项')
+  await expect(advice).toContainText('第 10 天同一空位')
+  console.log('本地评审', report.delivery.evidence, report.delivery.goal)
+  if (fixed) {
+    await click('评审对比')
+    const pair = page.getByRole('region', { name: '交付表现对比' })
+    await expect(pair).toContainText('复现并修复返工项')
+    await expect(pair).toContainText('把返工项补成回归测试')
+    const [file] = await Promise.all([page.waitForEvent('download'), click('导出 Markdown')])
+    const document = await readFile(await file.path(), 'utf8')
+    assert(document.includes('问题已解决 0 / 1') && document.includes('问题已解决 1 / 1'))
+  }
+  await page.goto(previous)
+  await expect(page.getByRole('button', { name: '检查连接', exact: true })).toBeVisible()
 }
 
 /** @param {import('@playwright/test').Page} page */
@@ -100,4 +155,14 @@ export async function checkDeliveryHistory(page) {
   await proof.getByRole('button', { name: '上一次' }).click()
   await expect(proof).toContainText('第 1 次交付')
   await expect(proof).toContainText('OUTSIDE_BOOKING_WINDOW')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  const click = (/** @type {string} */ name) => page.getByRole('button', { name, exact: true }).click()
+  await click('项目复盘')
+  await expect(page.getByRole('region', { name: '甲方交付表现' })).toContainText('第 2 次已通过')
+  await click('评审对比')
+  const pair = page.getByRole('region', { name: '交付表现对比' })
+  await expect(pair).toContainText('把返工项补成回归测试')
+  await pair.getByRole('button', { name: '回看前一次评审' }).click()
+  await expect(page.getByRole('region', { name: '交付练习建议' })).toContainText('复现并修复返工项')
 }

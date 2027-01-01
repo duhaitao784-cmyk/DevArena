@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
+import com.devarena.agent.reviewer.DeliveryAdvice;
 import com.devarena.agent.reviewer.ProjectFeedback.Mode;
 import com.devarena.agent.reviewer.ProjectFeedback.NextStep;
 import com.devarena.scoring.ProjectScore.Counts;
@@ -30,13 +31,13 @@ public record ProjectReportComparison(long projectId, String scenarioId, int sce
 
     public record Snapshot(String reportId, Instant createdAt, String source, Mode mode, String provider,
                            Status status, BigDecimal score, Range range, Points points,
-                           ProjectReview.Verification verification) {
+                           ProjectReview.Verification verification, DeliveryAdvice delivery) {
         static Snapshot of(ProjectReport report) {
             var feedback = report.feedback();
             var score = feedback.assessment();
             return new Snapshot(report.reportId(), report.createdAt(), ProjectReport.path(report.projectId(), report.reportId()),
                     feedback.mode(), feedback.provider(), score.status(), score.score(), score.range(),
-                    score.points(), score.verification());
+                    score.points(), score.verification(), feedback.delivery());
         }
     }
 

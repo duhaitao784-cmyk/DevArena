@@ -6,7 +6,7 @@
 GET {{baseUrl}}/evaluations/cases
 
 > {%
-    client.assert(response.status === 200 && response.body.length === 26, "请确认后端已加载 26 个固定用例");
+    client.assert(response.status === 200 && response.body.length === 28, "请确认后端已加载 28 个固定用例");
     client.assert(response.body.every(item => !item.expected && !item.reply), "目录应仅包含公开字段");
 %}
 
@@ -19,7 +19,7 @@ Content-Type: application/json
 > {%
     const report = response.body;
     client.assert(response.status === 200 && report.provider === "demo", "应使用本地演示模型");
-    client.assert(report.total === 26 && report.failed === 0 && report.passRate === 100,
+    client.assert(report.total === 28 && report.failed === 0 && report.passRate === 100,
         "检查 results 中 passed 为 false 的用例，并核对当前场景与预算");
     client.assert(report.reportedCalls === 0 && report.totalTokens === null, "本地演示不报告 Token");
 %}
@@ -103,4 +103,16 @@ Content-Type: application/json
     const result = response.body.results[0];
     client.assert(response.status === 200 && result.operation === "REVIEW_DELIVERY" && result.passed, "请核对王经理的返工反馈");
     client.assert(result.modelCalls === 0 && result.tools.length === 0, "本地反馈无需外部调用");
+%}
+
+### 9. 两份报告计分依据相同，甲方回执由返工转为通过
+POST {{baseUrl}}/evaluations/run
+Content-Type: application/json
+
+{"caseId":"review-delivery-fixed"}
+
+> {%
+    const result = response.body.results[0];
+    client.assert(response.status === 200 && result.passed && result.modelCalls === 0, "修复后应保留回归练习，原有分数不变");
+    client.assert(result.checks.some(check => check.code === "REVIEW_EVIDENCE" && check.passed), "应核对修复前后的交付证据");
 %}

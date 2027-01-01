@@ -2,6 +2,8 @@ import { executionLabels, operationLabels, type TurnRef } from '../projectReview
 import { getRun } from './acceptance'
 import { member, requiredText } from './catalog'
 import { getChange } from './changes'
+import { listClientTasks } from './clientTasks'
+import { getDelivery } from './deliveries'
 import { ApiError, request } from './http'
 import { getIncident } from './incidents'
 import type { ProjectEvent } from './projectEvents'
@@ -117,6 +119,33 @@ export async function eventEvidence(project: Project, event: ProjectEvent, signa
   check(project.id === event.projectId)
   const root = '/projects/' + positive(project.id)
   switch (event.type) {
+    case 'CLIENT_TASK':
+    case 'CLIENT_DELIVERY': {
+      const letters = await listClientTasks(project.id, signal)
+      const task = letters.find((t) => t.id === event.details.taskId)
+      if (!task) throw new ApiError('SOURCE_MISMATCH', '当前项目中找不到这封来信。')
+      if (event.type === 'CLIENT_TASK') {
+        check(sameTime(task.createdAt, event) && task.baselineRunId === event.details.baselineRunId)
+        return { type: event.type, task }
+      }
+      const { attempt, runId } = event.details
+      if (!attempt) {
+        check(
+          !task.lastDelivery &&
+            task.stage === 'DELIVERED' &&
+            task.deliveryRunId === runId &&
+            sameTime(task.deliveredAt ?? null, event),
+        )
+        return { type: event.type, task, receipt: null, runId }
+      }
+      const receipt = await getDelivery(task, attempt, runId, signal)
+      // 事件列表加载后，同一次试订可能刚好完成。已有结论的回执仍须严格一致。
+      check(
+        (event.status === 'REVIEWING' || receipt.status === event.status) &&
+          sameTime(receipt.startedAt, event),
+      )
+      return { type: event.type, task, receipt, runId }
+    }
     case 'PROJECT_CREATED':
       check(sameTime(project.createdAt, event))
       return { type: event.type, project }

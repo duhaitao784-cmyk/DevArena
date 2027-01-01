@@ -1,6 +1,7 @@
 import { runKey } from '../acceptance'
 import { evidenceTarget, owners, type Metric } from '../projectScore'
 import { member, requiredText } from './catalog'
+import { parseDeliveryAdvice } from './deliveryPerformance'
 import { ApiError, request } from './http'
 import { record, reviewId } from './projectReview'
 import { parseProjectScore, rulesVersion, type ProjectScore } from './projectScore'
@@ -144,6 +145,8 @@ export function parseFeedback(raw: unknown, project: Project, expectedMode?: Rev
     strengths.length <= 2 && new Set(strengths.map((s) => owners[s.metric])).size === strengths.length,
   )
   check(generated || !strengths.length)
+  const delivery = parseDeliveryAdvice(d.delivery, project)
+  check(generated || !delivery)
   return {
     agentId: d.agentId,
     mode,
@@ -151,6 +154,7 @@ export function parseFeedback(raw: unknown, project: Project, expectedMode?: Rev
     status,
     assessment,
     summary: requiredText(d.summary),
+    delivery,
     strengths,
     nextSteps,
   }

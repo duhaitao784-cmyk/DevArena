@@ -6,6 +6,7 @@ import java.util.List;
 import com.devarena.acceptance.AcceptanceSummary;
 import com.devarena.acceptance.CoverageReport;
 import com.devarena.acceptance.CoverageService;
+import com.devarena.clienttask.DeliveryReview;
 import com.devarena.execution.model.ExecutionSummary;
 import com.devarena.incident.IncidentReview;
 import com.devarena.project.vo.ProjectResponse;
@@ -13,7 +14,7 @@ import com.devarena.project.vo.ProjectResponse;
 /** 项目全程的统计和当前可采用的验证结果分开呈现。各项均可通过已有接口回查。 */
 public record ProjectReview(ProjectResponse project, Interviews interviews, ExecutionSummary executions,
                             Requirements requirements, Changes changes, History history,
-                            Verification verification, List<ReviewFinding> findings) {
+                            Verification verification, List<ReviewFinding> findings, DeliveryReview delivery) {
 
     public record Interviews(long conversations, long turns, long analyzed, long pending) {
     }

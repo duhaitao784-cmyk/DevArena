@@ -178,6 +178,7 @@ test('真实评审单独确认，取消后默认回到本地，执行中禁止�
   await open(page, true)
   await expect(dialog(page)).toContainText('可能计费')
   await expect(dialog(page)).toContainText('不发送项目名')
+  await expect(dialog(page)).toContainText('交付汇总与备选复盘问题')
   await button(page, '取消').click()
   await expect(dialog(page)).toHaveCount(0)
   expect(writes).toHaveLength(0)

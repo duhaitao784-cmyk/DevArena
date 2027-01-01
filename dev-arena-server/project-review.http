@@ -188,6 +188,8 @@ GET {{baseUrl}}/projects/{{prProject}}/review
     const r = response.body;
     client.assert(response.status === 200 && r.verification.coverage.notRun === 1 && r.verification.coverage.coverageRate === 100, "覆盖率与实际执行结果要分别核对");
     client.assert(r.findings.some(f => f.code === "RETEST_REQUIREMENTS"), "应提示重新验收");
+    client.assert(r.delivery.totals.received === 1 && r.delivery.totals.attempts === 0, "收到来信不会自动交付");
+    client.assert(r.delivery.totals.firstPassRate === null && r.delivery.totals.acceptanceRate === null, "尚未试订不记零分");
 %}
 
 ### 18. 时间线第一页。保存最后一个事件编号
@@ -200,11 +202,12 @@ GET {{baseUrl}}/projects/{{prProject}}/review/events?limit=5
 %}
 
 ### 19. 从上一页末尾继续读取
-GET {{baseUrl}}/projects/{{prProject}}/review/events?limit=5&after={{prAfter}}
+GET {{baseUrl}}/projects/{{prProject}}/review/events?limit=6&after={{prAfter}}
 
 > {%
     const r = response.body;
-    client.assert(response.status === 200 && r.events.length === 5 && r.nextAfter === null, "独立演示应有 10 个事件");
+    client.assert(response.status === 200 && r.events.length === 6 && r.nextAfter === null, "独立演示应有 11 个事件");
+    client.assert(r.events.some(e => e.type === "CLIENT_TASK" && e.details.baselineRunId), "验收通过后应收到甲方来信");
     client.assert(!r.events.some(e => e.eventId === client.global.get("prAfter")), "上一页末项不能重复");
 %}
 

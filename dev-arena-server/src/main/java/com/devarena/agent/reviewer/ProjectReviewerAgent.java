@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import com.devarena.agent.core.Agent;
 import com.devarena.agent.core.AgentRole;
+import com.devarena.clienttask.DeliveryReview;
 import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
 import com.devarena.execution.model.AgentActivity;
@@ -28,10 +29,10 @@ import org.springframework.stereotype.Component;
 public class ProjectReviewerAgent implements Agent<ProjectReviewerAgent.Context, ProjectFeedback> {
 
     public static final AgentRole<ProjectReviewerAgent> ROLE = new AgentRole<>(ProjectReviewerAgent.class,
-            new AgentRole.Info("project-reviewer", "项目评审员", "根据已核实的评分依据解释项目表现，提出可验证的练习建议",
+            new AgentRole.Info("project-reviewer", "项目评审员", "根据评分依据和甲方交付回执解释项目表现，提出可验证的练习建议",
                     List.of("REVIEW_PROJECT")));
 
-    public record Context(ProjectScore score, ProjectFeedback.Mode mode) {
+    public record Context(ProjectScore score, ProjectFeedback.Mode mode, DeliveryReview delivery) {
     }
 
     private final ChatModel model;
@@ -53,7 +54,7 @@ public class ProjectReviewerAgent implements Agent<ProjectReviewerAgent.Context,
 
     @Override
     public ProjectFeedback execute(Context context, AgentActivity activity) {
-        var plan = ReviewPlan.prepare(context.score(), context.mode());
+        var plan = ReviewPlan.prepare(context.score(), context.mode(), context.delivery());
         activity.checkTime();
         if (plan.status() == ProjectFeedback.Status.SKIPPED) {
             activity.skip();

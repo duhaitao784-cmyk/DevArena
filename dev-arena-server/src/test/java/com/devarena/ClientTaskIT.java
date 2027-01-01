@@ -164,6 +164,11 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         execute();
         assertThat(list().size()).isEqualTo(3);
         assertThat(list().valueStream().allMatch(row -> "DELIVERED".equals(row.get("stage").asString()))).isTrue();
+        var totals = read(root + "/review").at("/delivery/totals");
+        assertThat(totals.get("delivered").asInt()).isEqualTo(3);
+        assertThat(totals.get("firstPassRate").asDouble()).isEqualTo(100);
+        assertThat(totals.get("acceptanceRate").asDouble()).isEqualTo(100);
+        assertThat(totals.get("samplesPassed").asInt()).isZero();
     }
 
     @Test
@@ -416,6 +421,127 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
     }
 
     @Test
+    void reviewsRepeatedReworkAndKeepsBothSnapshotsIndependentOfCurrentProgressAndScore() throws Exception {
+        String path = ready(7);
+        String review = root + "/review";
+        String reports = review + "/reports";
+        var score = read(review + "/score");
+        String first = latest("READY").get("deliveryRunId").asString();
+        var trial = send(post(path + "/deliver").content(receipt(first)), 200).get("lastDelivery");
+        assertThat(read(review + "/score")).isEqualTo(score);
+        String second = execute().get("runId").asString();
+        send(post(path + "/deliver").content(receipt(second)), 200);
+        int calls = app.calls();
+        var performance = read(review).get("delivery");
+        assertThat(performance.at("/totals/rework").asInt()).isEqualTo(2);
+        assertThat(performance.at("/totals/issues").asInt()).isOne();
+        assertThat(performance.at("/totals/firstPassRate").asDouble()).isZero();
+        assertThat(performance.at("/tasks/0/issues/0/failed/runId").asString()).isEqualTo(second);
+        assertThat(performance.at("/tasks/0/issues/0/fixed").isNull()).isTrue();
+        assertThat(performance.toString()).doesNotContain("guest-", "reservationId", "customerId", "seatId", "feedback", "inspection");
+        var early = send(post(review + "/feedback").content("{}"), 200);
+        assertThat(early.at("/delivery/performance")).isEqualTo(performance);
+        assertThat(early.at("/delivery/action").asString()).contains("第 10 天", "查询", "下单");
+        assertThat(early.at("/summary").asString()).contains("返工", "最后一天订座");
+        var from = read(reports + "/latest");
+        assertThat(from.get("feedback")).isEqualTo(early);
+        assertThat(app.calls()).isEqualTo(calls);
+
+        implement(10);
+        String latestRun = execute().get("runId").asString();
+        var readyAgain = send(post(review + "/feedback").content("{}"), 200);
+        assertThat(readyAgain.at("/delivery/goal").asString()).contains("重新交付");
+        assertThat(readyAgain.at("/delivery/performance/totals/resolved").asInt()).isZero();
+        send(post(path + "/deliver").content(receipt(latestRun)), 200);
+        calls = app.calls();
+        var done = send(post(review + "/feedback").content("{}"), 200);
+        var to = read(reports + "/latest");
+        assertThat(done.at("/delivery/performance/totals/received").asInt()).isEqualTo(2);
+        assertThat(done.at("/delivery/performance/totals/evaluated").asInt()).isOne();
+        assertThat(done.at("/delivery/performance/totals/resolved").asInt()).isOne();
+        assertThat(done.at("/delivery/performance/totals/acceptanceRate").asDouble()).isEqualTo(100);
+        assertThat(done.at("/delivery/performance/tasks/1/issues/0/fixed/runId").asString()).isEqualTo(latestRun);
+        assertThat(done.at("/delivery/goal").asString()).contains("回归测试");
+        assertThat(done.at("/delivery/evidence").asString()).contains("第 2 次未通过", "第 3 次已通过");
+        String before = from.get("reportId").asString();
+        String after = to.get("reportId").asString();
+        assertThat(read(reports + "/" + before)).isEqualTo(from);
+        var comparison = read(reports + "/compare?fromReportId=" + before + "&toReportId=" + after);
+        assertThat(comparison.at("/from/delivery")).isEqualTo(early.get("delivery"));
+        assertThat(comparison.at("/to/delivery")).isEqualTo(done.get("delivery"));
+        assertThat(read(path + "/deliveries/1")).isEqualTo(trial);
+        assertThat(app.calls()).isEqualTo(calls);
+    }
+
+    @Test
+    void oldReportsStayIndependentAndInconsistentDeliverySnapshotsAreRejected() throws Exception {
+        var path = ready(7);
+        var reports = root + "/review/reports";
+        send(post(root + "/review/feedback").content("{}"), 200);
+        String before = read(reports + "/latest").get("reportId").asString();
+        // 模拟 V1.3.2 的格式 1 快照。升级后再产生交付记录，旧评审仍然没有这一项。
+        jdbc.update("""
+                UPDATE project_review_report SET feedback = JSON_REMOVE(feedback, '$.delivery'),
+                       checksum = UNHEX(SHA2(CONCAT(report_id, feedback), 256))
+                 WHERE project_id = ? AND report_id = ?
+                """, project, before);
+        send(post(path + "/deliver").content(receipt(latest("READY").get("deliveryRunId").asString())), 200);
+        send(post(root + "/review/feedback").content("{}"), 200);
+        String after = read(reports + "/latest").get("reportId").asString();
+        int calls = app.calls();
+        assertThat(read(reports + "/" + before).get("feedback").has("delivery")).isFalse();
+        var comparison = read(reports + "/compare?fromReportId=" + before + "&toReportId=" + after);
+        assertThat(comparison.at("/from/delivery").isNull()).isTrue();
+        assertThat(comparison.at("/to/delivery/performance/totals/rework").asInt()).isOne();
+        jdbc.update("""
+                UPDATE project_review_report SET feedback = JSON_SET(feedback, '$.delivery.performance.totals.rework', 62),
+                       checksum = UNHEX(SHA2(CONCAT(report_id, feedback), 256))
+                 WHERE project_id = ? AND report_id = ?
+                """, project, after);
+        assertThat(send(get(reports + "/" + after), 500).path("code").asString()).isEqualTo("PROJECT_REPORT_INVALID");
+        assertThat(app.calls()).isEqualTo(calls);
+    }
+
+    @Test
+    void deliveryTimelinePagesByStableReportKeyAndAlwaysOpensTheRightReceipt() throws Exception {
+        String path = ready(7);
+        String events = root + "/review/events";
+        var letter = latest("READY");
+        var first = send(post(path + "/deliver").content(receipt(letter.get("deliveryRunId").asString())), 200);
+        implement(10);
+        var second = send(post(path + "/deliver").content(receipt(execute().get("runId").asString())), 200);
+        int calls = app.calls();
+        var letters = read(events + "?type=CLIENT_TASK").get("events");
+        assertThat(letters).hasSize(2);
+        assertThat(letters.at("/0/details/taskId")).isEqualTo(letter.get("id"));
+        assertThat(letters.at("/0/details/baselineRunId")).isEqualTo(letter.get("baselineRunId"));
+        assertThat(letters.at("/0/occurredAt")).isEqualTo(letter.get("createdAt"));
+        String url = events + "?type=CLIENT_DELIVERY&limit=1";
+        var page = read(url);
+        var cursor = page.get("nextAfter").asString();
+        var next = read(url + "&after=" + cursor);
+        assertThat(next.get("nextAfter").isNull()).isTrue();
+        for (var result : List.of(page, next)) {
+            var event = result.at("/events/0");
+            var original = result == page ? first.get("lastDelivery") : second.get("lastDelivery");
+            assertThat(event.get("occurredAt")).isEqualTo(original.get("startedAt"));
+            assertThat(event.get("status")).isEqualTo(original.get("status"));
+            assertThat(event.at("/details/runId")).isEqualTo(original.get("runId"));
+            assertThat(read(event.get("source").asString())).isEqualTo(original);
+        }
+        long other = projects.create(new CreateProjectRequest("分店", "study-room")).getId();
+        send(get("/api/v1/projects/" + other + "/review/events?after=" + cursor), 404);
+        send(get(events + "?type=CLIENT_TASK&after=" + cursor), 400);
+        send(get("/api/v1/projects/" + other + "/client-tasks/" + letter.get("id") + "/deliveries/1"), 404);
+        send(get(path + "/deliveries/3"), 404);
+        send(get(path + "/deliveries/0"), 400);
+        projects.update(project, new UpdateProjectRequest(null, Project.Status.ARCHIVED));
+        assertThat(read(url)).isEqualTo(page);
+        assertThat(read(path + "/deliveries/1")).isEqualTo(first.get("lastDelivery"));
+        assertThat(app.calls()).isEqualTo(calls);
+    }
+
+    @Test
     void anInterruptedTrialBecomesReadOnlyEvidenceAndNeverResumesWritingOnRestart() throws Exception {
         String path = ready(10);
         var task = latest("READY");
@@ -423,10 +549,14 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         int calls = app.calls();
         service.begin(project, task.get("id").asLong(), runId);
         assertThat(latest("REVIEWING").at("/lastDelivery/status").asString()).isEqualTo("REVIEWING");
+        assertThat(read(root + "/review").at("/delivery/totals/reviewing").asInt()).isOne();
         deliveries.recover();
         var recovered = latest("BLOCKED");
         assertThat(recovered.at("/lastDelivery/feedback/focus").asString()).isEqualTo("INTERRUPTED");
         assertThat(recovered.at("/lastDelivery/runId").asString()).isEqualTo(runId);
+        var pending = send(post(root + "/review/feedback").content("{}"), 200).get("delivery");
+        assertThat(pending.at("/performance/totals/firstPassRate").isNull()).isTrue();
+        assertThat(pending.get("action").asString()).contains("暂停下单");
         deliveries.recover();
         assertThat(send(post(path + "/deliver").content(receipt(runId)), 200)).isEqualTo(recovered);
         assertThat(read(path + "/deliveries")).hasSize(1);
@@ -437,6 +567,10 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         assertThat(accepted.get("stage").asString()).isEqualTo("DELIVERED");
         assertThat(accepted.at("/lastDelivery/attempt").asInt()).isEqualTo(2);
         assertThat(read(path + "/deliveries").get(1)).isEqualTo(recovered.get("lastDelivery"));
+        var totals = read(root + "/review").at("/delivery/totals");
+        assertThat(totals.get("blocked").asInt()).isOne();
+        assertThat(totals.get("firstPassRate").asDouble()).isEqualTo(100);
+        assertThat(totals.get("rework").asInt()).isZero();
     }
 
     @Test
@@ -474,6 +608,8 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
                 """, project, runId);
         int calls = app.calls();
         var failure = send(get(path + "/deliveries"), 500);
+        assertThat(send(get(root + "/review"), 500)).isEqualTo(failure);
+        assertThat(read(root + "/review/score").get("status").asString()).isNotBlank();
         assertThat(failure.get("code").asString()).isEqualTo("DELIVERY_RECEIPT_INVALID");
         assertThat(failure.toString()).doesNotContain("private-detail");
         assertThat(app.calls()).isEqualTo(calls);
@@ -517,6 +653,15 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         assertThat(historical.path("lastDelivery").isObject()).isFalse();
         assertThat(send(post(path + "/deliver").content(receipt(runId)), 200)).isEqualTo(historical);
         assertThat(read(path + "/deliveries").isEmpty()).isTrue();
+        var totals = read(root + "/review").at("/delivery/totals");
+        assertThat(totals.get("delivered").asInt()).isOne();
+        assertThat(totals.get("legacy").asInt()).isOne();
+        assertThat(totals.get("attempts").asInt()).isZero();
+        assertThat(totals.get("acceptanceRate").isNull()).isTrue();
+        var event = read(root + "/review/events?type=CLIENT_DELIVERY").at("/events/0");
+        assertThat(event.get("status").asString()).isEqualTo("LEGACY");
+        assertThat(event.at("/details/attempt").isNull()).isTrue();
+        assertThat(event.at("/details/runId").asString()).isEqualTo(runId);
         assertThat(app.calls()).isEqualTo(calls);
     }
 
@@ -552,6 +697,8 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         assertThat(noSeat.at("/feedback/focus").asString()).isEqualTo("NO_SEAT");
         assertThat(noSeat.at("/inspection/checks/0/status").asString()).isEqualTo("BLOCKED");
         assertThat(noSeat.at("/inspection/cleanup/status").asString()).isEqualTo("NOT_NEEDED");
+        assertThat(send(post(root + "/review/feedback").content("{}"), 200)
+                .at("/delivery/action").asString()).contains("空位");
 
         implement(10);
         String fresh = execute().get("runId").asString();
@@ -573,6 +720,11 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         assertThat(result.at("/inspection/cleanup/pending/0/requestId").asString()).isEqualTo("client-" + fresh + "-last");
         assertThat(send(post(path + "/deliver").content(receipt(fresh)), 200)).isEqualTo(blocked);
         assertThat(writes.get()).isOne();
+        var stats = read(root + "/review").at("/delivery/totals");
+        assertThat(stats.get("blocked").asInt()).isEqualTo(2);
+        assertThat(stats.get("cleanupReviews").asInt()).isOne();
+        assertThat(stats.get("issues").asInt()).isZero();
+        assertThat(stats.get("evaluated").asInt()).isZero();
     }
 
     @Test

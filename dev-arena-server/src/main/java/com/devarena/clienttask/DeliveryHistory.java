@@ -1,6 +1,7 @@
 package com.devarena.clienttask;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 import com.devarena.common.exception.ApiException;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -46,8 +47,39 @@ public class DeliveryHistory {
         return row == null ? null : read(row);
     }
 
+    DeliveryReceipt find(long projectId, long taskId, int attempt) {
+        var row = records.find(projectId, taskId, attempt);
+        if (row == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "DELIVERY_NOT_FOUND", "当前来信没有这次交付");
+        }
+        return read(row);
+    }
+
     List<DeliveryReceipt> history(long projectId, long taskId, int before, int limit) {
         return records.history(projectId, taskId, before, limit).stream().map(this::read).toList();
+    }
+
+    /** 复盘复用进度查询的末次回执。按顺序分批读取，不把全量试订明细写入评审快照。 */
+    void replay(ClientTask task, Consumer<DeliveryReceipt> accept) {
+        var last = task.lastDelivery();
+        if (last == null) {
+            return;
+        }
+        int after = 0;
+        while (after < last.attempt() - 1) {
+            var rows = records.earlier(task.projectId(), task.id(), after, last.attempt());
+            if (rows.isEmpty()) {
+                throw invalid();
+            }
+            for (var row : rows) {
+                if (row.attempt() != after + 1) {
+                    throw invalid();
+                }
+                accept.accept(read(row));
+                after = row.attempt();
+            }
+        }
+        accept.accept(last);
     }
 
     private DeliveryReceipt read(DeliveryMapper.Stored row) {
@@ -61,6 +93,10 @@ public class DeliveryHistory {
         } catch (JacksonException ex) {
             // 不回显损坏的 JSON。
         }
-        throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "DELIVERY_RECEIPT_INVALID", "交付回执不完整或无法读取");
+        throw invalid();
+    }
+
+    static ApiException invalid() {
+        return new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "DELIVERY_RECEIPT_INVALID", "交付回执不完整或无法读取");
     }
 }

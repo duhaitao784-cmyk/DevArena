@@ -113,6 +113,7 @@ public class ProjectReportHistory {
             if (feedback == null || feedback.status() != ProjectFeedback.Status.GENERATED
                     || feedback.assessment() == null || feedback.assessment().projectId() != projectId
                     || feedback.assessment().dimensions() == null || feedback.summary() == null
+                    || feedback.delivery() != null && !feedback.delivery().consistent(projectId)
                     || feedback.nextSteps().stream().anyMatch(step ->
                             step.goal() == null || step.action() == null || step.verify() == null)) {
                 throw unreadable();

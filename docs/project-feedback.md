@@ -4,6 +4,8 @@
 
 评审员 `project-reviewer` 可以解释进展、指出优先处理的事项，并说明如何验证结果。成绩始终使用规则引擎的计算结果。评语依赖汇总证据，无法据此判断沟通技巧、审批理由、代码内部实现或故障根因。
 
+有来信的自习室项目可以做一次[返工前后评审练习](delivery-review.md)。即使两次平台验收均通过，评审也能根据王经理的真实试订，从提示复现失败转为建议补回归测试。
+
 ## 在浏览器里体验
 
 用 `demo,mysql` 启动后端，打开[工作台](../dev-arena-web/README.md#第一次启动)。在自习室项目完成一轮访谈并提取一条有原文出处的需求。进入「项目复盘 → AI 评审」，点「发起评审 → 生成本地评审」。每次确认只针对本次评审，成功后会自动保存一份报告。
@@ -75,6 +77,7 @@ Content-Type: application/json
 | `agentId`、`mode`、`provider` | 角色、请求模式和实际来源。跳过评审时 `provider=null` |
 | `assessment` | 本次评审使用的完整评分，含规则版本、分数或区间、七项指标、验证摘要和 `findings` |
 | `summary` | 概括进展和当前重点。跳过时说明原因 |
+| `delivery` | 生成成功且有来信时提供。`performance` 保留当时的交付表现。`evidence`、`goal`、`action`、`verify` 和 `question` 分别说明证据、目标、练习、验证和复盘问题。这项练习单独展示，不占计分建议的名额 |
 | `strengths[]` | 最多两项，来自不同维度且已有完整达标依据。`comment` 说明这项实践的价值，缺乏正面依据时可以为空 |
 | `nextSteps[]` | 按 `priority` 从 1 开始排序，最多三项。`goal` 为目标，`action` 为具体做法，`verify` 为验证方法 |
 | 两类条目的 `metric`、`evidence`、`source` | 指标、已记录的事实和项目内查询路径。把 `source` 接在后端地址后即可查看原始依据 |
@@ -104,9 +107,9 @@ Content-Type: application/json
 
 1. [评审接口](../dev-arena-server/src/main/java/com/devarena/review/ProjectFeedbackController.java)校验参数，调用[复盘服务](../dev-arena-server/src/main/java/com/devarena/review/ProjectReviewService.java)在同一个只读事务中取得证据。事务结束后调用[评分引擎](../dev-arena-server/src/main/java/com/devarena/scoring/ProjectScoreEngine.java)，不在模型等待期间占用数据库连接。
 2. [项目评审员](../dev-arena-server/src/main/java/com/devarena/agent/reviewer/ProjectReviewerAgent.java)通过现有角色注册表调用。[评审计划](../dev-arena-server/src/main/java/com/devarena/agent/reviewer/ReviewPlan.java)选定证据、优先级和目标，生成本地评语或跳过原因。
-3. 在真实模式下，Spring AI 只发送[评审提示词](../dev-arena-server/src/main/resources/prompts/project-reviewer.txt)和限定字段的 JSON。内容包括规则版本、评分状态、分数或区间、汇总分值、各指标的计数说明、覆盖情况和选定目标。项目名称、项目和会话编号、原始问答、需求正文、引文、接入地址、业务回执以及报告编号均不随评审发送。评审员不继承甲方聊天记忆，也不能使用查询工具。
-4. [模型输入和输出校验](../dev-arena-server/src/main/java/com/devarena/agent/reviewer/ReviewerExchange.java)核对 JSON 结构、字段、指标及其顺序。模型只提供中文概述、优点说明、操作和验证方法。分值、依据、优先级、目标和查询路径均由后端给出。校验能发现格式或引用错误，仍需对照证据核实自然语言建议。
-5. [报告服务](../dev-arena-server/src/main/java/com/devarena/review/ProjectReportHistory.java)将 `GENERATED` 响应一次写入 `project_review_report`，包括当时的 `assessment`、评语和建议。历史查询直接读取快照。跳过、生成失败和固定用例评测不会生成项目报告。
+3. 在真实模式下，Spring AI 只发送[评审提示词](../dev-arena-server/src/main/resources/prompts/project-reviewer.txt)和限定字段的 JSON。内容包括规则版本、评分状态、分数或区间、汇总分值、各指标的计数说明、覆盖情况和选定目标。有专项尝试时，另含交付汇总、后端整理的业务证据、目标和两个备选复盘问题。项目名称、项目和会话编号、原始问答、需求正文、引文、接入地址、原始来信、预约回执、反馈原文以及报告编号均不随评审发送。评审员不继承甲方聊天记忆，也不能使用查询工具。
+4. [模型输入和输出校验](../dev-arena-server/src/main/java/com/devarena/agent/reviewer/ReviewerExchange.java)核对 JSON 结构、字段、指标及其顺序。模型提供计分部分的中文概述、优点说明、操作和验证方法。有交付摘要时还必须返回 `deliveryQuestion`，从本轮备选问题中原样选择一句。交付练习和结论由服务端生成，模型不能替换。分值、依据、优先级、目标和查询路径均由后端给出。校验能发现格式或引用错误，仍需对照证据核实自然语言建议。
+5. [报告服务](../dev-arena-server/src/main/java/com/devarena/review/ProjectReportHistory.java)将 `GENERATED` 响应一次写入 `project_review_report`，包括当时的 `assessment`、评语、建议和可选的 `delivery`。历史查询直接读取快照。跳过、生成失败和固定用例评测不会生成项目报告。
 6. [执行监控](executions.md)独立记录 `REVIEW_PROJECT` 的角色、耗时、调用、用量、状态和错误码。成功为 `SUCCEEDED`，跳过为 `SKIPPED`。通过 `GET /api/v1/projects/{projectId}/executions?operation=REVIEW_PROJECT` 或[事件时间线](project-review.md)核对。执行记录里不复制评语、提示词或模型原始响应。
 
 ## 排查问题

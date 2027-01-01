@@ -95,6 +95,7 @@ Cache-Control: no-store
 | `reportId`、`projectId`、`createdAt` | 报告编号、所属项目、保存时间。并发评审按保存顺序查询 |
 | `formatVersion` | 存储格式版本，当前为 `1`。评分规则版本保存在 `feedback.assessment.rulesVersion` |
 | `feedback` | 生成时返回的完整评审，含模式、提供方、评语、优点和下一步建议 |
+| `feedback.delivery` | 可选的[交付快照与练习](delivery-review.md)。仍使用快照格式 1。旧报告没有该字段时按原样读取，后续返工、通过或收到新来信都不会改变它 |
 | `feedback.assessment` | 当时的场景版本、四个维度、七项指标、分数或区间、核验摘要、问题及来源 |
 
 评语和汇总依据保存在本机 MySQL 中，数据库备份也会包含这些内容。没有额外复制访谈全文、需求原文、模型提示词、上游原始响应或 API Key。报告中的 `source` 保留原路径，带具体编号的验收和演练仍可回查，需求清单等动态页面显示打开时的最新状态。

@@ -30,7 +30,7 @@ public class ProjectScoreController {
         if (!params.isEmpty()) {
             throw ApiException.invalid("仅依据当前项目复盘评分，不接受查询参数");
         }
-        var score = engine.evaluate(reviews.review(projectId));
+        var score = engine.evaluate(reviews.forScoring(projectId));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(score);
     }
 }

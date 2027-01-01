@@ -7,9 +7,11 @@ import java.util.regex.Pattern;
 
 import com.devarena.agent.reviewer.ProjectFeedback.NextStep;
 import com.devarena.agent.reviewer.ProjectFeedback.Strength;
+import com.devarena.clienttask.DeliveryReview;
 import com.devarena.common.exception.ApiException;
 import com.devarena.scoring.ProjectScore;
 import com.devarena.scoring.ScoringRules.Metric;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.http.HttpStatus;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
@@ -26,6 +28,8 @@ final class ReviewerExchange {
             .build();
     private static final Pattern PROSE = Pattern.compile("[\\p{IsHan} ，。、；！？：‘’“”（）《》「」…—]+");
     private static final Pattern GRADE = Pattern.compile("满分|[零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰点]+分|分数|总分|评级|打分");
+    private static final Pattern DELIVERY_CLAIM = Pattern.compile(
+            "交付|返工|收货|试订|旧单|王经理|甲方.{0,8}(?:通过|确认完成|认可|验收|接受)|扣分");
 
     private ReviewerExchange() {
     }
@@ -39,9 +43,18 @@ final class ReviewerExchange {
     private record Coverage(int linked, int linkedButUnverified, int unlinked) {
     }
 
+    private record Delivery(DeliveryReview.Totals totals, String evidence, String goal, List<String> questions) {
+        static Delivery of(DeliveryAdvice advice) {
+            return advice == null || advice.performance().totals().attempts() == 0 ? null :
+                    new Delivery(advice.performance().totals(), advice.evidence(), advice.goal(),
+                            DeliveryAdvice.questions(advice.task().stage()));
+        }
+    }
+
     private record Brief(String rulesVersion, ProjectScore.Status status, BigDecimal score, ProjectScore.Range range,
                          ProjectScore.Points points, Coverage coverage, List<Fact> facts,
-                         List<Metric> strengths, List<Goal> nextSteps) {
+                         List<Metric> strengths, List<Goal> nextSteps,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Delivery delivery) {
     }
 
     static String input(ProjectFeedback plan) {
@@ -52,7 +65,8 @@ final class ReviewerExchange {
                 .map(item -> new Fact(item.id(), item.title(), item.state(), item.detail())).toList();
         return JSON.writeValueAsString(new Brief(score.rulesVersion(), score.status(), score.score(), score.range(),
                 score.points(), links, facts, plan.strengths().stream().map(Strength::metric).toList(),
-                plan.nextSteps().stream().map(step -> new Goal(step.metric(), step.goal())).toList()));
+                plan.nextSteps().stream().map(step -> new Goal(step.metric(), step.goal())).toList(),
+                Delivery.of(plan.delivery())));
     }
 
     static ProjectFeedback read(String raw, ProjectFeedback plan, String provider) {
@@ -65,8 +79,17 @@ final class ReviewerExchange {
         }
         try {
             var root = JSON.readTree(body);
-            if (!root.isObject() || root.size() != 3) {
+            var delivery = plan.delivery();
+            var brief = Delivery.of(delivery);
+            if (!root.isObject() || root.size() != (brief == null ? 3 : 4)) {
                 throw invalid();
+            }
+            if (brief != null) {
+                var question = root.path("deliveryQuestion");
+                if (!question.isString() || !brief.questions().contains(question.asString())) {
+                    throw invalid();
+                }
+                delivery = delivery.withQuestion(question.asString());
             }
             var comments = array(root, "strengths", plan.strengths().size());
             var suggestions = array(root, "nextSteps", plan.nextSteps().size());
@@ -83,12 +106,21 @@ final class ReviewerExchange {
                 steps.add(new NextStep(original.priority(), original.metric(), original.evidence(), original.source(),
                         original.goal(), text(row, "action"), text(row, "verify")));
             }
+            var summary = text(root, "summary");
+            if (brief != null && (claim(summary) || strengths.stream().anyMatch(s -> claim(s.comment()))
+                    || steps.stream().anyMatch(s -> claim(s.action()) || claim(s.verify())))) {
+                throw invalid();
+            }
             return new ProjectFeedback(plan.agentId(), ProjectFeedback.Mode.LIVE, provider, ProjectFeedback.Status.GENERATED,
-                    plan.assessment(), text(root, "summary"), strengths, steps);
+                    plan.assessment(), summary, strengths, steps, delivery);
         } catch (JacksonException ex) {
             // 不把可能包含模型正文的解析异常传入日志、执行记录或响应。
             throw invalid();
         }
+    }
+
+    private static boolean claim(String value) {
+        return DELIVERY_CLAIM.matcher(value.replace(" ", "")).find();
     }
 
     private static JsonNode array(JsonNode node, String key, int expected) {

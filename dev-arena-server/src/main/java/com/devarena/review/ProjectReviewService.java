@@ -2,6 +2,7 @@ package com.devarena.review;
 
 import com.devarena.acceptance.CoverageService;
 import com.devarena.acceptance.StudyRoomSuite;
+import com.devarena.clienttask.ClientTaskService;
 import com.devarena.execution.model.ExecutionFilter;
 import com.devarena.execution.store.ExecutionStore;
 import com.devarena.incident.IncidentReviewService;
@@ -25,18 +26,29 @@ public class ProjectReviewService {
     private final ExecutionStore executions;
     private final CoverageService coverage;
     private final IncidentReviewService incidents;
+    private final ClientTaskService clients;
 
     public ProjectReviewService(ProjectService projects, ProjectReviewMapper records, ExecutionStore executions,
-                                CoverageService coverage, IncidentReviewService incidents) {
+                                CoverageService coverage, IncidentReviewService incidents, ClientTaskService clients) {
         this.projects = projects;
         this.records = records;
         this.executions = executions;
         this.coverage = coverage;
         this.incidents = incidents;
+        this.clients = clients;
     }
 
     /** 一次请求共用同一个 MySQL 快照，避免把验收期间新提交的需求或演练混入本次复盘。 */
     public ProjectReview review(long projectId) {
+        return collect(projectId, true);
+    }
+
+    /** 评分规则不依赖甲方回执，单独查分也无需扫描交付历史。 */
+    public ProjectReview forScoring(long projectId) {
+        return collect(projectId, false);
+    }
+
+    private ProjectReview collect(long projectId, boolean includeDelivery) {
         var project = projects.get(projectId);
         var interviews = records.interviews(projectId);
         var pending = interviews.pending() > 0 ? records.firstPending(projectId) : null;
@@ -47,7 +59,8 @@ public class ProjectReviewService {
         var verification = verification(project);
         var findings = ReviewFinding.collect(projectId, interviews, pending, requirements, changes, history, verification);
         return new ProjectReview(ProjectResponse.from(project), interviews, activity, requirements, changes, history,
-                verification, findings);
+                verification, findings, includeDelivery && StudyRoomSuite.current().scenarioId().equals(project.getScenarioId())
+                        ? clients.review(projectId) : null);
     }
 
     private Verification verification(Project project) {

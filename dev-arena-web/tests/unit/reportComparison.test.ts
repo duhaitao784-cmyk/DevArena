@@ -3,6 +3,7 @@ import { parseReportComparison, verifyComparisonDocument } from '../../src/api/r
 import { parseReportSummary } from '../../src/api/projectFeedback'
 import { reportPair, selectedPair, signed } from '../../src/reportComparison'
 import { room } from '../acceptance-data'
+import { advice } from '../delivery-performance-data'
 import { reportKey, reportBrief } from '../project-feedback-data'
 import { assessment, metric, withFailure } from '../project-score-data'
 import {
@@ -222,6 +223,40 @@ describe('Markdown 附件', () => {
   it('原始响应和 Windows 换行可用', () => {
     expect(() => verify(raw)).not.toThrow()
     expect(() => verify(raw.replaceAll('\n', '\r\n'))).not.toThrow()
+  })
+  it('对比新旧评审时核对交付快照归属、返工数与建议，旧的一侧保持空白', () => {
+    const sample = advice(true)
+    const current = parse({ ...result, to: Object.assign({}, result.to, { delivery: sample }) })
+    const section = [
+      '## 甲方交付表现',
+      '',
+      '仅对照两次评审时保存的记录。',
+      '',
+      '### 前一份',
+      '',
+      '这份评审未保存交付快照。',
+      '',
+      '### 后一份',
+      '',
+      '收到 1 封来信，已交付 1 封，其中旧版凭证 0 封。专项试订 2 次，返工 1 次，待核实 0 次，验收中 0 次。',
+      '',
+      '首次通过 0 / 1，最终通过 1 / 1，问题已解决 1 / 1。',
+      '',
+      '- ' + sample.evidence,
+      '- **' + sample.goal + '**　' + sample.action,
+      '- ' + sample.verify,
+      '- ' + sample.question,
+      '',
+      '## 维度分值',
+    ].join('\n')
+    const text = raw.replace('## 维度分值', section)
+    const download = (content: string) => verifyComparisonDocument(content, 'text/markdown', current)
+    expect(() => download(text)).not.toThrow()
+    expect(() => download(raw)).toThrow()
+    expect(() => verify(text)).toThrow()
+    for (const part of ['### 前一份', '未保存', '返工 1', '已解决 1', sample.goal, sample.question]) {
+      expect(() => download(text.replace(part, '其他'))).toThrow()
+    }
   })
   it('只接受 Markdown，核对项目、版本、两份来源和评审正文', () => {
     expect(() => verify(raw, 'text/html')).toThrow()

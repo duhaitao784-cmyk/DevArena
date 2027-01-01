@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { FileSearch, ArrowRight } from '@lucide/vue'
-import { defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { eventEvidence } from '../api/eventEvidence'
 import type { Project } from '../api/projects'
 import type { ProjectEvent } from '../api/projectEvents'
 import { differences } from '../changes'
 import { useResource } from '../composables/useResource'
-import { eventDay, eventLabels, eventTime, eventStatusLabels, type ReviewVisit } from '../projectReview'
+import { eventDay, eventLabels, eventTime, eventStatusLabel, type ReviewVisit } from '../projectReview'
 import { changeLabels, kindLabels } from '../requirements'
 import ChangeDiff from './ChangeDiff.vue'
 import ExecutionEvidence from './ExecutionEvidence.vue'
@@ -14,6 +14,7 @@ import ProjectStatus from './ProjectStatus.vue'
 import ReviewExchange from './ReviewExchange.vue'
 const IncidentReportView = defineAsyncComponent(() => import('./IncidentReportView.vue'))
 const RunReport = defineAsyncComponent(() => import('./RunReport.vue'))
+const DeliveryReview = defineAsyncComponent(() => import('./DeliveryReview.vue'))
 const props = defineProps<{ project: Project; event: ProjectEvent }>()
 const emit = defineEmits<{ visit: [target: ReviewVisit] }>()
 const {
@@ -24,13 +25,22 @@ const {
   () => props.event,
   (event, signal) => eventEvidence(props.project, event, signal),
 )
+const completedSinceLoad = computed(() => {
+  const entry = detail.value
+  return (
+    props.event.status === 'REVIEWING' &&
+    entry?.type === 'CLIENT_DELIVERY' &&
+    entry.receipt &&
+    entry.receipt.status !== 'REVIEWING'
+  )
+})
 </script>
 <template>
   <header>
     <div class="ac-row">
       <h2><FileSearch :size="19" />{{ event.title }}</h2>
-      <span v-if="event.status" class="ac-tag" :class="event.status">{{
-        eventStatusLabels[event.status]
+      <span v-if="event.status && !completedSinceLoad" class="ac-tag" :class="event.status">{{
+        eventStatusLabel(event)
       }}</span>
     </div>
     <p class="muted small">
@@ -166,6 +176,41 @@ const {
         @click="emit('visit', { view: 'requirements', requirementId: detail.change.requirementId })"
       >
         查看当前需求<ArrowRight :size="14" />
+      </button>
+    </footer>
+  </template>
+  <template v-else-if="detail.type === 'CLIENT_TASK' || detail.type === 'CLIENT_DELIVERY'">
+    <div class="content-block">
+      <strong>预约上限 {{ detail.task.fromDays }} → {{ detail.task.toDays }} 天</strong>
+      <p v-if="completedSinceLoad" class="muted small">
+        加载时间线时还在验收，以下是随后保存的回执。刷新时间线可更新列表状态。
+      </p>
+      <p v-if="detail.type === 'CLIENT_TASK'" class="prose">{{ detail.task.message }}</p>
+      <DeliveryReview
+        v-else-if="detail.receipt"
+        :latest="detail.receipt"
+        :disabled="false"
+        @report="emit('visit', { view: 'acceptance', runId: $event })"
+      />
+      <p v-else>旧版交付仅保留平台报告，未保存专项试订回执。</p>
+    </div>
+    <footer class="ac-row">
+      <button
+        v-if="detail.type === 'CLIENT_TASK'"
+        class="link-btn"
+        @click="emit('visit', { view: 'acceptance', runId: detail.task.baselineRunId })"
+      >
+        查看触发来信的验收报告<ArrowRight :size="14" />
+      </button>
+      <button
+        v-else-if="!detail.receipt"
+        class="link-btn"
+        @click="emit('visit', { view: 'acceptance', runId: detail.runId })"
+      >
+        查看原交付报告<ArrowRight :size="14" />
+      </button>
+      <button class="link-btn" @click="emit('visit', { view: 'letter', taskId: detail.task.id })">
+        查看来信当前进度<ArrowRight :size="14" />
       </button>
     </footer>
   </template>

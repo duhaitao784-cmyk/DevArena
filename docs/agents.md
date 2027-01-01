@@ -30,7 +30,7 @@
 
 甲方在[交付验收](client-delivery.md)中使用平台核实过的试订结果。试订和清理由后端执行，模型没有下单权限。默认本地反馈，选择真实模型补充意见时只发送业务摘要与措辞选项。后续可在来信专属会话中追问返工原因。
 
-评审员不参与联合采访。通过 `POST /api/v1/projects/{projectId}/review/feedback` 单独发起项目评审。它读取汇总的评分依据，默认在本地生成建议，提交 `{"mode":"LIVE"}` 才会按配置请求真实模型。成功生成的评分和评语会保存为[项目评审报告](project-reports.md)，回看报告无需再调用评审员。
+评审员不参与联合采访。通过 `POST /api/v1/projects/{projectId}/review/feedback` 单独发起项目评审。它读取汇总的评分依据和[交付表现](delivery-review.md)，默认在本地生成建议，提交 `{"mode":"LIVE"}` 才会按配置请求真实模型。成功生成的评分和评语会保存为[项目评审报告](project-reports.md)，回看报告无需再调用评审员。
 
 ## 发送一轮联合采访
 

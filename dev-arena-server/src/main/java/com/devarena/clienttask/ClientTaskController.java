@@ -61,6 +61,12 @@ public class ClientTaskController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(tasks.history(projectId, taskId, before, limit));
     }
 
+    @GetMapping("/{taskId}/deliveries/{attempt}")
+    public ResponseEntity<DeliveryReceipt> receipt(@PathVariable @Positive long projectId,
+                                                   @PathVariable @Positive long taskId, @PathVariable @Positive int attempt) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(tasks.receipt(projectId, taskId, attempt));
+    }
+
     @PostMapping(path = "/{taskId}/deliver", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ClientTask deliver(@PathVariable @Positive long projectId, @PathVariable @Positive long taskId,
                               @RequestBody byte[] body, @RequestParam MultiValueMap<String, String> params,

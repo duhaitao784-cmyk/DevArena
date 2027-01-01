@@ -73,7 +73,7 @@ function feedback(raw: unknown) {
   }
 }
 
-type TaskIdentity = Pick<
+export type TaskIdentity = Pick<
   ClientTask,
   'projectId' | 'id' | 'requestId' | 'baselineRunId' | 'fromDays' | 'toDays'
 >
@@ -146,6 +146,22 @@ export function parseDelivery(raw: unknown, task: TaskIdentity) {
   }
 }
 export type Delivery = ReturnType<typeof parseDelivery>
+
+export async function getDelivery(
+  task: TaskIdentity,
+  attempt: number,
+  runId: string,
+  signal: AbortSignal,
+) {
+  const url = `/projects/${positive(task.projectId)}/client-tasks/${positive(task.id)}/deliveries/${positive(attempt)}`
+  return (
+    await request({ url, signal }, (data) => {
+      const item = parseDelivery(data, task)
+      if (item.attempt !== attempt || item.runId !== runId) throw new Error('交付回执与所选记录不符')
+      return item
+    })
+  ).data
+}
 
 // 从当前记录向前翻页。只读，不会再次试订或触发模型。
 export async function previousDeliveries(task: ClientTask, before: number, signal: AbortSignal) {

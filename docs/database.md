@@ -1,6 +1,6 @@
 # DevArena 本地数据库
 
-V1.3.2 的[甲方交付验收](client-delivery.md)使用 V13。升级前备份开发库，保留数据卷。使用 JDK 21 重新构建并启用 `mysql` 启动后端，Flyway 会按顺序执行缺少的迁移。使用 Docker 请按[演示和实战升级步骤](local-demo.md#停止恢复与升级)操作。无需手动执行 SQL。
+V1.3.3 的[甲方交付复盘](delivery-review.md)继续使用 V13，复用来信、交付回执和评审快照，不增加迁移。从 V1.3.2 升级无需重建库或补写历史数据。升级前备份开发库，保留数据卷。使用 JDK 21 重新构建并启用 `mysql` 启动后端，Flyway 会按顺序执行缺少的迁移。使用 Docker 请按[演示和实战升级步骤](local-demo.md#停止恢复与升级)操作。无需手动执行 SQL。
 
 V1.0.4 新增 `project_review_report`，按项目保存每次成功生成的[评审报告](project-reports.md)。[项目评审员](project-feedback.md)生成的建议和当时的评分可以一起回看。`agent_execution` 仍只记录本次执行的指标。单独的[项目评分](project-scoring.md)、[项目复盘与事件时间线](project-review.md)和[故障演练复盘](incident-review.md)都是只读查询。
 
@@ -95,7 +95,7 @@ LIMIT 20;
 | `incident_run` | `IncidentReport` | 每次完成的演练保存一行。摘要记录题号、目录版本、触发情况、结论和清理状态。`report` 保留当时的逐次回执、预约回查和座位检查结果。抢座还保留每位顾客的请求编号、时间窗口、共同在途时间和获胜者序号。通知演练的 `notification` 保存实测时长、各观察时刻、送达回执编号、预约编号和等待期间的预约状态，不保存临时通知标识。`(project_id, acceptance_run_id)` 引用同一项目下的正常验收。 |
 | `client_change_task` | [ClientTask](../dev-arena-server/src/main/java/com/devarena/clienttask/ClientTask.java) | 来信、原规则、基准验收、专属会话和最终交付凭证。当前任务进度按关联申请、用例和最新报告读取。 |
 | `client_delivery` | [DeliveryReceipt](../dev-arena-server/src/main/java/com/devarena/clienttask/DeliveryReceipt.java) | 项目、任务、交付次数为主键。项目与平台报告编号唯一。`receipt` 为当次业务检查、清理、反馈与时段的 JSON 快照。 |
-| `project_review_report` | [ProjectReport](../dev-arena-server/src/main/java/com/devarena/review/ProjectReport.java) | 每份报告一行。`project_id` 引用训练项目，`report_id` 与本次评审的执行编号相同且唯一。`feedback` 保存完整评分和经过校验的评语。`format_version` 标识快照格式，`rules_version` 标识评分规则。 |
+| `project_review_report` | [ProjectReport](../dev-arena-server/src/main/java/com/devarena/review/ProjectReport.java) | 每份报告一行。`project_id` 引用训练项目，`report_id` 与本次评审的执行编号相同且唯一。`feedback` 保存完整评分、经过校验的评语以及可选的 `delivery` 交付表现和建议。`format_version` 标识快照格式，`rules_version` 标识评分规则。 |
 
 复合外键把项目 ID 一并纳入会话和消息的关联，防止跨项目引用。已有子记录时，数据库会拒绝直接删除父记录。业务文本使用 `utf8mb4`，时间按 UTC 保存。
 

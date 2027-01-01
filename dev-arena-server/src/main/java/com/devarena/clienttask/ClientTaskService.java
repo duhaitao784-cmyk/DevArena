@@ -109,6 +109,11 @@ public class ClientTaskService {
         return rows.stream().map(row -> progress(row, changeId, available)).toList();
     }
 
+    @Transactional(readOnly = true)
+    public DeliveryReview review(long projectId) {
+        return DeliveryReview.from(projectId, list(projectId), deliveries);
+    }
+
     private static boolean active(Row row, long changeId) {
         return row.deliveredRunId() == null && (row.requestStatus() == Status.APPROVED
                 ? row.requestId() == changeId : row.baseChangeId() == changeId);
@@ -187,6 +192,13 @@ public class ClientTaskService {
         projects.get(projectId);
         require(projectId, taskId);
         return deliveries.history(projectId, taskId, before, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public DeliveryReceipt receipt(long projectId, long taskId, int attempt) {
+        projects.get(projectId);
+        require(projectId, taskId);
+        return deliveries.find(projectId, taskId, attempt);
     }
 
     record Submission(ClientTask replay, DeliveryReceipt started, String existingOrder, DeliveryReceipt previous) {

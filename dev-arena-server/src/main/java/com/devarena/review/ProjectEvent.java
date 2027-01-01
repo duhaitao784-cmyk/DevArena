@@ -12,7 +12,7 @@ public record ProjectEvent(String eventId, Type type, Instant occurredAt, String
 
     public enum Type {
         PROJECT_CREATED, AGENT_EXECUTION, INTERVIEW_TURN, REQUIREMENT_VERSION,
-        CHANGE_REQUESTED, CHANGE_DECIDED, ACCEPTANCE_RUN, INCIDENT_RUN
+        CHANGE_REQUESTED, CHANGE_DECIDED, ACCEPTANCE_RUN, INCIDENT_RUN, CLIENT_TASK, CLIENT_DELIVERY
     }
 
     public record Page(long projectId, List<ProjectEvent> events, String nextAfter) {
@@ -41,6 +41,12 @@ public record ProjectEvent(String eventId, Type type, Instant occurredAt, String
 
     public record Incident(String runId, int integrationVersion, String cleanupStatus, String incidentId,
                            String acceptanceRunId) implements Details {
+    }
+
+    public record Letter(long taskId, String baselineRunId) implements Details {
+    }
+
+    public record Delivery(long taskId, Integer attempt, String runId) implements Details {
     }
 
     static String messages(long projectId, String sessionId, long answerSequence) {
@@ -78,6 +84,16 @@ public record ProjectEvent(String eventId, Type type, Instant occurredAt, String
             case INCIDENT_RUN -> new ProjectEvent(id, row.eventType(), row.occurredAt(),
                     "执行故障演练 " + row.action(), row.outcome(), base + "/incidents/runs/" + ref,
                     new Incident(ref, row.version(), row.cleanupStatus(), row.action(), row.acceptanceRunId()));
+            case CLIENT_TASK -> new ProjectEvent(id, row.eventType(), row.occurredAt(),
+                    "收到王经理来信 · " + row.action(), null, base + "/client-tasks", new Letter(row.sourceId(), ref));
+            case CLIENT_DELIVERY -> {
+                long taskId = row.sequenceNo();
+                var attempt = row.version();
+                String path = attempt == null ? "" : "/" + taskId + "/deliveries/" + attempt;
+                yield new ProjectEvent(id, row.eventType(), row.occurredAt(),
+                        row.action() + (attempt == null ? " · 旧版交付" : " · 第 " + attempt + " 次交付"),
+                        row.outcome(), base + "/client-tasks" + path, new Delivery(taskId, attempt, ref));
+            }
         };
     }
 }

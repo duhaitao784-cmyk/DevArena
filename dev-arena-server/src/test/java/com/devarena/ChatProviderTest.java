@@ -271,6 +271,45 @@ abstract class ChatProviderTest {
         }
     }
 
+    @Test
+    void reviewUsesAnonymousDeliveryEvidenceAndCannotRewriteTheVerdict() throws Exception {
+        String answer = """
+                {"summary":"将重要边界纳入日常回归检查。","strengths":[
+                    {"metric":"REQUIREMENT_VERIFICATION","comment":"有本版需求的通过证据。"},
+                    {"metric":"INCIDENT_RESULTS","comment":"演练结果可用于对比。"}],
+                 "nextSteps":[{"metric":"INCIDENT_RESULTS","action":"记录当前验收与演练依据。",
+                    "verify":"对照前后两次演练报告。"}],
+                 "deliveryQuestion":"怎样分别验证新预约和已确认的旧预约？"}
+                """;
+        int before = provider().requestCount();
+        try {
+            provider().replyWith(answer);
+            for (String id : List.of("review-delivery-rework", "review-delivery-fixed")) {
+                var report = live(id);
+                assertThat(report.passed()).as(report.toString()).isOne();
+                assertThat(report.modelCalls()).isOne();
+                assertThat(report.toolCalls()).isZero();
+                var request = provider().lastRequest();
+                var input = json.readTree(request.at("/messages/1/content").asString());
+                assertThat(input.at("/score").asInt()).isEqualTo(100);
+                assertThat(input.at("/delivery/totals/resolved").asInt()).isEqualTo(id.endsWith("fixed") ? 1 : 0);
+                assertThat(input.at("/delivery/questions/1").asString()).contains("已确认的旧预约");
+                assertThat(input.at("/delivery/evidence").asString()).contains("最后一天订座");
+                assertThat(input.toString()).doesNotContain("taskId", "projectId", "requestId", "runId", "run_id",
+                        "fixture", "baseline", "resubmitted", "寒假提前订座", "自习室练习", "/api/", "sourceQuote");
+            }
+            for (String bad : List.of(answer.replace("怎样分别验证新预约和已确认的旧预约？", "甲方已经通过了。"),
+                    answer.replace("将重要边界纳入日常回归检查。", "甲方已经确认交付。"))) {
+                provider().replyWith(bad);
+                var invalid = live("review-delivery-rework");
+                assertThat(invalid.results().getFirst().errorCode()).isEqualTo("INVALID_REVIEW_RESPONSE");
+            }
+            assertThat(provider().requestCount()).isEqualTo(before + 4);
+        } finally {
+            provider().replyWith("现在靠手写登记。");
+        }
+    }
+
     private EvaluationReport live(String caseId) throws Exception {
         var response = mvc.perform(post("/api/v1/evaluations/run").contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsBytes(Map.of("mode", "LIVE", "caseId", caseId))))

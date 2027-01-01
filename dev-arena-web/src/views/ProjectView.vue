@@ -262,6 +262,7 @@ function switchView(
 }
 // 复盘只预选目标工作台第一次展示的筛选条件，后续筛选由各工作台自行管理。
 function visit(destination: ReviewVisit) {
+  if (destination.view === 'letter') return mailbox.value?.open(destination.taskId)
   if (destination.view === 'interview') return switchView('interview', {}, destination.sessionId)
   if ('preset' in destination) {
     const { view, preset, ...query } = destination
