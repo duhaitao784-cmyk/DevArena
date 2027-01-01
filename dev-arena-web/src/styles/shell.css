@@ -23,15 +23,13 @@
   position: fixed;
   inset: 0 auto 0 0;
   z-index: 12;
-  border-right: 1px solid var(--line);
-  background: var(--sidebar);
+  background: linear-gradient(to right, var(--sidebar) 55%, var(--canvas));
 }
 .side-inner {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: auto;
-  background: var(--sidebar);
   padding: 0 14px;
 }
 .side-inner.compact {
@@ -213,6 +211,7 @@ a.crumb-parent:hover {
 }
 .el-drawer.mobile-drawer .el-drawer__body {
   padding: 0;
+  background: var(--sidebar);
 }
 .close-menu {
   position: absolute;
