@@ -9,6 +9,7 @@ import com.devarena.acceptance.BookingWindowRules;
 import com.devarena.agent.core.Agent;
 import com.devarena.agent.core.AgentRole;
 import com.devarena.clienttask.ClientTaskInterview;
+import com.devarena.clienttask.DeliveryFeedback;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.model.ChatTurn;
 import com.devarena.execution.model.AgentActivity;
@@ -16,6 +17,7 @@ import com.devarena.scenario.model.BusinessRule;
 import com.devarena.scenario.model.ScenarioDefinition;
 import com.devarena.scenario.service.ScenarioService;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
@@ -26,23 +28,25 @@ public class ClientAgent implements Agent<ClientAgent.Context, String> {
     public static final String DEMO_ANSWER = "demoTopicAnswer";
 
     public static final AgentRole<ClientAgent> ROLE = new AgentRole<>(ClientAgent.class,
-            new AgentRole.Info("client", "AI 甲方", "按当前场景和采访上下文回答业务问题",
-                    List.of("CHAT", "STREAM_CHAT")));
+            new AgentRole.Info("client", "AI 甲方", "回答场景中的业务问题，根据交付验收结果提出反馈",
+                    List.of("CHAT", "STREAM_CHAT", "REVIEW_DELIVERY")));
 
     public record Context(ChatTurn turn, String question) {
     }
 
     private final ChatClient chatClient;
+    private final DeliveryVoice delivery;
     private final ClientPromptBuilder prompts;
     private final Map<String, Role> roles;
     private final Optional<BookingWindowRules> windows;
     private final Optional<ClientTaskInterview> tasks;
     private final boolean demo;
 
-    public ClientAgent(ChatClient clientChatClient, ScenarioService scenarios, ClientPromptBuilder prompts,
+    public ClientAgent(ChatClient clientChatClient, ChatModel chatModel, ScenarioService scenarios, ClientPromptBuilder prompts,
                        @Value("${spring.ai.model.chat:none}") String model, Optional<BookingWindowRules> windows,
                        Optional<ClientTaskInterview> tasks) {
         this.chatClient = clientChatClient;
+        this.delivery = new DeliveryVoice(chatModel);
         this.prompts = prompts;
         this.windows = windows;
         this.tasks = tasks;
@@ -74,6 +78,13 @@ public class ClientAgent implements Agent<ClientAgent.Context, String> {
     public Flux<String> stream(Context context, AgentActivity activity) {
         var request = prompt(context.turn(), context.question()).options(activity.outputOptions());
         return activity.stream(() -> request.stream().chatResponse());
+    }
+
+    /** 交付评语使用单独的业务摘要，不引入聊天记忆或工具。 */
+    public String reviewDelivery(DeliveryFeedback facts, AgentActivity activity) {
+        String comment = delivery.comment(facts, activity);
+        activity.checkTime();
+        return comment;
     }
 
     private ChatClient.ChatClientRequestSpec prompt(ChatTurn turn, String message) {

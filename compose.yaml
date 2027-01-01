@@ -84,6 +84,9 @@ services:
   study-room:
     <<: *learner
     command: ["study-room", "8081"]
+    environment:
+      DEVARENA_SAMPLE_QUERY_DAYS: "${DEVARENA_SAMPLE_QUERY_DAYS:-7}"
+      DEVARENA_SAMPLE_CREATE_DAYS: "${DEVARENA_SAMPLE_CREATE_DAYS:-}"
     healthcheck:
       <<: *health
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8081/dev-arena/v1/manifest"]

@@ -18,13 +18,31 @@ export function createProvider() {
                 return res.end(JSON.stringify({ error: { message: 'LOCAL_PRIVATE_DETAIL' } }));
             }
             const base = { id: 'local', created: 1, model: 'local' };
+            if (mock.mode === 'extract' || mock.mode === 'delivery' || mock.mode === 'misleading') {
+                const info = JSON.parse(data.messages[1].content);
+                const answer = mock.mode === 'extract' ? {
+                    requirements: [{ sourceMessageId: info[0].sourceMessageId, sourceQuote: info[0].answer,
+                        title: '预约上限', description: info[0].answer, kind: 'CONSTRAINT' }]
+                } : {
+                    focus: info.focus,
+                    comment: mock.mode === 'delivery' ? info.openings[0] + info.topics[0] + info.endings[0]
+                        : '已全部通过，无需再改。LOCAL_PRIVATE_DETAIL'
+                };
+                mock.lastRequest = data;
+                res.writeHead(200, { 'content-type': 'application/json' });
+                return res.end(JSON.stringify({
+                    ...base, object: 'chat.completion',
+                    usage: { prompt_tokens: 18, completion_tokens: 9, total_tokens: 27 },
+                    choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(answer) }, finish_reason: 'stop' }]
+                }));
+            }
             if (mock.mode === 'client') {
                 mock.lastRequest = data;
                 if (!data.stream) {
                     res.writeHead(200, { 'content-type': 'application/json' });
                     return res.end(JSON.stringify({
                         ...base, object: 'chat.completion',
-                        choices: [{ index: 0, message: { role: 'assistant', content: '原预约保留。' }, finish_reason: 'stop' }]
+                        choices: [{ index: 0, message: { role: 'assistant', content: '目前最多提前 7 天预约，原预约保留。' }, finish_reason: 'stop' }]
                     }));
                 }
             }
@@ -104,6 +122,69 @@ export async function checkClientTask(origin, provider, mock, variables) {
         }
     }
     console.log(provider, '来信免调用，同步与流式追问只在专属会话携带提议和现行规则。');
+}
+
+export async function checkDelivery(origin, provider, mock, variables, incomplete, fixed) {
+    const projectId = Number(variables.get('acceptanceProject'));
+    const base = '/api/v1/projects/' + projectId;
+    const path = '/client-tasks/' + variables.get('acceptanceTask');
+    const sessionId = variables.get('acceptanceTaskSession');
+    async function api(route, body, method = body ? 'POST' : 'GET') {
+        const result = await request(origin, base + route, method, JSON.stringify(body), { 'Content-Type': 'application/json' });
+        assert(result.status === 200 || result.status === 201, route + ' HTTP ' + result.status + ' ' + result.body.code);
+        return result.body;
+    }
+    mock.mode = 'extract';
+    const requirement = (await api('/requirements/extract', { sessionId })).created[0];
+    const url = '/requirements/' + requirement.id;
+    await api(url + '/confirm', { version: 1 });
+    const proposal = await api('/change-requests', {
+        requirementId: requirement.id, version: 2, description: '将预约上限改为 10 天。', kind: 'CONSTRAINT',
+        reason: 'LOCAL_PRIVATE_DETAIL', impact: '新订单按新规则，老订单保留',
+        bookingWindowChange: { baseChangeId: 0, fromDays: 7, toDays: 10 }
+    });
+    await api('/change-requests/' + proposal.id + '/approve', { version: 2 });
+    const mapping = await api(url + '/acceptance-cases');
+    await api(url + '/acceptance-cases', { requirementVersion: 3, suiteVersion: mapping.suiteVersion,
+        mappingVersion: mapping.mappingVersion, caseIds: ['LAST_BOOKABLE_DAY', 'OUTSIDE_WINDOW'] }, 'PUT');
+    for (const [attempt, port, mode] of [[1, incomplete, 'delivery'], [2, incomplete, 'misleading'], [3, fixed, 'delivery']]) {
+        const previous = await api('/integration');
+        const bound = await api('/integration', { version: previous.version, baseUrl: 'http://127.0.0.1:' + port }, 'PUT');
+        const connection = await api('/integration/check', { version: bound.version });
+        const run = await api('/acceptance/run', { version: connection.version, ruleChangeId: proposal.id });
+        assert.equal(run.passed, 15);
+        mock.mode = mode;
+        const before = mock.calls;
+        const body = { runId: run.runId, mode: 'LIVE' };
+        const record = await api(path + '/deliver', body);
+        const { feedback, status, inspection } = record.lastDelivery;
+        const passed = port === fixed;
+        assert.equal(record.lastDelivery.attempt, attempt);
+        assert.equal(record.stage, passed ? 'DELIVERED' : 'REWORK');
+        assert.equal(status, passed ? 'PASSED' : 'REWORK');
+        assert.equal(inspection.checks.length, 6);
+        assert.equal(feedback.focus, passed ? 'ACCEPTED' : 'LAST_CREATE');
+        assert.equal(feedback.source, mode === 'delivery' ? 'LIVE' : 'FALLBACK');
+        assert.equal(feedback.provider, provider);
+        const trace = await api('/executions/' + feedback.executionId);
+        assert.equal(trace.execution.operation, 'REVIEW_DELIVERY');
+        assert.equal(trace.execution.modelCalls, 1);
+        assert.equal(trace.execution.toolCalls, 0);
+        assert.equal(trace.execution.totalTokens, 27);
+        assert.equal(trace.execution.status, mode === 'delivery' ? 'SUCCEEDED' : 'FAILED');
+        assert.equal(mock.lastRequest.messages.length, 2);
+        assert(!mock.lastRequest.tools?.length);
+        const input = JSON.parse(mock.lastRequest.messages[1].content);
+        assert.deepEqual(Object.keys(input).sort(), ['endings', 'focus', 'message', 'openings', 'topics']);
+        assert.equal(input.focus, feedback.focus);
+        assert(!JSON.stringify(mock.lastRequest).includes(run.runId));
+        for (const value of [mock.lastRequest, trace, feedback]) assert(!JSON.stringify(value).includes('LOCAL_PRIVATE_DETAIL'));
+        assert.deepEqual(await api(path + '/deliver', body), record);
+        assert.deepEqual((await api(path + '/deliveries'))[0], record.lastDelivery);
+        assert.equal(mock.calls, before + 1);
+    }
+    assert.equal((await api('/client-tasks'))[0].kind, 'RESTORE');
+    console.log(provider, '专项返工、真实模型适配器、错误评语回退、重交、同一报告免重复调用已通过。');
 }
 
 export async function checkStreamEnd(origin, provider, mock) {

@@ -1,5 +1,5 @@
 # 后端使用 mysql Profile，无需调用模型。另开终端在仓库根目录运行 java dev-arena-examples/learner-app/LearnerApp.java
-# 第 2 步创建项目。第 5、8 步执行两轮验收。第 9 至 14 步只读。第 15 步建空会话，第 16 步验证旧报告不能交付。
+# 第 2 步创建项目。第 5、8 步执行两轮验收。第 9 至 14 步只读。第 15 步建空会话，第 16、17 步验证旧报告不能交付或触发试订。
 @baseUrl = http://127.0.0.1:8080/api/v1
 @learnerUrl = http://localhost:8081
 
@@ -178,4 +178,12 @@ Content-Type: application/json
 
 > {%
     client.assert(response.status === 409 && response.body.code === "CLIENT_TASK_CHANGED", "原 7 天的通过报告不能交付新需求");
+%}
+
+### 17. 回看这封来信的交付回执。校验拒绝不发起试订，也不占用交付次数
+GET {{baseUrl}}/projects/{{acceptanceProject}}/client-tasks/{{acceptanceTask}}/deliveries?limit=10
+
+> {%
+    client.assert(response.status === 200 && Array.isArray(response.body), "应返回本任务的交付回执");
+    client.assert(response.body.length === 0, "不符合条件的交付没有试订记录");
 %}

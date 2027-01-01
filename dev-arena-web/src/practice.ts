@@ -18,7 +18,7 @@ export const caseIds = [
 type WindowCase = (typeof caseIds)[number]
 const commonCases = caseIds.filter((key) => key !== 'FIRST_OUTSIDE')
 type Results = Record<(typeof commonCases)[number], Outcome>
-export type WindowResult = { buildId: string } & (
+export type WindowResult = { buildId: string; existingOrders?: Record<string, Outcome> } & (
   | { suiteVersion: '1'; maxDaysAhead?: never; results: Results & { DAY_EIGHT: Outcome } }
   | { suiteVersion: '2'; maxDaysAhead: number; results: Results & { FIRST_OUTSIDE: Outcome } }
 )
@@ -37,7 +37,7 @@ export function parseWindow(raw: unknown, scenario: string): WindowResult | unde
   const base = {} as Results
   for (const key of commonCases) base[key] = member(outcomes, raw.results[key])
   const buildId = raw.buildId
-  if (raw.suiteVersion === '1' && raw.maxDaysAhead == null)
+  if (raw.suiteVersion === '1' && raw.maxDaysAhead == null && raw.existingOrders == null)
     return {
       suiteVersion: '1',
       buildId,
@@ -52,10 +52,20 @@ export function parseWindow(raw: unknown, scenario: string): WindowResult | unde
     days > 30
   )
     throw new Error('预约窗口自测版本或上限不符')
+  const existingOrders: Record<string, Outcome> = {}
+  if (raw.existingOrders != null) {
+    if (!isObject(raw.existingOrders) || !Object.keys(raw.existingOrders).length)
+      throw new Error('旧单样本记录不完整')
+    for (const [day, result] of Object.entries(raw.existingOrders)) {
+      if (!/^([1-9]|[12][0-9]|30)$/.test(day)) throw new Error('旧单样本天数不合法')
+      existingOrders[day] = member(outcomes, result)
+    }
+  }
   return {
     suiteVersion: '2',
     buildId,
     maxDaysAhead: days,
+    ...(raw.existingOrders == null ? {} : { existingOrders }),
     results: { ...base, FIRST_OUTSIDE: member(outcomes, raw.results.FIRST_OUTSIDE) },
   }
 }
@@ -96,6 +106,7 @@ export function matchesWindow(a?: WindowResult, b?: WindowResult) {
     a.suiteVersion === b.suiteVersion &&
     a.buildId === b.buildId &&
     a.maxDaysAhead === b.maxDaysAhead &&
+    JSON.stringify(a.existingOrders) === JSON.stringify(b.existingOrders) &&
     caseIds.every((key) => outcome(a, key) === outcome(b, key))
   )
 }

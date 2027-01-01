@@ -4,7 +4,7 @@
 
 后端使用 JDK 21、Spring Boot 和 Spring AI。以下步骤适合调试源码、接入自己的应用或切换模型。只想体验完整流程时，可直接启动 [Docker 演示](../docs/local-demo.md)。
 
-V1.3.1 在 `mysql` 模式加入[王经理来信与三轮交付](../docs/client-tasks.md)，升级时保留数据卷并让 Flyway 自动执行 V12。后端按已保存的验收结果选择业务事件，发信无需模型。专属会话支持本地演示和已配置的模型，可用 [acceptance.http](acceptance.http) 第 14 至 16 步核对来信、会话和交付校验。
+V1.3.2 启用 `mysql` 后支持[王经理来信](../docs/client-tasks.md)和[交付验收与反馈](../docs/client-delivery.md)。升级时保留数据卷，Flyway 自动执行 V13。后端按新规则试订并清理，保存每次交付依据，验收通过后才推进任务。默认本地反馈，显式指定 `LIVE` 才会请求已配置的真实模型补充业务意见。可用 [acceptance.http](acceptance.http) 第 14 至 17 步核对来信、专属会话和旧报告拒绝交付。
 
 ## 启动本地演示
 
@@ -211,5 +211,5 @@ java ./dev-arena-examples/learner-app/LearnerApp.java
 
 - `node scripts/backend-audit/run.mjs --check-first-turn` 验证首轮字段、失败恢复和重复提交。
 - `node scripts/backend-audit/run.mjs --check-stream-end` 验证流式结束异常和原会话重试。
-- `node scripts/backend-audit/run.mjs --check-client-tasks` 用本机模拟服务检查两种模型适配器，核对发信不消耗模型额度、专属会话携带变更背景、普通访谈保持隔离。
+- `node scripts/backend-audit/run.mjs --check-client-tasks` 用本机模拟服务检查两种模型适配器，核对发信不消耗模型额度、专属会话携带变更背景、普通访谈保持隔离，以及实际试订、返工重交、反馈校验、错误回退和同一报告不重复调用。
 - [工作台全流程验收](../docs/workbench-acceptance.md#自动跑一遍)说明了如何用浏览器模拟回包丢失，确认再次打开时能找回已保存的报告。

@@ -24,7 +24,7 @@ import '../styles/acceptance.css'
 const RunComparison = defineAsyncComponent(() => import('./RunComparison.vue'))
 
 const props = defineProps<{
-  letter?: ClientTask
+  letters: ClientTask[]
   project: Project
   available: boolean
   runId?: unknown
@@ -118,6 +118,15 @@ const {
   },
 )
 const result = computed(() => unconfirmed.value ?? report.value)
+// 同一份报告可以触发下一封来信。回看这份报告时优先定位它自己的交付回执。
+const letter = computed(() => {
+  const id = result.value?.runId
+  if (!id) return
+  return (
+    props.letters.find((row) => row.lastDelivery?.runId === id) ??
+    props.letters.find((row) => row.deliveryRunId === id || row.baselineRunId === id)
+  )
+})
 const rule = computed(() => suite.value?.bookingWindowRule)
 const busy = computed(() => changing.value || running.value || checking.value)
 const blocked = computed(() => busy.value || !!unconfirmed.value)
@@ -296,18 +305,18 @@ async function start() {
             <span v-else>场景默认</span>
             <span>今天算第 0 天，第 {{ rule.maxDaysAhead + 1 }} 天起拒绝</span>
             <button
-              v-if="
-                letter &&
-                result &&
-                !plan &&
-                !unconfirmed &&
-                (letter.baselineRunId === result.runId || letter.deliveryRunId === result.runId)
-              "
+              v-if="letter && result && !plan && !unconfirmed"
               class="link-btn"
               :disabled="blocked || paused || unknown"
               @click="emit('letter', letter.id)"
             >
-              {{ letter.stage === 'READY' ? '核对交付任务' : '查看王经理来信' }}
+              {{
+                letter.stage === 'READY' && letter.deliveryRunId === result.runId
+                  ? '核对交付任务'
+                  : letter.lastDelivery?.runId === result.runId
+                    ? '查看甲方反馈'
+                    : '查看王经理来信'
+              }}
             </button>
           </div>
           <p v-if="result && !plan && differentWindow(result, rule)" role="status">

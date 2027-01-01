@@ -43,15 +43,31 @@ public class LearnerApp {
     private final int noticeMinutes;
     private final URI notificationTarget;
     private final HttpClient notifications;
+    private final int queryDays;
+    private final int createDays;
 
     private LearnerApp(Clock clock, int noticeMinutes, int notificationPort) {
         this.clock = clock;
         this.noticeMinutes = noticeMinutes;
+        // 同一份演示应用可模拟只改了查询的版本。学员模板仍从自己的 Java 实现读取规则。
+        queryDays = window("DEVARENA_SAMPLE_QUERY_DAYS", 7);
+        createDays = window("DEVARENA_SAMPLE_CREATE_DAYS", queryDays);
         notificationTarget = notificationPort == 0 ? null
                 : URI.create("http://127.0.0.1:" + notificationPort + "/dev-arena/v1/mock/notifications");
         notifications = notificationPort == 0 ? null : HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2)).version(HttpClient.Version.HTTP_1_1)
                 .proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER).build();
+    }
+
+    private static int window(String name, int fallback) {
+        String input = System.getenv(name);
+        if (input == null || input.isBlank()) {
+            return fallback;
+        }
+        if (!input.matches("[1-9]|[12][0-9]|30")) {
+            throw new IllegalArgumentException(name + " 须为 1 至 30 天");
+        }
+        return Integer.parseInt(input);
     }
 
     public static void main(String[] args) throws IOException {
@@ -75,10 +91,12 @@ public class LearnerApp {
         String capabilities = study ? """
                 ["QUERY_AVAILABLE_SEATS","CREATE_RESERVATION","QUERY_RESERVATION","CANCEL_RESERVATION"%s]
                 """.formatted(notification) : "[]";
+        String build = app.queryDays == 7 && app.createDays == 7 ? "0.3.0"
+                : "0.3.0-q" + app.queryDays + "-c" + app.createDays;
         String manifest = """
                 {"protocolVersion":1,"scenarioId":"%s","scenarioRevision":2,
                  "applicationVersion":"%s","status":"UP","capabilities":%s}
-                """.formatted(scenario, study ? "0.3.0" : "0.2.0", capabilities.strip());
+                """.formatted(scenario, study ? build : "0.2.0", capabilities.strip());
 
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.setExecutor(Executors.newFixedThreadPool(8));
@@ -232,8 +250,8 @@ public class LearnerApp {
             return date.equals(other.date) && start.isBefore(other.end) && other.start.isBefore(end);
         }
 
-        Reply rejection(LocalDateTime now) {
-            if (date.atTime(start).isBefore(now) || date.isAfter(now.toLocalDate().plusDays(7))) {
+        Reply rejection(LocalDateTime now, int days) {
+            if (date.atTime(start).isBefore(now) || date.isAfter(now.toLocalDate().plusDays(days))) {
                 return error(422, "OUTSIDE_BOOKING_WINDOW");
             }
             if (start.isBefore(LocalTime.of(8, 0)) || end.isAfter(LocalTime.of(23, 0))) {
@@ -272,7 +290,7 @@ public class LearnerApp {
         }
 
         synchronized Reply available(Slot slot) {
-            var rejection = slot.rejection(LocalDateTime.now(clock));
+            var rejection = slot.rejection(LocalDateTime.now(clock), queryDays);
             if (rejection != null) {
                 return rejection;
             }
@@ -292,7 +310,7 @@ public class LearnerApp {
                 var existing = reservations.get(existingId);
                 return existing.booking().equals(booking) ? existing.reply(projectId, 200) : error(409, "REQUEST_ID_CONFLICT");
             }
-            var rejection = booking.slot().rejection(LocalDateTime.now(clock));
+            var rejection = booking.slot().rejection(LocalDateTime.now(clock), createDays);
             if (rejection != null) {
                 return rejection;
             }

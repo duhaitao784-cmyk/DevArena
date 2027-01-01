@@ -54,6 +54,8 @@ record EvaluationSuite(String version, List<Case> cases) {
             Assert.isTrue(maxToolCalls == null || maxToolCalls >= 0, id + " 工具额度不合法");
             boolean extract = operation == Operation.EXTRACT_REQUIREMENTS;
             boolean ask = operation == Operation.ASK_REQUIREMENTS;
+            Assert.isTrue(operation != Operation.REVIEW_DELIVERY || "study-room".equals(scenarioId),
+                    id + " 交付评语只使用自习室的固定试订结果");
             Assert.isTrue(operation != Operation.REVIEW_PROJECT || "study-room".equals(scenarioId),
                     id + " 项目评审用例只使用自习室的固定评分依据");
             if (ask) {

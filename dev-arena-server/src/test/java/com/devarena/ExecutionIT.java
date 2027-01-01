@@ -59,7 +59,7 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
     void evaluationLeavesAllTrainingTablesUntouched() throws Exception {
         var before = trainingRows();
         var response = mvc.perform(post("/api/v1/evaluations/run").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(25))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(26))
                 .andExpect(jsonPath("$.failed").value(0)).andReturn().getResponse();
         assertThat(response.containsHeader(ExecutionMonitor.HEADER)).isFalse();
         assertThat(trainingRows()).isEqualTo(before);
@@ -78,7 +78,9 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
                        (SELECT COUNT(*) FROM acceptance_run) acceptance_runs,
                        (SELECT COUNT(*) FROM requirement_acceptance) mappings,
                        (SELECT COUNT(*) FROM incident_run) incident_runs,
-                       (SELECT COUNT(*) FROM project_review_report) review_reports
+                       (SELECT COUNT(*) FROM project_review_report) review_reports,
+                       (SELECT COUNT(*) FROM client_change_task) client_tasks,
+                       (SELECT COUNT(*) FROM client_delivery) delivery_receipts
                 """);
     }
 

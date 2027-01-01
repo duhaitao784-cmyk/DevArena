@@ -26,7 +26,7 @@
 
 ## 开发自己的学员应用
 
-从 [Spring Boot 自习室模板](../dev-arena-starters/study-room-starter/README.md) 开始可以省去接口和环境准备。模板已实现四个业务动作和可选通知，留出预约窗口判断供练习。用 [模板内的 HTTP 请求](../dev-arena-starters/study-room-starter/study-room.http) 可直接访问学员端。使用工作台时，先确认连接清单里的应用版本为 `1.3.1`，初始模板的 Java 自测应通过 4/8，平台验收只有「超出预约窗口」失败。上面的参考应用与模板默认都监听 8081，单独启动时请选其中一个。
+从 [Spring Boot 自习室模板](../dev-arena-starters/study-room-starter/README.md) 开始可以省去接口和环境准备。模板已实现四个业务动作和可选通知，留出预约窗口判断供练习。用 [模板内的 HTTP 请求](../dev-arena-starters/study-room-starter/study-room.http) 可直接访问学员端。使用工作台时，先确认连接清单里的应用版本为 `1.3.2`，初始模板的 Java 自测应通过 4/8，平台验收只有「超出预约窗口」失败。完成首轮练习后，可按[王经理来信](client-tasks.md)修改上限，再[提交交付验收](client-delivery.md)。上面的参考应用与模板默认都监听 8081，单独启动时请选其中一个。
 
 可将 [OpenAPI 3.1 文件](../dev-arena-server/src/main/resources/contracts/study-room-v1.yaml)导入 Apifox，也可以启动 DevArena 后访问 `GET /api/v1/scenarios/study-room/integration-contract/openapi` 下载。这份契约描述学员应用的清单和四个业务接口，读取它无需 MySQL。业务调用需要启用 `mysql` 并先完成[接入检查](integration.md)。
 
@@ -88,7 +88,7 @@ requestId=alice-1&customerId=alice&seatId=S001&date=2030-06-02&startTime=09%3A00
 
 示例自习室有 120 个座位，编号从 `S001` 到 `S120`。按上海时间，营业时段为 08:00 至 23:00。默认可预约日期为今天到第 7 天，含首尾两天，不能预约已过去的开始时间。同一座位只要有一段时间重叠就会冲突。09:00 至 10:00 和 10:00 至 11:00 可以相邻。
 
-[项目批准调整预约上限](booking-window-changes.md)后，平台会按新边界验收。参考应用固定执行 7 天。自己的应用需要同时调整空位查询和创建预约的校验，实战模板可以使用 `BookingRules.MAX_DAYS_AHEAD`。
+[项目批准调整预约上限](booking-window-changes.md)后，平台会按新边界验收。参考应用默认执行 7 天，可[切换查询和下单上限](client-delivery.md#在-8090-复现返工)模拟两种入口执行不同规则。自己的应用需要同时调整空位查询和创建预约的校验，实战模板可以使用 `BookingRules.MAX_DAYS_AHEAD`。
 
 默认允许至少提前 30 分钟取消，正好 30 分钟也可以。这是示例采用的可协商偏好。可用以下命令将它改为 15 分钟。未到店的处置规则待确认，示例不会自动取消迟到顾客的预约。
 

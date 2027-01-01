@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ElDialog, ElMessage } from 'element-plus'
-import { ArrowRight, Check, ChevronRight, Mail, MessageCircle, RefreshCw } from '@lucide/vue'
+import {
+  ArrowRight,
+  Check,
+  ChevronRight,
+  Mail,
+  MessageCircle,
+  RefreshCw,
+  LoaderCircle,
+} from '@lucide/vue'
 import { apiError } from '../api/http'
+import { parseDelivery, type Delivery } from '../api/deliveries'
 import {
   closedTask,
   contactClient,
@@ -15,9 +24,11 @@ import { requestCode, type ChangeTarget } from '../changes'
 import { bundledDemo, javaPractice, scenes } from '../content'
 import { localTime } from '../projects'
 import type { Requirement } from '../requirements'
-import ChangeProposal from './ChangeProposal.vue'
 import ClientRequirementPicker from './ClientRequirementPicker.vue'
+import DeliveryReview from './DeliveryReview.vue'
+import DemoBookingGuide from './DemoBookingGuide.vue'
 import PixelAvatar from './PixelAvatar.vue'
+const ChangeProposal = defineAsyncComponent(() => import('./ChangeProposal.vue'))
 
 const props = defineProps<{
   letters: ClientTask[]
@@ -37,8 +48,18 @@ const emit = defineEmits<{
 }>()
 const latest = computed(() => props.letters[0])
 const selected = ref<number>()
-const letter = computed(() => props.letters.find((row) => row.id === selected.value))
+const received = shallowRef<ClientTask>()
+const unconfirmed = shallowRef<Delivery>()
+const temporary = computed(() =>
+  unconfirmed.value?.taskId === selected.value ? unconfirmed.value : undefined,
+)
+const letter = computed(() => received.value ?? props.letters.find((row) => row.id === selected.value))
+const live = ref(false)
+const displayedReceipt = computed(() => temporary.value ?? letter.value?.lastDelivery)
+const inspecting = ref(false)
 const visible = ref(false)
+const polls = ref(0)
+const pollingLimit = 60
 const picking = ref(false)
 const proposal = shallowRef<Requirement>()
 const saving = ref(false)
@@ -51,7 +72,9 @@ const canDraft = computed(
 )
 const approved = computed(() => letter.value?.requestStatus === 'APPROVED')
 const ready = computed(() => !!letter.value?.deliveryRunId)
-const mapped = computed(() => ready.value || letter.value?.stage === 'RETEST')
+const mapped = computed(
+  () => ready.value || ['RETEST', 'REVIEWING', 'REWORK', 'BLOCKED'].includes(letter.value?.stage ?? ''),
+)
 const hints: Record<TaskStage, string> = {
   RECEIVED: '可以先追问王经理，也可以直接拟写变更申请。批准前现行规则不变。',
   CLARIFIED: '已保存专属会话的问答。请核对原需求，写明变更原因和影响。',
@@ -60,7 +83,10 @@ const hints: Record<TaskStage, string> = {
   MAPPING: '新规则已生效。请为新版需求同时关联「预约窗口末日」和「超出预约窗口」两项边界用例。',
   RETEST:
     '请修改预约系统，重新检查连接并验收。全部用例和应用提供的自测都要通过，还要确认测试预约已清理。',
-  READY: '最新验收符合新规则。请先核对报告，交付后会在本项目中保留这次结果。',
+  READY: '平台验收已通过。交付后，王经理会用新规则试订，核对最后一天、超限日期和重复提交。',
+  REVIEWING: '王经理正在验收这次交付，完成后会显示结果。',
+  REWORK: '请根据反馈修复应用，检查连接并复测。新的合格报告可以再次交付。',
+  BLOCKED: '本轮没有确认交付。请先核实检查和清理情况，重新验收后再提交。',
   DELIVERED: '王经理已收到本次交付。以下记录保留了当时的变更申请和验收报告。',
   SUPERSEDED: '另一项预约规则已生效，这封来信保留供复盘。',
 }
@@ -75,8 +101,12 @@ const steps = computed(() => {
     },
     { name: '审批生效', done: approved.value, current: stage === 'PENDING' },
     { name: '关联边界', done: mapped.value, current: stage === 'MAPPING' },
-    { name: '重新验收', done: ready.value, current: stage === 'RETEST' },
-    { name: '交付', done: stage === 'DELIVERED', current: stage === 'READY' },
+    {
+      name: '重新验收',
+      done: ready.value || stage === 'REVIEWING',
+      current: stage === 'RETEST' || stage === 'REWORK' || stage === 'BLOCKED',
+    },
+    { name: '交付', done: stage === 'DELIVERED', current: stage === 'READY' || stage === 'REVIEWING' },
   ]
 })
 
@@ -87,7 +117,13 @@ function open(id?: number) {
     ElMessage.info('正在刷新来信，请稍后再查看')
     return
   }
+  if (selected.value !== id) {
+    received.value = undefined
+    problem.value = ''
+  }
   selected.value = id
+  live.value = false
+  polls.value = 0
   picking.value = false
   visible.value = true
 }
@@ -96,8 +132,29 @@ watch(
   () => props.letters,
   () => {
     problem.value = ''
+    received.value = undefined
+    live.value = false
+    const copy = unconfirmed.value
+    if (copy) {
+      const saved = props.letters.find((row) => row.id === copy.taskId)?.lastDelivery
+      if (saved && saved.status !== 'REVIEWING' && saved.attempt >= copy.attempt)
+        unconfirmed.value = undefined
+    }
     if (!letter.value) visible.value = false
     if (!canDraft.value) picking.value = false
+  },
+)
+// 回到进行中的交付时只轮询来信，绝不重发交付请求。断网后交由学员手动刷新。
+watch(
+  () => [visible.value, letter.value?.stage, props.pending, props.error, saving.value] as const,
+  ([shown, stage, pending, error, working], _, onCleanup) => {
+    if (!shown || stage !== 'REVIEWING' || pending || error || working) return
+    if (polls.value >= pollingLimit) return
+    const timer = window.setTimeout(() => {
+      polls.value++
+      emit('reload')
+    }, 2500)
+    onCleanup(() => window.clearTimeout(timer))
   },
 )
 function choose(item: Requirement) {
@@ -140,6 +197,7 @@ async function act(action: 'contact' | 'deliver') {
   }
   if (!props.writable || closedTask(task)) return
   saving.value = true
+  inspecting.value = action === 'deliver'
   try {
     if (action === 'contact') {
       const session = await contactClient(task)
@@ -147,14 +205,35 @@ async function act(action: 'contact' | 'deliver') {
       visible.value = false
       emit('contact', session.sessionId)
     } else {
-      await deliverTask(task)
+      const result = await deliverTask(task, live.value)
       if (!active) return
-      ElMessage.success('已向王经理交付，验收报告已留存')
+      received.value = result
+      if (result.stage === 'DELIVERED') ElMessage.success('王经理已验收通过，交付回执已保存')
+      else if (result.stage === 'REWORK') ElMessage.warning('王经理提出了返工意见，请查看交付回执')
+      else ElMessage.info('交付尚未确认，请查看来信里的最新进度')
     }
     emit('reload')
   } catch (error) {
-    if (active) problem.value = apiError(error).message
+    if (active) {
+      const failure = apiError(error)
+      problem.value = failure.message
+      if (action === 'deliver' && failure.code === 'DELIVERY_SAVE_FAILED') {
+        try {
+          const data = failure.data as { receipt?: unknown }
+          const copy = parseDelivery(data.receipt, task)
+          if (
+            copy.runId === task.deliveryRunId &&
+            copy.attempt === (task.lastDelivery?.attempt ?? 0) + 1 &&
+            copy.feedback
+          )
+            unconfirmed.value = copy
+        } catch {
+          /* 未核实的回执不展示 */
+        }
+      }
+    }
   } finally {
+    inspecting.value = false
     saving.value = false
   }
 }
@@ -171,7 +250,14 @@ async function act(action: 'contact' | 'deliver') {
       <div class="subject">
         <div class="row">
           <strong><Mail :size="15" />王经理来信</strong>
-          <span class="state" :class="{ done: closedTask(latest) }">{{ taskStages[latest.stage] }}</span>
+          <span
+            class="state"
+            :class="{
+              done: closedTask(latest),
+              attention: latest.stage === 'REWORK' || latest.stage === 'BLOCKED',
+            }"
+            >{{ taskStages[latest.stage] }}</span
+          >
         </div>
         <div class="row">
           {{ latest.title }}
@@ -188,8 +274,8 @@ async function act(action: 'contact' | 'deliver') {
   <ElDialog
     v-if="letter"
     v-model="visible"
-    class="arena-dialog"
-    width="650px"
+    class="arena-dialog delivery-dialog"
+    width="700px"
     align-center
     destroy-on-close
     :show-close="!saving"
@@ -198,7 +284,7 @@ async function act(action: 'contact' | 'deliver') {
     :title="picking ? '选择要变更的需求' : '王经理来信'"
   >
     <div class="body">
-      <article class="note">
+      <article v-if="!letter.lastDelivery && !temporary" class="note">
         <header class="row">
           <PixelAvatar kind="study-room" />
           <div>
@@ -211,6 +297,10 @@ async function act(action: 'contact' | 'deliver') {
         </header>
         <p>{{ letter.message }}</p>
       </article>
+      <details v-else class="original">
+        <summary>{{ letter.title }} · 查看原信</summary>
+        <p>{{ letter.message }}</p>
+      </details>
       <p v-if="problem || error" class="warning" role="alert">
         {{ problem || error }} 请刷新任务，核对最新进度后再操作。
         <button class="link-btn" :disabled="pending" @click="emit('reload')">刷新任务</button>
@@ -251,12 +341,53 @@ async function act(action: 'contact' | 'deliver') {
             {{ step.name }}
           </li>
         </ol>
-        <p>{{ hints[letter.stage] }}</p>
-        <p v-if="bundledDemo && !javaPractice && !closedTask(letter)" class="hint">
-          当前演示使用固定 7 天的参考应用。练习修改代码和交付新上限，请在 Java 实战环境完成。
+        <DeliveryReview
+          v-if="displayedReceipt"
+          :key="letter.id"
+          :task="letter"
+          :latest="displayedReceipt"
+          :temporary="!!temporary"
+          :disabled="busy || saving"
+          @report="acceptance"
+        />
+        <p v-if="letter.stage === 'REVIEWING' && polls >= pollingLimit" role="alert" class="warning">
+          等待时间较长，已暂停自动刷新。请稍后刷新进度。如果后端中断，请在恢复后核对试订记录，不要重复下单。
         </p>
+        <p
+          v-else-if="!inspecting && !temporary && !(letter.stage === 'DELIVERED' && letter.lastDelivery)"
+        >
+          {{ hints[letter.stage] }}
+        </p>
+        <p v-if="inspecting" role="status" class="working">
+          <LoaderCircle :size="17" class="spin" />王经理正在试订并核对结果，请稍候…
+        </p>
+        <div v-else-if="letter.stage === 'READY' && writable && !temporary" class="trial">
+          <strong>本次将创建并清理测试预约</strong>
+          <p>请确认接入的是训练应用。仅使用本地反馈时不会调用模型。</p>
+          <label v-if="!bundledDemo">
+            <input type="checkbox" v-model="live" :disabled="locked" />
+            请真实模型补充意见（可选，可能计费）
+          </label>
+          <p v-if="live">仅发送本轮业务结论和措辞选项。最多调用一次，失败时保留本地反馈。</p>
+        </div>
+        <DemoBookingGuide
+          v-if="
+            bundledDemo &&
+            !javaPractice &&
+            writable &&
+            !temporary &&
+            ['RETEST', 'REWORK'].includes(letter.stage)
+          "
+          :key="letter.id"
+          :from-days="letter.fromDays"
+          :to-days="letter.toDays"
+          :rework="!!letter.lastDelivery"
+        />
         <p v-if="!writable" class="hint">本项目当前只读，可查看已有记录。</p>
-        <p v-if="letter.deliveredAt" class="receipt">已交付于 {{ localTime(letter.deliveredAt) }}</p>
+        <p v-if="letter.deliveredAt" class="receipt">
+          已交付于 {{ localTime(letter.deliveredAt)
+          }}<span v-if="!letter.lastDelivery"> · 旧版记录未进行专项验收</span>
+        </p>
         <div class="row proof">
           <button class="link-btn" :disabled="busy || saving" @click="acceptance(letter.baselineRunId)">
             来信前的验收
@@ -270,7 +401,7 @@ async function act(action: 'contact' | 'deliver') {
             {{ requestCode(letter.requestId) }} · 申请详情
           </button>
           <button
-            v-if="letter.deliveryRunId"
+            v-if="letter.deliveryRunId && (!letter.deliveredAt || !letter.lastDelivery)"
             class="link-btn"
             :disabled="busy || saving"
             :title="letter.deliveryRunId"
@@ -334,7 +465,7 @@ async function act(action: 'contact' | 'deliver') {
             关联边界用例
           </button>
           <button
-            v-else-if="letter.stage === 'RETEST'"
+            v-else-if="['RETEST', 'REWORK', 'BLOCKED'].includes(letter.stage)"
             class="btn primary"
             :disabled="locked"
             @click="acceptance()"
@@ -344,10 +475,10 @@ async function act(action: 'contact' | 'deliver') {
           <button
             v-else-if="letter.stage === 'READY'"
             class="btn primary"
-            :disabled="locked"
+            :disabled="locked || !!temporary"
             @click="act('deliver')"
           >
-            向王经理交付
+            {{ inspecting ? '甲方验收中…' : letter.lastDelivery ? '再次向王经理交付' : '向王经理交付' }}
           </button>
         </template>
       </div>
@@ -425,6 +556,79 @@ nav span {
 .receipt {
   color: var(--success);
   background: var(--success-soft);
+}
+.attention {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+.original {
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+.original summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+}
+.original p {
+  margin-top: 6px;
+}
+.working,
+.trial label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--primary-text);
+}
+.trial {
+  background: var(--canvas);
+  padding: 10px 14px;
+  border-radius: 10px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.trial strong {
+  color: var(--ink);
+}
+.trial label {
+  margin-top: 6px;
+  cursor: pointer;
+}
+.trial input {
+  accent-color: var(--primary);
+  width: 16px;
+  height: 16px;
+}
+.working {
+  padding: 12px;
+  background: var(--primary-soft);
+  border-radius: 8px;
+}
+.spin {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+:global(.el-dialog.delivery-dialog) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 30px);
+}
+:global(.delivery-dialog .el-dialog__body) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+:global(.delivery-dialog .el-dialog__footer) {
+  flex-shrink: 0;
 }
 .body {
   color: var(--text);

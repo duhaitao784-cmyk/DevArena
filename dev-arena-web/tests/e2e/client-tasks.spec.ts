@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { windowDescription } from '../../src/bookingRules'
-import { delivered, letter, ready } from '../client-task-data'
+import { delivered, letter, ready, inspection } from '../client-task-data'
 import { connected, planFor, receipt } from '../acceptance-data'
 import { acceptanceServer } from './acceptance-api'
 import { changeServer, base } from './change-api'
@@ -196,7 +196,11 @@ test('交付时最新报告变化需刷新后再确认，成功后保留回执�
     title: '假期结束，恢复常规预约',
     baselineRunId: replacement,
   }
-  const saved = { ...delivered, deliveryRunId: replacement }
+  const saved = {
+    ...delivered,
+    deliveryRunId: replacement,
+    lastDelivery: inspection(true, 1, replacement),
+  }
   await page.route(root, (route) =>
     route.fulfill({
       json:

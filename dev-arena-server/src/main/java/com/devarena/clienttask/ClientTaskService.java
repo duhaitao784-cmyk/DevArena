@@ -1,8 +1,8 @@
 package com.devarena.clienttask;
 
 import java.util.List;
-import java.util.UUID;
 
+import com.devarena.acceptance.AcceptanceInputs;
 import com.devarena.acceptance.AcceptanceReport;
 import com.devarena.acceptance.BookingWindowRules;
 import com.devarena.acceptance.CoverageReport;
@@ -15,6 +15,7 @@ import com.devarena.conversation.service.ConversationService;
 import com.devarena.conversation.vo.ConversationResponse;
 import com.devarena.integration.model.IntegrationRecord;
 import com.devarena.integration.service.IntegrationService;
+import com.devarena.project.entity.Project;
 import com.devarena.project.service.ProjectService;
 import com.devarena.requirement.entity.RequirementChangeRequest.Status;
 import com.devarena.requirement.mapper.RequirementChangeRequestMapper;
@@ -34,10 +35,13 @@ public class ClientTaskService {
     private final ConversationService conversations;
     private final IntegrationService integrations;
     private final CoverageService coverage;
+    private final AcceptanceInputs inputs;
+    private final DeliveryHistory deliveries;
 
     public ClientTaskService(ProjectService projects, ClientTaskMapper tasks, RequirementChangeRequestMapper requests,
                              BookingWindowRules rules, ConversationService conversations,
-                             IntegrationService integrations, CoverageService coverage) {
+                             IntegrationService integrations, CoverageService coverage,
+                             AcceptanceInputs inputs, DeliveryHistory deliveries) {
         this.projects = projects;
         this.tasks = tasks;
         this.requests = requests;
@@ -45,6 +49,8 @@ public class ClientTaskService {
         this.conversations = conversations;
         this.integrations = integrations;
         this.coverage = coverage;
+        this.inputs = inputs;
+        this.deliveries = deliveries;
     }
 
     /** 报告已经保存。只有清理完成且仍然适用的交付才有资格触发来信。 */
@@ -109,11 +115,12 @@ public class ClientTaskService {
     }
 
     private ClientTask progress(Row row, long changeId, boolean available) {
+        var last = deliveries.latest(row.projectId(), row.id());
         if (row.deliveredRunId() != null) {
-            return ClientTask.from(row, Stage.DELIVERED, row.deliveredRunId());
+            return ClientTask.from(row, Stage.DELIVERED, row.deliveredRunId(), last);
         }
         if (!active(row, changeId)) {
-            return ClientTask.from(row, Stage.SUPERSEDED, null);
+            return ClientTask.from(row, Stage.SUPERSEDED, null, last);
         }
         if (row.requestStatus() != Status.APPROVED) {
             Stage stage = row.hasReply() ? Stage.CLARIFIED : Stage.RECEIVED;
@@ -122,24 +129,30 @@ public class ClientTaskService {
             } else if (row.requestStatus() == Status.REJECTED) {
                 stage = Stage.REJECTED;
             }
-            return ClientTask.from(row, stage, null);
+            return ClientTask.from(row, stage, null, last);
+        }
+        if (last != null && last.status() == DeliveryReceipt.Status.REVIEWING) {
+            return ClientTask.from(row, Stage.REVIEWING, null, last);
         }
         if (!available) {
-            return ClientTask.from(row, Stage.RETEST, null);
+            return ClientTask.from(row, Stage.RETEST, null, last);
         }
         // 同一条需求必须有新规则下两个边界的证据。单靠某次历史通过不能交付。
         var evidence = coverage.evidence(row.projectId());
         var linked = evidence.coverage().requirements().stream()
                 .filter(item -> item.requirementId() == row.requirementId()).findFirst();
         if (linked.isEmpty() || !linked.get().caseIds().containsAll(RequirementCases.WINDOW_CASES)) {
-            return ClientTask.from(row, Stage.MAPPING, null);
+            return ClientTask.from(row, Stage.MAPPING, null, last);
         }
         var report = evidence.report();
-        if (evidence.mismatch() == null && linked.get().status() == CoverageReport.Status.PASSED
-                && passed(report) && report.ruleChangeId() == changeId && report.maxDaysAhead() == row.toDays()) {
-            return ClientTask.from(row, Stage.READY, report.runId());
+        if (last != null && report != null && last.runId().equals(report.runId())) {
+            var stage = last.status() == DeliveryReceipt.Status.REWORK ? Stage.REWORK : Stage.BLOCKED;
+            return ClientTask.from(row, stage, null, last);
         }
-        return ClientTask.from(row, Stage.RETEST, null);
+        if (eligible(row, changeId, evidence)) {
+            return ClientTask.from(row, Stage.READY, report.runId(), last);
+        }
+        return ClientTask.from(row, Stage.RETEST, null, last);
     }
 
     /** 点击联系才建会话，不插入伪造的问答。重复点击和并发点击复用同一个会话。 */
@@ -160,22 +173,85 @@ public class ClientTaskService {
         return ConversationResponse.from(conversation);
     }
 
+    private static boolean eligible(Row task, long changeId, CoverageService.Evidence evidence) {
+        var report = evidence.report();
+        return evidence.mismatch() == null && report != null && passed(report)
+                && report.ruleChangeId() == changeId && report.maxDaysAhead() == task.toDays()
+                && evidence.coverage().requirements().stream().anyMatch(item ->
+                        item.requirementId() == task.requirementId() && item.status() == CoverageReport.Status.PASSED
+                                && item.caseIds().containsAll(RequirementCases.WINDOW_CASES));
+    }
+
+    @Transactional(readOnly = true)
+    public List<DeliveryReceipt> history(long projectId, long taskId, int before, int limit) {
+        projects.get(projectId);
+        require(projectId, taskId);
+        return deliveries.history(projectId, taskId, before, limit);
+    }
+
+    record Submission(ClientTask replay, DeliveryReceipt started, String existingOrder, DeliveryReceipt previous) {
+    }
+
+    /** 先在短事务内占用本轮报告。事务提交前不发送试订、模型或通知请求。 */
     @Transactional
-    public ClientTask deliver(long projectId, long taskId, UUID runId) {
+    public Submission begin(long projectId, long taskId, String runId) {
         var project = projects.lockWritable(projectId);
         var task = require(projectId, taskId);
         var rule = rules.current(project);
-        var current = progress(task, rule.ruleChangeId(), true);
-        if (current.stage() == Stage.DELIVERED && runId.toString().equals(current.deliveryRunId())) {
-            return current;
+        var last = deliveries.latest(projectId, taskId);
+        if (runId.equals(task.deliveredRunId()) || last != null && runId.equals(last.runId())) {
+            var current = progress(task, rule.ruleChangeId(), true);
+            if (current.stage() == Stage.READY || current.stage() == Stage.RETEST
+                    || current.stage() == Stage.MAPPING || current.stage() == Stage.SUPERSEDED) {
+                throw changed();
+            }
+            return new Submission(current, null, null, null);
         }
-        if (current.stage() != Stage.READY || !runId.toString().equals(current.deliveryRunId())
-                || tasks.deliver(projectId, taskId, runId.toString()) != 1) {
+        if (task.requestStatus() != Status.APPROVED || !active(task, rule.ruleChangeId())
+                || last != null && last.status() == DeliveryReceipt.Status.REVIEWING) {
             throw changed();
         }
-        projects.touch(projectId);
-        issueNext(projectId, rule, runId.toString());
-        return ClientTask.from(require(projectId, taskId), Stage.DELIVERED, runId.toString());
+        var evidence = coverage.evidence(projectId);
+        if (!eligible(task, rule.ruleChangeId(), evidence) || !runId.equals(evidence.report().runId())) {
+            throw changed();
+        }
+        var report = evidence.report();
+        var snapshot = inputs.capture(projectId, report.integrationVersion(), rule.ruleChangeId());
+        var attempt = DeliveryReceipt.start(task, last == null ? 1 : last.attempt() + 1, report, snapshot.plan());
+        var self = report.bookingWindow();
+        String sample = self == null || self.existingOrders() == null ? null
+                : self.existingOrders().get(Integer.toString(task.fromDays()));
+        deliveries.begin(attempt);
+        return new Submission(null, attempt, sample, last);
+    }
+
+    /** 交付期间允许修改规则、重新连接或归档。保留试订证据，但不得用过期结果结单。 */
+    @Transactional
+    public ClientTask finish(DeliveryReceipt receipt) {
+        long projectId = receipt.projectId();
+        var project = projects.lock(projectId);
+        var task = require(projectId, receipt.taskId());
+        boolean writable = project.getStatus() == Project.Status.ACTIVE && projects.hasScenarioVersion(project);
+        var rule = writable ? rules.current(project) : null;
+        var evidence = writable && active(task, rule.ruleChangeId()) ? coverage.evidence(projectId) : null;
+        // 中断时没有完整的清理证据，保留按请求号核实的提示。
+        if (receipt.inspection() != null && (evidence == null || !eligible(task, rule.ruleChangeId(), evidence)
+                || !receipt.runId().equals(evidence.report().runId()))) {
+            receipt = receipt.blocked(DeliveryFeedback.stale());
+        }
+        deliveries.complete(receipt);
+        if (receipt.status() == DeliveryReceipt.Status.PASSED) {
+            if (tasks.deliver(projectId, task.id(), receipt.runId()) != 1) {
+                throw changed();
+            }
+            issueNext(projectId, rule, receipt.runId());
+        }
+        if (writable) {
+            projects.touch(projectId);
+        }
+        var source = requests.activeWindow(projectId);
+        return progress(require(projectId, task.id()), source == null ? 0 : source.getId(),
+                projects.hasScenarioVersion(project));
     }
 
     private Row require(long projectId, long taskId) {

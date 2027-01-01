@@ -1,15 +1,25 @@
 package com.devarena;
 
+import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import com.devarena.clienttask.ClientTaskService;
+import com.devarena.clienttask.DeliveryHistory;
 import com.devarena.project.dto.CreateProjectRequest;
 import com.devarena.project.dto.UpdateProjectRequest;
 import com.devarena.project.entity.Project;
+import com.sun.net.httpserver.HttpExchange;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -18,6 +28,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 class ClientTaskIT extends StudyRoomRunTestSupport {
+
+    @Autowired ClientTaskService service;
+    @Autowired DeliveryHistory deliveries;
 
     private String root;
     private String tasks;
@@ -133,9 +146,20 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
                 assertThat(two.get()).isEqualTo(done);
             }
             assertThat(done.get("stage").asString()).isEqualTo("DELIVERED");
+            var review = done.get("lastDelivery");
+            assertThat(review.get("status").asString()).isEqualTo("PASSED");
+            assertThat(review.get("attempt").asInt()).isOne();
+            assertThat(review.at("/feedback/focus").asString()).isEqualTo("ACCEPTED");
+            assertThat(review.at("/inspection/checks")).hasSize(6);
+            assertThat(review.at("/inspection/checks").valueStream().allMatch(
+                    item -> "PASSED".equals(item.get("status").asString()))).isTrue();
+            assertThat(review.at("/inspection/cleanup/verifiedCancelled").asInt()).isOne();
+            assertThat(read(tasks + "/" + id + "/deliveries").get(0)).isEqualTo(review);
+            int calls = app.calls();
             assertThat(done.get("deliveryRunId")).isEqualTo(again.get("runId"));
             assertThat(send(post(deliver).content(body), 200)).isEqualTo(done);
             assertThat(list().valueStream().filter(row -> row.get("id").asLong() == id).findFirst()).contains(done);
+            assertThat(app.calls()).isEqualTo(calls);
         }
         execute();
         assertThat(list().size()).isEqualTo(3);
@@ -300,23 +324,347 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         return "{\"runId\":\"" + id + "\"}";
     }
 
-    // 只替换参考应用固定为 7 天的窗口边界，其余业务和清理仍真实执行。
-    private void implement(int days) {
+    // 测试代理的接入版本保持不变，将查询和下单分别转发给真正按指定天数运行的参考应用。
+    private static final Map<Integer, SampleLearner> versions = new HashMap<>();
+
+    @AfterAll
+    static void closeVersions() throws Exception {
+        for (var learner : versions.values()) {
+            learner.close();
+        }
+        versions.clear();
+    }
+
+    private SampleLearner learner(int query, int creation) throws Exception {
+        if (query == 7 && creation == 7) {
+            return sample;
+        }
+        int key = query * 100 + creation;
+        if (!versions.containsKey(key)) {
+            versions.put(key, SampleLearner.start("2030-06-01T07:31", 8080, query, creation));
+        }
+        return versions.get(key);
+    }
+
+    private Reply proxy(HttpExchange exchange, SampleLearner learner) throws IOException {
+        return exchange.getRequestURI().getPath().endsWith("/manifest") ? forward(exchange)
+                : forward(exchange, exchange.getRequestBody().readAllBytes(), learner, null);
+    }
+
+    private void implement(int days) throws Exception {
+        implement(days, days);
+    }
+
+    private void implement(int query, int creation) throws Exception {
+        var version = learner(query, creation);
+        app.handle(exchange -> proxy(exchange, version).send(exchange));
+    }
+
+    private String ready(int createDays) throws Exception {
+        confirmWindow();
+        connect(app.url());
+        execute();
+        var letter = latest("RECEIVED");
+        approve(propose(letter, 2), 2);
+        map(3);
+        implement(10, createDays);
+        assertThat(execute().get("passed").asInt()).isEqualTo(15);
+        latest("READY");
+        return tasks + "/" + letter.get("id").asLong();
+    }
+
+    @Test
+    void missingCreationChangeRequiresReworkAndOnlyANewPassingReportCanBeResubmitted() throws Exception {
+        String path = ready(7);
+        String session = send(post(path + "/conversation"), 200).get("sessionId").asString();
+        String first = latest("READY").get("deliveryRunId").asString();
+        String endpoint = path + "/deliver";
+        var rejected = send(post(endpoint).content(receipt(first)), 200);
+        assertThat(rejected).isEqualTo(latest("REWORK"));
+        var failed = rejected.get("lastDelivery");
+        assertThat(failed.get("status").asString()).isEqualTo("REWORK");
+        assertThat(failed.at("/feedback/message").asString()).contains("第 10 天", "能查到空位", "超出预约范围");
+        assertThat(failed.at("/inspection/checks/2/code").asString()).isEqualTo("OUTSIDE_BOOKING_WINDOW");
+        assertThat(failed.at("/inspection/cleanup/status").asString()).isEqualTo("NOT_NEEDED");
+        assertThat(ask(session, "为什么需要返工？").get("content").asString()).contains("能查到空位");
+        assertThat(ask(UUID.randomUUID().toString(), "为什么需要返工？").get("content").asString()).doesNotContain("能查到空位");
+        assertThat(list()).hasSize(1);
+        assertThat(read(history)).hasSize(2);
+        int calls = app.calls();
+        var repeated = send(post(endpoint).content(receipt(first)), 200);
+        assertThat(repeated.get("lastDelivery")).isEqualTo(failed);
+        assertThat(repeated.get("hasReply").asBoolean()).isTrue();
+        assertThat(app.calls()).isEqualTo(calls);
+
+        implement(10);
+        var report = execute();
+        error(post(endpoint).content(receipt(first)), "CLIENT_TASK_CHANGED");
+        var accepted = send(post(endpoint).content(receipt(report.get("runId").asString())), 200);
+        assertThat(accepted.at("/lastDelivery/attempt").asInt()).isEqualTo(2);
+        assertThat(accepted.at("/lastDelivery/status").asString()).isEqualTo("PASSED");
+        assertThat(accepted.at("/lastDelivery/feedback/message").asString()).contains("上次没通过的「最后一天订座」");
+        assertThat(latest("RECEIVED").get("kind").asString()).isEqualTo("RESTORE");
+        var attempts = read(path + "/deliveries");
+        assertThat(attempts).hasSize(2);
+        assertThat(attempts.get(0)).isEqualTo(accepted.get("lastDelivery"));
+        assertThat(attempts.get(1)).isEqualTo(failed);
+        assertThat(read(path + "/deliveries?before=2&limit=1").get(0)).isEqualTo(failed);
+        assertThat(read(path + "/deliveries?before=1").isEmpty()).isTrue();
+        projects.update(project, new UpdateProjectRequest(null, Project.Status.ARCHIVED));
+        assertThat(read(path + "/deliveries")).isEqualTo(attempts);
+        assertThat(list().get(1)).isEqualTo(accepted);
+    }
+
+    @Test
+    void anInterruptedTrialBecomesReadOnlyEvidenceAndNeverResumesWritingOnRestart() throws Exception {
+        String path = ready(10);
+        var task = latest("READY");
+        String runId = task.get("deliveryRunId").asString();
+        int calls = app.calls();
+        service.begin(project, task.get("id").asLong(), runId);
+        assertThat(latest("REVIEWING").at("/lastDelivery/status").asString()).isEqualTo("REVIEWING");
+        deliveries.recover();
+        var recovered = latest("BLOCKED");
+        assertThat(recovered.at("/lastDelivery/feedback/focus").asString()).isEqualTo("INTERRUPTED");
+        assertThat(recovered.at("/lastDelivery/runId").asString()).isEqualTo(runId);
+        deliveries.recover();
+        assertThat(send(post(path + "/deliver").content(receipt(runId)), 200)).isEqualTo(recovered);
+        assertThat(read(path + "/deliveries")).hasSize(1);
+        assertThat(app.calls()).isEqualTo(calls);
+
+        String fresh = execute().get("runId").asString();
+        var accepted = send(post(path + "/deliver").content(receipt(fresh)), 200);
+        assertThat(accepted.get("stage").asString()).isEqualTo("DELIVERED");
+        assertThat(accepted.at("/lastDelivery/attempt").asInt()).isEqualTo(2);
+        assertThat(read(path + "/deliveries").get(1)).isEqualTo(recovered.get("lastDelivery"));
+    }
+
+    @Test
+    void aFailedSaveKeepsTheCleanupCopyAndDoesNotCloseOrRetryTheTask() throws Exception {
+        String path = ready(10);
+        String runId = latest("READY").get("deliveryRunId").asString();
+        // 只在本测试的临时数据库拒绝完成这次交付，允许先写入验收中记录。
+        jdbc.execute("ALTER TABLE client_delivery ADD CONSTRAINT test_refuse_delivery CHECK (project_id <> "
+                + project + " OR status = 'REVIEWING')");
+        try {
+            var failure = send(post(path + "/deliver").content(receipt(runId)), 503);
+            assertThat(failure.get("code").asString()).isEqualTo("DELIVERY_SAVE_FAILED");
+            assertThat(failure.at("/receipt/runId").asString()).isEqualTo(runId);
+            assertThat(failure.at("/receipt/inspection/cleanup/status").asString()).isEqualTo("VERIFIED");
+            assertThat(failure.toString()).doesNotContain("test_refuse_delivery", "UPDATE client_delivery");
+            int calls = app.calls();
+            assertThat(list()).hasSize(1);
+            assertThat(send(post(path + "/deliver").content(receipt(runId)), 200)).isEqualTo(latest("REVIEWING"));
+            assertThat(app.calls()).isEqualTo(calls);
+        } finally {
+            jdbc.execute("ALTER TABLE client_delivery DROP CONSTRAINT test_refuse_delivery");
+            deliveries.recover();
+        }
+        assertThat(latest("BLOCKED").at("/lastDelivery/feedback/focus").asString()).isEqualTo("INTERRUPTED");
+    }
+
+    @Test
+    void corruptedEvidenceDoesNotBecomeAValidDeliveryOrExposeStoredJson() throws Exception {
+        String path = ready(10);
+        String runId = latest("READY").get("deliveryRunId").asString();
+        send(post(path + "/deliver").content(receipt(runId)), 200);
+        jdbc.update("""
+                UPDATE client_delivery SET receipt = JSON_SET(receipt, '$.inspection.checks[2].id', 'private-detail')
+                 WHERE project_id = ? AND run_id = ?
+                """, project, runId);
+        int calls = app.calls();
+        var failure = send(get(path + "/deliveries"), 500);
+        assertThat(failure.get("code").asString()).isEqualTo("DELIVERY_RECEIPT_INVALID");
+        assertThat(failure.toString()).doesNotContain("private-detail");
+        assertThat(app.calls()).isEqualTo(calls);
+    }
+
+    @Test
+    void aReplayThatClaimsToHaveCreatedAnotherOrderIsNotAPass() throws Exception {
+        String path = ready(10);
+        var learner = learner(10, 10);
+        var posts = new AtomicInteger();
         app.handle(exchange -> {
-            var reply = forward(exchange);
-            var uri = exchange.getRequestURI();
-            String query = uri.getQuery();
-            if (uri.getPath().endsWith("/available") && days == 10
-                    && query.matches(".*date=2030-06-(09|10|11).*")) {
-                String date = query.substring(query.indexOf("date=") + 5, query.indexOf("date=") + 15);
-                reply = new Reply(200, """
-                        {"projectId":%d,"date":"%s","startTime":"09:00","endTime":"10:00","availableSeatIds":[]}
-                        """.formatted(project, date));
-            } else if (uri.getPath().endsWith("/available") && days == 3
-                    && (query.contains("date=2030-06-05") || query.contains("date=2030-06-08"))) {
-                reply = new Reply(422, "{\"code\":\"OUTSIDE_BOOKING_WINDOW\"}");
+            var reply = proxy(exchange, learner);
+            if (exchange.getRequestURI().getPath().endsWith("/reservations") && posts.incrementAndGet() == 2) {
+                reply = new Reply(201, reply.body());
             }
             reply.send(exchange);
         });
+        String id = latest("READY").get("deliveryRunId").asString();
+        var failed = send(post(path + "/deliver").content(receipt(id)), 200);
+        assertThat(failed).isEqualTo(latest("REWORK"));
+        var proof = failed.get("lastDelivery");
+        assertThat(proof.at("/feedback/focus").asString()).isEqualTo("LAST_REPLAY");
+        assertThat(proof.at("/inspection/checks/3/code").asString()).isEqualTo("REPLAY_MISMATCH");
+        assertThat(proof.at("/inspection/checks/4/status").asString()).isEqualTo("SKIPPED");
+        assertThat(proof.at("/inspection/cleanup/verifiedCancelled").asInt()).isOne();
+        assertThat(posts.get()).isEqualTo(2);
+    }
+
+    @Test
+    void deliveriesFromBeforeV13KeepTheirOriginalReportWithoutSynthesizingTrials() throws Exception {
+        String path = ready(10);
+        var task = latest("READY");
+        String runId = task.get("deliveryRunId").asString();
+        int calls = app.calls();
+        assertThat(jdbc.update("""
+                UPDATE client_change_task SET delivered_run_id = ?, delivered_at = CURRENT_TIMESTAMP(3)
+                 WHERE project_id = ? AND id = ?
+                """, runId, project, task.get("id").asLong())).isOne();
+        var historical = latest("DELIVERED");
+        assertThat(historical.get("deliveryRunId").asString()).isEqualTo(runId);
+        assertThat(historical.path("lastDelivery").isObject()).isFalse();
+        assertThat(send(post(path + "/deliver").content(receipt(runId)), 200)).isEqualTo(historical);
+        assertThat(read(path + "/deliveries").isEmpty()).isTrue();
+        assertThat(app.calls()).isEqualTo(calls);
+    }
+
+    @Test
+    void creatingOutsideWindowIsARealBusinessFailureAndBothKnownOrdersAreCleanedUp() throws Exception {
+        String path = ready(11);
+        String id = latest("READY").get("deliveryRunId").asString();
+        var item = send(post(path + "/deliver").content(receipt(id)), 200);
+        assertThat(item).isEqualTo(latest("REWORK"));
+        var result = item.get("lastDelivery");
+        assertThat(result.at("/feedback/focus").asString()).isEqualTo("OUTSIDE_CREATE");
+        assertThat(result.at("/inspection/checks/4/code").asString()).isEqualTo("CREATION_ALLOWED");
+        assertThat(result.at("/inspection/cleanup/verifiedCancelled").asInt()).isEqualTo(2);
+        assertThat(result.at("/inspection/cleanup/status").asString()).isEqualTo("VERIFIED");
+    }
+
+    @Test
+    void fullSeatsAreNotReworkAndUnreadableWritesAreNeverBlindlyRetried() throws Exception {
+        String path = ready(10);
+        var learner = learner(10, 10);
+        String id = latest("READY").get("deliveryRunId").asString();
+        app.handle(exchange -> {
+            var reply = proxy(exchange, learner);
+            if (exchange.getRequestURI().getPath().endsWith("/available")) {
+                reply = new Reply(200, """
+                        {"projectId":%d,"date":"2030-06-11","startTime":"09:00","endTime":"10:00","availableSeatIds":[]}
+                        """.formatted(project));
+            }
+            reply.send(exchange);
+        });
+        send(post(path + "/deliver").content(receipt(id)), 200);
+        var noSeat = latest("BLOCKED").get("lastDelivery");
+        assertThat(noSeat.at("/feedback/focus").asString()).isEqualTo("NO_SEAT");
+        assertThat(noSeat.at("/inspection/checks/0/status").asString()).isEqualTo("BLOCKED");
+        assertThat(noSeat.at("/inspection/cleanup/status").asString()).isEqualTo("NOT_NEEDED");
+
+        implement(10);
+        String fresh = execute().get("runId").asString();
+        var writes = new AtomicInteger();
+        app.handle(exchange -> {
+            if ("POST".equals(exchange.getRequestMethod())) {
+                writes.incrementAndGet();
+                new Reply(201, "{\"private-details\":\"not a receipt\"}").send(exchange);
+            } else {
+                proxy(exchange, learner).send(exchange);
+            }
+        });
+        var blocked = send(post(path + "/deliver").content(receipt(fresh)), 200);
+        assertThat(blocked).isEqualTo(latest("BLOCKED"));
+        var result = blocked.get("lastDelivery");
+        assertThat(result.at("/feedback/focus").asString()).isEqualTo("CLEANUP");
+        assertThat(result.at("/inspection/checks/2/actual").asString()).contains("先核对原请求");
+        assertThat(result.at("/inspection/cleanup/status").asString()).isEqualTo("REVIEW_REQUIRED");
+        assertThat(result.at("/inspection/cleanup/pending/0/requestId").asString()).isEqualTo("client-" + fresh + "-last");
+        assertThat(send(post(path + "/deliver").content(receipt(fresh)), 200)).isEqualTo(blocked);
+        assertThat(writes.get()).isOne();
+    }
+
+    @Test
+    void anOldOrderSampleCanBlockDeliveryEvenWhenAllSixHttpChecksPassed() throws Exception {
+        String path = ready(10);
+        var learner = learner(10, 10);
+        app.handle(exchange -> {
+            var reply = proxy(exchange, learner);
+            if (exchange.getRequestURI().getPath().endsWith("/manifest")) {
+                String body = reply.body().strip();
+                reply = new Reply(200, body.substring(0, body.length() - 1) + """
+                        ,"bookingWindow":{"suiteVersion":"2","maxDaysAhead":10,"buildId":"1234567812345678",
+                        "existingOrders":{"7":"FAILED","10":"PASSED"},
+                        "results":{"YESTERDAY":"PASSED","PAST_TODAY":"PASSED","NOW":"PASSED","LATER_TODAY":"PASSED",
+                        "TOMORROW":"PASSED","LAST_EVENING":"PASSED","FIRST_OUTSIDE":"PASSED","BOTH_ACTIONS":"PASSED"}}}
+                        """);
+            }
+            reply.send(exchange);
+        });
+        send(post(integration + "/check").content("{\"version\":2}"), 200);
+        String id = send(post(run).content("{\"version\":3}"), 200).get("runId").asString();
+        var review = send(post(path + "/deliver").content(receipt(id)), 200).get("lastDelivery");
+        assertThat(review.get("status").asString()).isEqualTo("REWORK");
+        assertThat(review.at("/feedback/focus").asString()).isEqualTo("OLD_ORDER");
+        assertThat(review.at("/inspection/existingOrder").asString()).isEqualTo("FAILED");
+        assertThat(review.at("/inspection/checks").valueStream().allMatch(
+                check -> check.get("status").asString().equals("PASSED"))).isTrue();
+    }
+
+    @Test
+    void onlyExplicitModeIsAcceptedAndArchivedHistoryCannotBeReadAcrossProjects() throws Exception {
+        String path = ready(10);
+        String id = latest("READY").get("deliveryRunId").asString();
+        String delivery = path + "/deliver";
+        String input = "{\"runId\":\"" + id + "\",";
+        int before = app.calls();
+        for (String extra : List.of("\"status\":\"PASSED\"", "\"mode\":null", "\"mode\":1", "\"mode\":\"auto\"",
+                "\"mode\":\"DEMO\",\"mode\":\"LIVE\"", "\"runId\":\"" + id + "\"")) {
+            send(post(delivery).content(input + extra + "}"), 400);
+        }
+        send(post(delivery).content(receipt(id) + "{}"), 400);
+        send(post(delivery + "?mode=LIVE").content(receipt(id)), 400);
+        error(post(delivery).content(input + "\"mode\":\"LIVE\"}"), "LIVE_DELIVERY_DISABLED");
+        send(get(path + "/deliveries?limit=0"), 400);
+        send(get(path + "/deliveries?before=-1"), 400);
+        send(get(path + "/deliveries?limit=31"), 400);
+        assertThat(read(path + "/deliveries").isEmpty()).isTrue();
+        assertThat(app.calls()).isEqualTo(before);
+        var ok = send(post(delivery).content(input + "\"mode\":\"DEMO\"}"), 200);
+        assertThat(ok.at("/lastDelivery/feedback/source").asString()).isEqualTo("DEMO");
+        long other = projects.create(new CreateProjectRequest("其他门店", "study-room")).getId();
+        send(get("/api/v1/projects/" + other + "/client-tasks/" + ok.get("id").asLong() + "/deliveries"), 404);
+    }
+
+    @Test
+    void inFlightCheckBlocksOtherRunsDoesNotHoldProjectLockAndPreservesCleanupIfMappingChanges() throws Exception {
+        String path = ready(10);
+        var learner = learner(10, 10);
+        var gate = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var posts = new AtomicInteger();
+        app.handle(exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/reservations") && posts.incrementAndGet() == 1) {
+                gate.countDown();
+                try {
+                    if (!release.await(4, TimeUnit.SECONDS)) {
+                        throw new IOException("未及时放行");
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(ex);
+                }
+            }
+            proxy(exchange, learner).send(exchange);
+        });
+        String body = receipt(latest("READY").get("deliveryRunId").asString());
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var pending = pool.submit(() -> send(post(path + "/deliver").content(body), 200));
+            try {
+                assertThat(gate.await(5, TimeUnit.SECONDS)).isTrue();
+                latest("REVIEWING");
+                error(request(), "DELIVERY_IN_PROGRESS");
+                map(3, List.of("LAST_BOOKABLE_DAY"));
+            } finally {
+                release.countDown();
+            }
+            var end = pending.get();
+            assertThat(end).isEqualTo(latest("MAPPING"));
+            assertThat(end.at("/lastDelivery/status").asString()).isEqualTo("BLOCKED");
+            assertThat(end.at("/lastDelivery/feedback/focus").asString()).isEqualTo("STALE");
+            assertThat(end.at("/lastDelivery/inspection/cleanup/status").asString()).isEqualTo("VERIFIED");
+            assertThat(posts.get()).isEqualTo(3);
+        }
     }
 }

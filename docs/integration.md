@@ -67,7 +67,7 @@
 
 ### 可选的预约窗口自测
 
-V1.3.1 的 [Java 模板](../dev-arena-starters/study-room-starter/README.md)启动时在独立日程表上自测一次，并在清单中增加 `bookingWindow` 对象。自建应用可以省略该字段，原有六字段清单仍然有效。平台不会读取学员源码或执行应用提供的命令。
+V1.3.2 的 [Java 模板](../dev-arena-starters/study-room-starter/README.md)启动时在独立日程表上自测一次，并在清单中增加 `bookingWindow` 对象。自建应用可以省略该字段，原有六字段清单仍然有效。平台不会读取学员源码或执行应用提供的命令。
 
 | 字段 | 约定 |
 | --- | --- |
@@ -75,10 +75,11 @@ V1.3.1 的 [Java 模板](../dev-arena-starters/study-room-starter/README.md)启�
 | `maxDaysAhead` | 应用自测的预约上限，1 至 30 的整数。平台独立按[项目批准的上限](booking-window-changes.md)验收 |
 | `buildId` | 16 位小写十六进制字符串。模板根据练习相关的编译文件生成，供识别代码变化 |
 | `results` | 必须且只能包含 `YESTERDAY`、`PAST_TODAY`、`NOW`、`LATER_TODAY`、`TOMORROW`、`LAST_EVENING`、`FIRST_OUTSIDE`、`BOTH_ACTIONS`。值为 `PASSED`、`FAILED` 或 `ERROR` |
+| `existingOrders` | `suiteVersion: "2"` 可选。非空对象，键为不带前导零的原上限 `"1"` 至 `"30"`，值同上。例如 `{"10":"PASSED"}` 表示第 10 天的旧单可以回查和原样重放 |
 
 V1.2.2 的自测使用 `suiteVersion: "1"`，没有 `maxDaysAhead`，上限固定为 7 天，使用 `DAY_EIGHT` 代替 `FIRST_OUTSIDE`。原有清单和历史报告仍能读取。新版中的 `LAST_EVENING` 和 `FIRST_OUTSIDE` 分别按应用上限与超限第一天计算，`BOTH_ACTIONS` 检查查询和创建是否一致。
 
-连接检查保存整份自测。之后的业务请求会复核它，编译标识或结果改变时返回 `INTEGRATION_RECHECK_REQUIRED`。请重新检查连接再验收。自测由学员应用提供，仅用于定位边界错误，不参与项目评分。
+连接检查保存整份自测。之后的业务请求会复核它，编译标识或结果改变时返回 `INTEGRATION_RECHECK_REQUIRED`。请重新检查连接再验收。自测由学员应用提供，不参与项目评分。[甲方验收](client-delivery.md#六项检查和旧预约)会读取变更前上限对应的 `existingOrders` 结果。失败需返工，异常待核实，缺少对应样本时会明确标为未验证。原有 8 项自测与 15 项平台检查单独统计。
 
 ## 绑定已有训练项目
 

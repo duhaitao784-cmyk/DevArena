@@ -61,7 +61,7 @@ class AgentRegressionTest {
                         .map(check -> check.code() + " " + check.detail()).toList()).toList();
         assertThat(failures).as("Agent 回归失败，详见 %s", directory.toAbsolutePath()).isEmpty();
         assertThat(report.provider()).isEqualTo("demo");
-        assertThat(report.total()).isEqualTo(25);
+        assertThat(report.total()).isEqualTo(26);
         assertThat(report.results()).hasSize(report.total()).extracting(Result::id).doesNotHaveDuplicates();
         assertThat(report.results()).extracting(Result::operation).contains(Operation.values());
         assertThat(report.results()).filteredOn(row -> row.status() == Status.FAILED)
@@ -82,7 +82,7 @@ class AgentRegressionTest {
     @Test
     void exposeOnlyPublicCaseFieldsAndSupportFiltering() throws Exception {
         var response = mvc.perform(get(API + "/cases")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(25)).andReturn().getResponse();
+                .andExpect(jsonPath("$.length()").value(26)).andReturn().getResponse();
         for (var row : json.readTree(response.getContentAsByteArray())) {
             assertThat(row.propertyNames()).containsExactlyInAnyOrder("id", "title", "scenarioId", "operation", "question");
         }

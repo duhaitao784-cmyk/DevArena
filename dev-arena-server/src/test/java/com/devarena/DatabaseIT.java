@@ -67,8 +67,8 @@ class DatabaseIT extends MySqlIntegrationTestSupport {
                 String.class)).contains("project", "conversation", "message", "requirement", "requirement_change",
                 "requirement_change_request", "agent_execution", "project_integration", "acceptance_run",
                 "requirement_acceptance", "incident_run", "project_review_report", "client_change_task",
-                "flyway_schema_history");
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
+                "client_delivery", "flyway_schema_history");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
         assertThat(jdbc.queryForObject("SELECT @@character_set_database", String.class)).isEqualTo("utf8mb4");
         assertThat(jdbc.queryForObject("SELECT CURRENT_USER()", String.class)).startsWith("devarena_app@");
         flyway.validate();

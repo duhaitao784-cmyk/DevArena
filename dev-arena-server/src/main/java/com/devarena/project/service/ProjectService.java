@@ -86,7 +86,12 @@ public class ProjectService {
 
     /** 仅在短写事务中锁定项目，与归档操作互斥，不跨越模型调用。 */
     public Project lockWritable(long id) {
-        return writable(requireProject(projects.lockById(id)));
+        return writable(lock(id));
+    }
+
+    /** 归档前已经发出的测试请求仍须记录清理结果。调用方在短事务中再次核对可写状态。 */
+    public Project lock(long id) {
+        return requireProject(projects.lockById(id));
     }
 
     public Project writable(Project project) {

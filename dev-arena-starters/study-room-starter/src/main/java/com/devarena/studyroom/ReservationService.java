@@ -43,6 +43,13 @@ class ReservationService {
         return projects.computeIfAbsent(projectId, ignored -> new Schedule());
     }
 
+    /** 只给启动自测使用。新日程表不进入 projects，业务接口无法写入样本。 */
+    Schedule isolatedSchedule(Reservation confirmed) {
+        var schedule = new Schedule();
+        schedule.record(confirmed);
+        return schedule;
+    }
+
     /** 每个训练项目有独立的日程表。查冲突和写入预约必须在同一把锁内完成。 */
     final class Schedule {
 
@@ -79,9 +86,13 @@ class ReservationService {
                 }
             }
             var created = new Reservation(UUID.randomUUID().toString(), booking, false);
-            reservations.put(created.id, created);
-            requestIds.put(booking.requestId, created.id);
+            record(created);
             return new Creation(created, true);
+        }
+
+        private void record(Reservation reservation) {
+            reservations.put(reservation.id, reservation);
+            requestIds.put(reservation.booking.requestId, reservation.id);
         }
 
         synchronized Reservation find(String id, String customerId) {

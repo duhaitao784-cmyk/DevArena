@@ -68,9 +68,11 @@ const {
 } = useProjectInterview(props, (id) => emit('finished', id))
 const contact = computed(() => scenePresentation(props.scenarioId))
 const sampleQuestion = computed(() =>
-  props.letter
-    ? '目前最多可以提前几天预约？这次想改到几天，之前订好的座位怎么办？'
-    : contact.value.question,
+  props.letter?.lastDelivery
+    ? '上次交付验收的结果如何？请说说你的反馈。'
+    : props.letter
+      ? '目前最多可以提前几天预约？这次想改到几天，之前订好的座位怎么办？'
+      : contact.value.question,
 )
 const editing = ref(false)
 const showIds = ref(false)

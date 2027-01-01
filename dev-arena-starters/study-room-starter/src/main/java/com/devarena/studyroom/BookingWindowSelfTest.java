@@ -17,7 +17,8 @@ import java.util.function.BooleanSupplier;
 import static com.devarena.studyroom.BookingRules.MAX_DAYS_AHEAD;
 
 /** 和 IDEA 自测使用相同输入。只在应用启动时检查一次，不使用真实日程表、系统时钟或通知。 */
-record BookingWindowSelfTest(String suiteVersion, String buildId, int maxDaysAhead, Map<String, String> results) {
+record BookingWindowSelfTest(String suiteVersion, String buildId, int maxDaysAhead, Map<String, String> results,
+                             Map<String, String> existingOrders) {
 
     static final LocalDateTime NOW = LocalDateTime.parse("2030-12-29T10:30");
 
@@ -44,7 +45,12 @@ record BookingWindowSelfTest(String suiteVersion, String buildId, int maxDaysAhe
             outcomes.put(example.id(), check(() -> BookingWindow.allows(NOW, example.start()) == example.expected()));
         }
         outcomes.put("BOTH_ACTIONS", check(BookingWindowSelfTest::bothRejectOutside));
-        return new BookingWindowSelfTest("2", fingerprint(), MAX_DAYS_AHEAD, Map.copyOf(outcomes));
+        var existing = new LinkedHashMap<String, String>();
+        for (int day = 1; day <= 30; day++) {
+            int previousLimit = day;
+            existing.put(Integer.toString(day), check(() -> preservesOrder(previousLimit)));
+        }
+        return new BookingWindowSelfTest("2", fingerprint(), MAX_DAYS_AHEAD, Map.copyOf(outcomes), Map.copyOf(existing));
     }
 
     private static String check(BooleanSupplier test) {
@@ -65,6 +71,24 @@ record BookingWindowSelfTest(String suiteVersion, String buildId, int maxDaysAhe
         boolean query = rejected(() -> schedule.available(slot));
         boolean create = rejected(() -> schedule.create(booking));
         return query && create;
+    }
+
+    // 还原一笔原规则末日的已确认预约。在新规则下必须能回查，原请求重放不得被当作新单。
+    static boolean preservesOrder(int previousLimit) {
+        var zone = ZoneId.of("Asia/Shanghai");
+        var clock = Clock.fixed(NOW.atZone(zone).toInstant(), zone);
+        var slot = new TimeSlot(NOW.toLocalDate().plusDays(previousLimit), LocalTime.of(9, 0), LocalTime.of(10, 0));
+        var request = new ReservationService.Booking("prior", "alice", "S001", slot);
+        var saved = new ReservationService.Reservation("old-order", request, false);
+        var schedule = new ReservationService(clock).isolatedSchedule(saved);
+        try {
+            var before = schedule.find(saved.id(), request.customerId());
+            var replay = schedule.create(request);
+            return saved.equals(before) && !replay.created() && saved.equals(replay.reservation())
+                    && saved.equals(schedule.find(saved.id(), request.customerId()));
+        } catch (BookingException ex) {
+            return false;
+        }
     }
 
     private static boolean rejected(Runnable action) {

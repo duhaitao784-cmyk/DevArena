@@ -62,7 +62,7 @@ class EvaluationGraderTest {
             var scenarios = new ScenarioService(new ScenarioLoader(factory.getValidator()), "");
             var model = new DemoChatModel(scenarios);
             var prompt = new ClientPromptBuilder(new ClassPathResource("prompts/client-agent.st"));
-            var client = new ClientAgent(ChatClient.create(model), scenarios, prompt, "none",
+            var client = new ClientAgent(ChatClient.create(model), model, scenarios, prompt, "none",
                     Optional.empty(), Optional.empty());
             var runner = new EvaluationRunner("demo", scenarios, client, model, new ProjectScoreEngine());
             var report = runner.run("test", List.of(item("budget-models"), item("ask-draft"), item("room-hours")), limits);

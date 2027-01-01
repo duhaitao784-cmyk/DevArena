@@ -34,6 +34,8 @@ docker compose up -d --build --wait
 3. 点「前往验收」。保留预填地址，点「绑定应用 → 检查连接」。看到应用版本和清单后，点「开始验收 → 确认验收」。正常示例应有 15 项通过，两笔测试预约清理已确认。
 4. 按[完整练习](workbench-acceptance.md#在工作台手动复现)继续做变更、复测和三项演练。演示版的访谈、提取和项目评审均在本地运行，不消耗模型额度。
 
+自习室通过后可以处理[王经理来信](client-tasks.md)。参考应用默认按 7 天查询和下单。跟着[交付验收练习](client-delivery.md#在-8090-复现返工)分别设置 `DEVARENA_SAMPLE_QUERY_DAYS` 和 `DEVARENA_SAMPLE_CREATE_DAYS`，可体验「平台 15/15，甲方要求返工」。
+
 ![接入验收页直接绑定预填的示例地址](images/local-demo-learner-v1.2.0.png)
 
 工作台会按场景选择应用。[窄屏下的绑定入口](images/local-demo-mobile-v1.2.0.png)也在「接入验收」中。下表的地址由容器内的后端访问，无需在宿主机上打开这些端口。
@@ -55,20 +57,20 @@ docker compose up -d --build --wait
 | 使用现有镜像继续 | `docker compose up -d --wait` | `.\demo.cmd start` 会同时检查构建 |
 | 更新源码后重新构建 | `docker compose up -d --build --wait` | `.\demo.cmd start` |
 
-**升级到 V1.3.1**　先备份学员解答和数据库，确认测试预约已清理。更新代码后，在仓库根目录只执行所用环境对应的命令。如果两个环境都用，请分别更新。
+**升级到 V1.3.2**　先备份学员解答和数据库，确认测试预约已清理。更新代码后，在仓库根目录只执行所用环境对应的命令。如果两个环境都用，请分别更新。
 
 | 环境 | 完整重建 |
 | --- | --- |
 | 8090 演示 | `docker compose up -d --build --wait` |
 | 8091 Java 实战 | `docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait` |
 
-后端启动时 [Flyway 自动迁移至 V12](database.md)，保留原项目、申请和旧报告。无需修改 `.env`、删除数据卷或手动导入 SQL。旧报告不会补发来信。回到原项目点「检查连接」并重新验收，满足条件后就会收到[王经理来信](client-tasks.md)。仅改过需求文字的项目仍使用原场景上限，按[进阶练习](booking-window-changes.md)提交带天数的新申请即可调整。
+后端启动时 [Flyway 自动迁移至 V13](database.md)，保留原项目、申请和旧报告。无需修改 `.env`、删除数据卷或手动导入 SQL。旧报告不会补发来信，原有交付保留凭证，不补试订或评语。回到原项目点「检查连接」并重新验收，满足条件后就会收到[王经理来信](client-tasks.md)。仅改过需求文字的项目仍使用原场景上限，按[进阶练习](booking-window-changes.md)提交带天数的新申请即可调整。
 
 演示库、实战库和[开发库](../deploy/compose.yaml)分别保存记录。要查看以前的记录，请打开原来的环境。
 
 - 默认的 Compose 项目名是 `devarena-demo`。MySQL 数据保存在 `data` 卷。首次启动时[初始化脚本](../deploy/demo/mysql-init.sh)分别为应用账号和管理员生成随机密码，保存在 `app-key` 和 `admin-key` 卷。后端只读挂载应用凭据。
 - `docker compose down` 会移除容器和网络，保留这三个卷。**不要加 `-v` 或 `--volumes`**，这会一起删除练习和凭据。备份或恢复时请先停止服务，保留同一批的三个卷。
-- 访谈、需求、验收、演练和评审记录保存在 MySQL。学员应用中的模拟预约是内存数据，应用重启后会重置。主题与收藏保存在浏览器，换端口或改用 `localhost` 会使用另一份浏览器存储。
+- 访谈、需求、验收、来信、交付、演练和评审记录保存在 MySQL。学员应用中的模拟预约是内存数据，应用重启后会重置。主题与收藏保存在浏览器，换端口或改用 `localhost` 会使用另一份浏览器存储。
 
 ## 端口与排错
 
@@ -158,6 +160,7 @@ npm run test:demo
 | `npm run test:practice -- --solved` | 学员完成预约窗口后。核对 8/8、15/15、两轮验收、三项演练、两份本地评审和重练后原成绩保留 |
 | `npm run test:demo -- --days=10` | 参考应用仍为 7 天。核对批准 10 天后从 15/15 变为 14/15、历史和变更来源 |
 | `npm run test:demo -- --client-tasks` | 从王经理来信追问、拟写变更、批准并重新关联。参考应用未修改时验收只有 14/15，不能交付。重启后回查原来信和会话 |
+| `npm run test:demo -- --client-delivery` | 从 7 天改到 10 天。先只修查询，验收 15/15 后试订失败。再修下单，复测后重交，通过后重启并对照两次回执 |
 | `npm run test:practice -- --days=10` | 学员已实现 10 天且自测 8/8。核对项目从 7 天改为 10 天后，验收从 14/15 变为 15/15 |
 
 `--days` 可以改为 1 至 30 中除 7 之外的整数，单独使用，不与 `--partial` 或 `--solved` 混用。实战模式下请先把学员实现调整到目标天数。脚本不会代为修改代码。

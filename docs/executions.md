@@ -44,6 +44,7 @@ GET /api/v1/projects/1/executions/summary?operation=ASK_REQUIREMENTS
 | `/api/v1/workflows/interview` | `INTERVIEW` | 会话，最多包含甲方回复与草稿提取两个步骤 |
 | `/api/v1/projects/{projectId}/requirements/extract` | `EXTRACT_REQUIREMENTS` | 会话 |
 | `/api/v1/projects/{projectId}/requirements/ask` | `ASK_REQUIREMENTS` | 项目，`sessionId` 为空 |
+| `/api/v1/projects/{projectId}/client-tasks/{taskId}/deliver` | `REVIEW_DELIVERY` | [甲方补充意见](client-delivery.md)，仅请求真实模型时记录，`sessionId` 为空，无工具调用 |
 | `/api/v1/projects/{projectId}/review/feedback` | `REVIEW_PROJECT` | [项目评审](project-feedback.md)，`sessionId` 为空。评审员不调用工具，实际模型调用最多一次 |
 
 查询其他项目的执行 ID 与查询不存在的记录都会得到 `404 EXECUTION_NOT_FOUND`。归档项目仍可查阅。启用 MySQL 后通过无项目路径查询会返回 `400 INVALID_REQUEST`，内存模式访问项目路径会返回 `409 MYSQL_DISABLED`。
@@ -61,6 +62,8 @@ GET /api/v1/projects/1/executions/summary?operation=ASK_REQUIREMENTS
 | `CANCELLED` | 服务端收到流式订阅取消信号。此时可能已经产生模型用量。 |
 
 例如，分析员拿到格式错误的回复时，模型调用本身会显示 `SUCCEEDED`，分析步骤会显示 `FAILED` 和 `INVALID_EXTRACTION`，联合采访整体是 `PARTIAL`。与错误码不同，具体的模型错误正文不写入执行记录。
+
+筛选 `operation=REVIEW_DELIVERY` 可核对模型调用。交付回执中的 `feedback.executionId` 指向本次调用。模型不可用或返回不符合依据的内容时，执行可为 `FAILED`，反馈来源为 `FALLBACK`。最终交付结果请看 `lastDelivery.status`。本地反馈和回查历史不产生模型执行。
 
 查询 `GET /api/v1/projects/{projectId}/executions?operation=REVIEW_PROJECT` 可查看评审记录。`DEMO` 评审成功也标为 `SUCCEEDED`，模型调用次数为零。真实模式下，即使模型正常返回，引用指标或格式有误也会记录 `INVALID_REVIEW_RESPONSE`。评审正文不进入执行记录。它与[评审报告](project-reports.md)分开保存。评审成功保存时，可用同一编号访问 `GET /api/v1/projects/{projectId}/review/reports/{executionId}`。V1.0.3 及以前的执行与跳过的评审没有报告。若错误码为 `PROJECT_REPORT_SAVE_FAILED`，请先保留响应中的 `feedback` 并核对报告编号，避免重复计费。
 

@@ -185,6 +185,42 @@ abstract class ChatProviderTest {
     }
 
     @Test
+    void clientUsesOnlyTheTrialSummaryAndRejectsUnsupportedDeliveryConclusions(@Autowired ChatModel model)
+            throws Exception {
+        int before = provider().requestCount();
+        provider().replyWith("""
+                {"focus":"LAST_CREATE","comment":"请再核对一下最后一天的订座流程，免得顾客白跑一趟。"}
+                """);
+        try {
+            var report = live("review-delivery-window");
+            assertThat(report.passed()).as(report.toString()).isOne();
+            assertThat(report.modelCalls()).isOne();
+            assertThat(report.toolCalls()).isZero();
+            assertThat(report.totalTokens()).isEqualTo(15);
+            var request = provider().lastRequest();
+            assertOutputCap(request, model, 4096);
+            assertThat(request.path("tools").size()).isZero();
+            assertThat(request.path("messages").size()).isEqualTo(2);
+            assertThat(request.at("/messages/0/content").asString()).contains("王经理");
+            var input = json.readTree(request.at("/messages/1/content").asString());
+            assertThat(input.propertyNames()).containsExactlyInAnyOrder("focus", "message", "openings", "topics", "endings");
+            assertThat(input.path("focus").asString()).isEqualTo("LAST_CREATE");
+            assertThat(input.path("message").asString()).contains("第 10 天", "能查到空位", "超出预约范围");
+            assertThat(input.toString()).doesNotContain("projectId", "customerId", "requestId", "runId", "sessionId",
+                    "applicationVersion", "reservationId", "2030-", "/api/");
+            provider().replyWith("""
+                    {"focus":"LAST_CREATE","comment":"验收通过，已经修复。"}
+                    """);
+            var invalid = live("review-delivery-window");
+            assertThat(invalid.failed()).isOne();
+            assertThat(invalid.results().getFirst().errorCode()).isEqualTo("INVALID_DELIVERY_FEEDBACK");
+            assertThat(provider().requestCount()).isEqualTo(before + 2);
+        } finally {
+            provider().replyWith("现在靠手写登记。");
+        }
+    }
+
+    @Test
     void reviewUsesOneBoundedToolFreeRequestAndRejectsInventedReferences(@Autowired ChatModel model) throws Exception {
         String answer = """
                 {"summary":"需求变更后仍需复测当前版本。","strengths":[

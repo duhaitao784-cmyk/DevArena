@@ -16,14 +16,21 @@ record SampleLearner(Process process, URI manifest) implements AutoCloseable {
     }
 
     static SampleLearner start(String localTime, int notificationPort) throws Exception {
+        return start(localTime, notificationPort, 7, 7);
+    }
+
+    static SampleLearner start(String localTime, int notificationPort, int queryDays, int createDays) throws Exception {
         Path source = Path.of("dev-arena-examples/learner-app/LearnerApp.java");
         if (!Files.isRegularFile(source)) {
             source = Path.of("..").resolve(source);
         }
         var java = Path.of(System.getProperty("java.home"), "bin", "java");
-        var process = new ProcessBuilder(java.toString(), "-Dfile.encoding=UTF-8", "-Dlearner.now=" + localTime,
+        var builder = new ProcessBuilder(java.toString(), "-Dfile.encoding=UTF-8", "-Dlearner.now=" + localTime,
                 "-Dlearner.notificationPort=" + notificationPort, source.toString(), "study-room", "0")
-                .redirectErrorStream(true).start();
+                .redirectErrorStream(true);
+        builder.environment().put("DEVARENA_SAMPLE_QUERY_DAYS", Integer.toString(queryDays));
+        builder.environment().put("DEVARENA_SAMPLE_CREATE_DAYS", Integer.toString(createDays));
+        var process = builder.start();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var ready = executor.submit(() -> {
                 var reader = process.inputReader(StandardCharsets.UTF_8);

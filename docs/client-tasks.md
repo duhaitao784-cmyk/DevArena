@@ -10,7 +10,7 @@
 
 ![王经理希望在寒假把预约上限从 7 天改成 10 天](images/client-letter-v1.3.1.png)
 
-**两套环境分开保存项目。** 默认 8090 演示使用固定 7 天的参考应用，可以体验来信、审批和新边界失败。要完成下面三次交付，请在 8091 实战环境使用学员模板，或在开发环境接入自己可修改的应用。
+**两套环境分开保存项目。** 8090 演示使用默认上限为 7 天的参考应用，可[分别切换查询和创建的上限](client-delivery.md#在-8090-复现返工)体验返工。8091 实战环境使用学员模板，适合自己修改代码。开发环境也可接入自己的应用。
 
 ## 从提议到交付
 
@@ -26,9 +26,9 @@
    docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait --no-deps study-room
    ```
 
-6. **交付。** 回到同一项目点「检查连接」，重新验收。确认 Java 自测 8/8、平台验收 15/15、清理已确认。点「核对交付任务」或「查看任务」，核对交付报告，再点「向王经理交付」。交付只在本项目中记录，不向外部发送消息。下一封来信会出现在回执的「其他来信」中。
+6. **交付。** 回到同一项目点「检查连接」，重新验收。确认 Java 自测 8/8、平台验收 15/15、清理已确认。点「核对交付任务」或「查看任务」，核对交付报告，再点「向王经理交付」。王经理会在训练应用上[试订、核实并反馈](client-delivery.md)。如收到返工意见，请修复后复测，用新报告再次交付。验收通过后，下一封适用来信会出现在回执的「其他来信」中。
 
-![王经理收到交付，保留原申请和报告，并提出下一项需求](images/client-delivery-v1.3.1.png)
+![王经理收到交付，保留原申请和报告，并提出下一项需求](images/client-accepted-v1.3.2.png)
 
 ## 每轮怎么验证
 
@@ -40,11 +40,11 @@
 | 假期结束，恢复常规预约 | 10 → 7 天 | 第 7 天 | 第 8 天 | 错误放行第 8 天 |
 | 考试周缩短预约周期 | 7 → 3 天 | 第 3 天 | 第 4 天 | 错误放行第 4 天 |
 
-每个事件在一个项目中只出现一次。系统从当前上限选择适用、尚未发过的来信。已有 10 天项目也可以从恢复 7 天开始。其他自定义天数暂时没有对应事件。最后一轮交付后，点「查看记录」可回看每封来信的申请和两次验收。
+每个事件在一个项目中只出现一次。系统从当前上限选择适用、尚未发过的来信。已有 10 天项目也可以从恢复 7 天开始。其他自定义天数暂时没有对应事件。最后一轮交付后，点「查看记录」可回看每封来信的申请、平台报告和历次交付回执。
 
 ## 常见情况
 
-- **旧项目没有收到来信。** [升级时](local-demo.md#停止恢复与升级)保留数据卷，Flyway 自动迁移到 V12。已有报告不会补发来信，重新检查连接并通过一次验收。若已存在待审的预约上限变更，请先处理这份申请。茶饮店场景暂未启用来信。
+- **旧项目没有收到来信。** [升级时](local-demo.md#停止恢复与升级)保留数据卷，Flyway 自动迁移到 V13。已有报告不会补发来信，重新检查连接并通过一次验收。若已存在待审的预约上限变更，请先处理这份申请。茶饮店场景暂未启用来信。
 - **验收通过却没有新信。** 检查报告是否保存成功、应用版本是否仍匹配，以及清理和自测是否通过。Java 自测只过 6/8 时，即使平台通过 15/15 也不会触发。若已有任务，请先处理或交付它。刷新不会生成新信。
 - **找不到可选的需求。** 在专属会话问「目前最多可以提前几天预约？」并保存回答，再提取和确认现行规则。选择原需求前请核对标题和描述。系统不会自动替你选择或批准。
 - **申请没有关联来信。** 从普通入口提交时也能关联，但必须带有与来信完全一致的规则来源、当前天数和目标天数。批准其他预约规则会将不再适用的来信标为「已被替代」。
@@ -52,13 +52,14 @@
 
 ## 接口与状态
 
-启用 `mysql` 后，以下路径均以 `/api/v1/projects/{projectId}/client-tasks` 为前缀。可顺序运行 [acceptance.http](../dev-arena-server/acceptance.http) 的 16 步示例，最后一步验证不能用原报告交付新需求。
+启用 `mysql` 后，以下路径均以 `/api/v1/projects/{projectId}/client-tasks` 为前缀。可顺序运行 [acceptance.http](../dev-arena-server/acceptance.http) 的 17 步示例，最后两步验证旧报告不能交付新需求，也不会生成试订回执。
 
 | 方法和路径 | 行为 |
 | --- | --- |
 | `GET` 集合 | 按新到旧返回数组。没有来信时返回 `[]`。只读取，不补发，不调用模型。 |
 | `POST /{taskId}/conversation` | 无需正文。创建或复用专属会话。使用返回的 `sessionId` 和当前 `projectId` 在原聊天接口提问。 |
-| `POST /{taskId}/deliver` | 仅提交 `{"runId":"最新合格报告的 UUID"}`。成功返回 `DELIVERED` 回执。重复交付同一报告返回原回执。 |
+| `POST /{taskId}/deliver` | 提交 `{"runId":"最新合格报告的 UUID"}`。可选 `mode` 为 `DEMO` 或 `LIVE`。返回任务和本次 `lastDelivery`，结果可能要求返工或核实。 |
+| `GET /{taskId}/deliveries` | 分页回看来信的交付记录。默认最新 10 条，支持 `before` 和 `limit`。只读，不发起试订或调用模型。 |
 
 来信的 `baselineRunId` 指向触发它的报告。`sessionId`、`hasReply`、`requestId`、`requestStatus`、`requirementId` 分别标明会话、已保存回答和最近关联申请。提交申请仍使用 [bookingWindowChange](booking-window-changes.md#用-api-复现)，由后端填写申请回执的 `clientTaskId`。
 
@@ -68,15 +69,20 @@
 | `PENDING` / `REJECTED` | 等待审批 / 已驳回，可修订 |
 | `MAPPING` / `RETEST` | 已批准，需要补齐边界关联 / 需要合格复测 |
 | `READY` | `deliveryRunId` 是当前可交付的报告编号 |
-| `DELIVERED` | `deliveryRunId` 与 `deliveredAt` 保存交付时的凭证 |
+| `REVIEWING` | 王经理正在试订，等待专项检查与清理结果 |
+| `REWORK` / `BLOCKED` | 需要返工 / 暂时无法确认，按回执处理并使用新合格报告再次交付 |
+| `DELIVERED` | `deliveryRunId` 与 `deliveredAt` 保存交付凭证。V1.3.2 前的交付没有专项回执 |
 | `SUPERSEDED` | 其他审批已经改变规则，原来信留作历史 |
+
+`lastDelivery` 保留最近一次专项结果，包括等待新报告或已经可以重交的阶段。`lastDelivery.runId` 指向当时的平台报告，`READY` 的 `deliveryRunId` 指向新报告。[专项检查、清理和错误处理](client-delivery.md#读懂结果和清理提示)可查看具体示例。
 
 跨项目访问任务返回 404 `CLIENT_TASK_NOT_FOUND`。交付依据变化返回 409 `CLIENT_TASK_CHANGED`，请重新读取任务。归档项目可回看，不可新建会话或交付。
 
-[事件选择](../dev-arena-server/src/main/java/com/devarena/clienttask/ClientChallenge.java)和[交付校验](../dev-arena-server/src/main/java/com/devarena/clienttask/ClientTaskService.java)由后端按项目状态执行。来信使用预设业务情境，不依赖模型密钥，不创建虚假问答或额外计分项。只有学员发起追问后，AI 甲方才会在专属会话结合任务和审批状态回答。普通访谈继续使用当前已生效规则。
+[事件选择](../dev-arena-server/src/main/java/com/devarena/clienttask/ClientChallenge.java)和[交付校验](../dev-arena-server/src/main/java/com/devarena/clienttask/ClientTaskService.java)由后端按项目状态执行。来信使用预设业务情境，不依赖模型密钥，不创建虚假问答或额外计分项。只有学员发起追问后，AI 甲方才会在专属会话结合任务、审批状态和最近一次交付反馈回答。普通访谈继续使用当前已生效规则。
 
 ## 开发者验证
 
 - 按[本地自动验收说明](local-demo.md#自动验收)在 `dev-arena-web` 执行 `npm run test:demo -- --client-tasks`。浏览器会检查首封来信、澄清、审批、旧实现的失败用例和重启回查。
+- 在 `dev-arena-web` 执行 `npm run test:demo -- --client-delivery`，用两种模拟实现验证首次返工、修复后验收通过、历史翻页和重启回查。
 - 用 JDK 21 在 `dev-arena-server` 执行 `./mvnw -Pmysql-it clean verify`，Windows 使用 `.\mvnw.cmd -Pmysql-it clean verify`。[ClientTaskIT](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) 覆盖三轮交付、并发点击、过期依据、项目归档与隔离。
-- 生成后端 JAR 后，在仓库根目录执行 `node scripts/backend-audit/run.mjs --check-client-tasks`。它会用本机模拟服务验证 OpenAI 和 DeepSeek 适配器的同步与流式请求，不需要真实密钥。
+- 生成后端 JAR 后，在仓库根目录执行 `node scripts/backend-audit/run.mjs --check-client-tasks`。它会用本机模拟服务验证 OpenAI 和 DeepSeek 适配器的同步与流式请求、交付意见与不合规输出回退，不需要真实密钥。

@@ -59,7 +59,7 @@ export async function serve(page: Page, server: Server = {}) {
             id: 'client',
             name: 'AI 甲方',
             objective: '回答业务问题',
-            capabilities: ['CHAT', 'STREAM_CHAT'],
+            capabilities: ['CHAT', 'STREAM_CHAT', 'REVIEW_DELIVERY'],
           },
           {
             id: 'requirement-analyst',

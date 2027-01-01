@@ -1,8 +1,8 @@
-# DevArena V1.3.1 后端接口索引
+# DevArena V1.3.2 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.1 增加[甲方来信、专属会话和交付](client-tasks.md#接口与状态)。申请中的 `bookingWindowChange` 仍由[项目验收计划](booking-window-changes.md#用-api-复现)校验。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.2 为[甲方来信](client-tasks.md#接口与状态)增加[交付验收、反馈与历史记录](client-delivery.md#反馈来源和接口)。申请中的 `bookingWindowChange` 仍由[项目验收计划](booking-window-changes.md#用-api-复现)校验。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
-按 HTTP 方法和路径模板去重，共 25 个控制器、86 条路由，含 57 个 GET、23 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 85 条。最后一条由学员应用回调，浏览器不应直接调用。
+按 HTTP 方法和路径模板去重，共 25 个控制器、87 条路由，含 58 个 GET、23 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 86 条。最后一条由学员应用回调，浏览器不应直接调用。
 
 - **通用** 支持内存和 MySQL。可用角色、场景能力、演练执行权限随配置变化，以响应为准。
 - **内存** 仅用于未启用 `mysql` 时的本地执行记录。启动 `mysql` 后查询要带项目路径，否则返回 400。
@@ -23,8 +23,9 @@
 | 分页 | 项目等列表使用 `offset/limit`。消息使用 `after=sequenceNo`。时间线和报告列表使用各自的 `nextAfter`，前者从旧到新，后者从新到旧。切换筛选清空游标。 |
 | 冲突 | 编辑和审批使用刚读取的版本。用例关联还要保留 `mappingVersion` 和 `suiteVersion`。演练前读预检，提交接入版本、目录版本和验收编号。收到 409 时按 `code` 刷新对应资源。 |
 | 执行结果 | HTTP 200 仍可能表示 `BLOCKED`、`FAILED` 或 `SKIPPED`。验收和演练须同时查看 `cleanup.status`。`REVIEW_REQUIRED` 时先核对待清理项。 |
+| 甲方交付 | 用 `READY` 的 `deliveryRunId` 提交。`lastDelivery.status` 为 `PASSED` 才表示本次验收通过。`REVIEWING` 只读刷新，`REWORK` 和 `BLOCKED` 按反馈核实后复测。`LIVE` 补充意见可能计费。 |
 | 评分和评语 | 仅 `SCORED` 显示正式分数。`PARTIAL` 用 `range.minimum` 至 `range.maximum`。保留无证据、待核查和不支持三种状态。`feedback` 用 `{}` 生成本地评语，`LIVE` 可能计费。读取报告和导出使用 GET。 |
-| 保存结果不明 | 对 `ACCEPTANCE_SAVE_FAILED`、`INCIDENT_SAVE_FAILED` 保留 `report.runId` 和报告，对 `PROJECT_REPORT_SAVE_FAILED` 保留 `reportId` 和 `feedback`。按编号查询后再决定是否重做，禁止自动重复提交。 |
+| 保存结果不明 | 对 `ACCEPTANCE_SAVE_FAILED`、`INCIDENT_SAVE_FAILED` 保留 `report.runId` 和报告，对 `DELIVERY_SAVE_FAILED` 保留 `receipt` 清理副本，对 `PROJECT_REPORT_SAVE_FAILED` 保留 `reportId` 和 `feedback`。按编号查询后再决定是否重做，禁止自动重复提交。 |
 | 错误处理 | 常见 HTTP 错误和业务错误都提供 `code` 和 `message`，另有会话或报告信息时需保留。404 `ENDPOINT_NOT_FOUND` 表示路由不存在或未启用，业务资源缺失仍用各自的错误码。405 查看 `Allow`，406 检查 `Accept`，415 检查 `Content-Type`。网络拦截和代理异常时可能没有可读的 JSON。 |
 
 ## 场景与对话（7）
@@ -83,7 +84,7 @@
 | `POST /api/v1/projects/{projectId}/change-requests/{id}/approve` | 批准并生成新版 | MySQL | [change-requests · 10](../dev-arena-server/change-requests.http#L117) |
 | `POST /api/v1/projects/{projectId}/change-requests/{id}/reject` | 驳回申请 | MySQL | [change-requests · 7](../dev-arena-server/change-requests.http#L77) |
 
-## 甲方来信（3）
+## 甲方来信（4）
 
 [ClientTaskController](../dev-arena-server/src/main/java/com/devarena/clienttask/ClientTaskController.java) · [接口与状态](client-tasks.md#接口与状态)
 
@@ -91,7 +92,8 @@
 | --- | --- | --- | --- |
 | `GET /api/v1/projects/{projectId}/client-tasks` | 按新到旧列出项目来信和任务进度 | MySQL | [acceptance · 14](../dev-arena-server/acceptance.http#L154) |
 | `POST /api/v1/projects/{projectId}/client-tasks/{taskId}/conversation` | 创建或复用专属会话 | MySQL | [acceptance · 15](../dev-arena-server/acceptance.http#L165) |
-| `POST /api/v1/projects/{projectId}/client-tasks/{taskId}/deliver` | 携最新合格验收的 `runId` 交付 | MySQL | [acceptance · 16](../dev-arena-server/acceptance.http#L174) · [成功交付](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) |
+| `POST /api/v1/projects/{projectId}/client-tasks/{taskId}/deliver` | 提交合格报告 `runId` 并试订，`mode` 默认为 `DEMO` | MySQL | [acceptance · 16](../dev-arena-server/acceptance.http#L174) · [返工与重交](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) |
+| `GET /api/v1/projects/{projectId}/client-tasks/{taskId}/deliveries` | 按交付次数倒序返回回执，支持 `before`、`limit` | MySQL | [acceptance · 17](../dev-arena-server/acceptance.http#L184) |
 
 ## Agent、执行记录与评测（12）
 

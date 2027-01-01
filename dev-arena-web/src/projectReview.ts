@@ -27,6 +27,7 @@ export const operationLabels = {
   EXTRACT_REQUIREMENTS: '提取需求',
   ASK_REQUIREMENTS: '需求问答',
   REVIEW_PROJECT: '项目评审',
+  REVIEW_DELIVERY: '甲方交付反馈',
 }
 export const executionLabels = {
   SUCCEEDED: '成功',

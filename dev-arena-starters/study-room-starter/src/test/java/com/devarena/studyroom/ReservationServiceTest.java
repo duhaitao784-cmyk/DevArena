@@ -29,6 +29,18 @@ class ReservationServiceTest {
     }
 
     @Test
+    void savedOrdersCanBeReplayedWithoutSeedingTheRealSchedule() {
+        var confirmed = new ReservationService.Reservation("old-order", alice, false);
+        var isolated = service.isolatedSchedule(confirmed);
+        assertThat(isolated.find(confirmed.id(), alice.customerId())).isEqualTo(confirmed);
+        assertThat(isolated.create(alice).created()).isFalse();
+        assertThat(room.available(alice.slot())).contains("S001");
+        assertThatThrownBy(() -> room.find(confirmed.id(), alice.customerId())).hasMessage("RESERVATION_NOT_FOUND");
+        assertThat(room.create(alice).created()).isTrue();
+        assertThat(BookingWindowSelfTest.preservesOrder(30)).isTrue();
+    }
+
+    @Test
     void partialOverlapBlocksBothSearchAndBookingButAdjacentSlotsRemainFree() {
         var reservation = room.create(alice).reservation();
         var overlap = slot("09:30", "10:30");

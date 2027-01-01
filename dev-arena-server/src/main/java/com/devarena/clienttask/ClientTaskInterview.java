@@ -16,10 +16,12 @@ public class ClientTaskInterview {
 
     private final ClientTaskMapper tasks;
     private final RequirementChangeRequestMapper requests;
+    private final DeliveryHistory deliveries;
 
-    public ClientTaskInterview(ClientTaskMapper tasks, RequirementChangeRequestMapper requests) {
+    public ClientTaskInterview(ClientTaskMapper tasks, RequirementChangeRequestMapper requests, DeliveryHistory deliveries) {
         this.tasks = tasks;
         this.requests = requests;
+        this.deliveries = deliveries;
     }
 
     public record Brief(String instruction, String current, String clarification) {
@@ -59,15 +61,22 @@ public class ClientTaskInterview {
                 + " 天还可以订，第 " + (boundary + 1) + " 天就不能订了。";
         String orders = "已经确认的预约要保留，顾客可以按原计划来。新上限只影响查空位和新建预约。";
         var challenge = ClientChallenge.valueOf(task.kind());
+        var last = deliveries.latest(task.projectId(), task.id());
+        String review = last == null ? "" : last.status() == DeliveryReceipt.Status.REVIEWING
+                ? "我正在试订，请等本次专项验收结束。"
+                : "这封来信的第 " + last.attempt() + " 次交付反馈是：" + last.feedback().message()
+                        + last.feedback().nextStep();
         String instruction = "\n\n【这次来信的澄清】\n你之前主动提出了「" + challenge.title + "」。"
-                + challenge.reason + current + position + dates + orders
+                + challenge.reason + current + position + dates + orders + review
                 + "以本轮审批状态为准。区分提议与现行要求，不要自行批准、承诺已改代码或改写历史。";
         boolean existing = question.contains("已订") || question.contains("已有") || question.contains("之前")
                 || question.contains("原来") || question.contains("影响") || question.contains("旧")
                 || question.contains("订单") || question.contains("订好") || question.contains("已确认");
         boolean why = question.contains("为什么") || question.contains("原因") || question.contains("考虑")
                 || question.contains("想解决") || question.contains("目的");
-        String detail = existing ? orders : why ? challenge.reason : dates;
+        boolean asksReview = question.contains("反馈") || question.contains("交付") || question.contains("验收")
+                || question.contains("返工") || question.contains("试订") || question.contains("哪里");
+        String detail = asksReview && !review.isEmpty() ? review : existing ? orders : why ? challenge.reason : dates;
         return Optional.of(new Brief(instruction, current, position + detail));
     }
 }

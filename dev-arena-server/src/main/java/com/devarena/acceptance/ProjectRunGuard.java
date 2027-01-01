@@ -8,12 +8,12 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
-/** 单个后端实例中，同一项目的验收和演练不能交叉选座、下单或清理。不会跨网络持有数据库锁。 */
+/** 单个后端实例中，同一项目的验收、交付和演练不能交叉选座、下单或清理。不会跨网络持有数据库锁。 */
 @Component
 @Profile("mysql")
 public class ProjectRunGuard {
 
-    public enum Operation { ACCEPTANCE, INCIDENT }
+    public enum Operation { ACCEPTANCE, INCIDENT, DELIVERY }
 
     private final ConcurrentHashMap<Long, Operation> running = new ConcurrentHashMap<>();
 
@@ -24,6 +24,9 @@ public class ProjectRunGuard {
         }
         if (current == Operation.INCIDENT) {
             throw new ApiException(HttpStatus.CONFLICT, "INCIDENT_IN_PROGRESS", "该项目已有故障演练正在运行");
+        }
+        if (current == Operation.DELIVERY) {
+            throw new ApiException(HttpStatus.CONFLICT, "DELIVERY_IN_PROGRESS", "王经理正在验收交付，请稍后刷新来信");
         }
         try {
             return task.get();

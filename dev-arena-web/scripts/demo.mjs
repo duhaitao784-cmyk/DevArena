@@ -7,12 +7,16 @@ import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
 import { checkBrowser, exercise } from './workbench.mjs'
 import { exerciseWindowChange } from './window-change.mjs'
+import { exerciseDelivery, checkDeliveryHistory } from './delivery.mjs'
 
 // 始终使用本次生成的项目名、Docker 分配的回环端口和全新卷。拒绝复用开发实例。
 const name = 'devarena-check-' + randomUUID()
 const cwd = fileURLToPath(new URL('../../', import.meta.url))
 const practice = process.argv.includes('--practice')
-const clientTasks = process.argv.includes('--client-tasks')
+const delivery = process.argv.includes('--client-delivery')
+const clientTasks = process.argv.includes('--client-tasks') || delivery
+let queryDays = 7,
+  createDays = 7
 const target = process.argv.find((arg) => arg.startsWith('--days='))
 if (clientTasks) assert(!practice && !target, '来信示例请单独运行 npm run test:demo -- --client-tasks')
 const days = clientTasks ? 10 : target ? Number(target.slice(7)) : undefined
@@ -36,6 +40,8 @@ function compose(args, capture = false) {
       COMPOSE_DISABLE_ENV_FILE: '1',
       DEVARENA_DEMO_PORT: '0',
       DEVARENA_PRACTICE_PORT: '0',
+      DEVARENA_SAMPLE_QUERY_DAYS: String(queryDays),
+      DEVARENA_SAMPLE_CREATE_DAYS: String(createDays),
     },
     windowsHide: true,
     encoding: 'utf8',
@@ -103,7 +109,15 @@ async function checkDemo(page) {
   }
   await link('打开自习室场景').click()
   await expect(link('新建项目')).toBeVisible()
-  if (days) return exerciseWindowChange(page, days, practice, clientTasks)
+  if (days) {
+    const url = await exerciseWindowChange(page, days, practice, clientTasks)
+    if (!delivery) return url
+    return exerciseDelivery(page, (query, create) => {
+      queryDays = query
+      createDays = create
+      compose(['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '120', 'study-room'])
+    })
+  }
   const task = page.getByRole('region', { name: '预约窗口练习' })
   if (initial) {
     await link('新建项目').click()
@@ -149,7 +163,7 @@ async function checkDemo(page) {
     assert.equal(report.passed, partial ? 15 : 14)
     assert.equal(report.total, 15)
     assert.equal(report.cleanup.status, 'VERIFIED')
-    assert.equal(report.applicationVersion, '1.3.1')
+    assert.equal(report.applicationVersion, '1.3.2')
     assert.equal(report.maxDaysAhead, 7)
     assert.equal(report.ruleChangeId, 0)
     assert.equal(report.bookingWindow.suiteVersion, '2')
@@ -289,6 +303,7 @@ try {
   compose(['down'])
   await checkBrowser(start(), async (page) => {
     await page.goto(saved.pathname + saved.search)
+    if (delivery) return checkDeliveryHistory(page)
     if (days) {
       const rules = page.getByRole('region', { name: '当前验收规则' })
       await expect(rules).toContainText('预约上限 ' + days + ' 天')
@@ -326,13 +341,15 @@ try {
     if (practice) await checkRestart(page, saved)
   })
   console.log(
-    days
-      ? '预约上限变更、边界验收、历史对比和重启回查通过。'
-      : initial
-        ? partial
-          ? '只修上限时验收通过，自测 6 / 8，仍需修复。'
-          : '初始模板验证通过。仅超出预约窗口失败，重建后仍可回看 14 / 15 报告。'
-        : '本地演示通过。两项练习均保留，容器重建后仍可回看评审。',
+    delivery
+      ? '王经理试订、返工复测、再次交付、两次回执和重启回查通过。'
+      : days
+        ? '预约上限变更、边界验收、历史对比和重启回查通过。'
+        : initial
+          ? partial
+            ? '只修上限时验收通过，自测 6 / 8，仍需修复。'
+            : '初始模板验证通过。仅超出预约窗口失败，重建后仍可回看 14 / 15 报告。'
+          : '本地演示通过。两项练习均保留，容器重建后仍可回看评审。',
   )
 } finally {
   cleanup()

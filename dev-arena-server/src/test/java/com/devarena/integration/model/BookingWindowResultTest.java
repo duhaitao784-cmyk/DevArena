@@ -17,6 +17,18 @@ class BookingWindowResultTest {
             "FIRST_OUTSIDE", "PASSED", "BOTH_ACTIONS", "PASSED");
 
     @Test
+    void existingOrdersStayOptionalAndMustUseKnownDaysAndOutcomes() {
+        var tests = new BookingWindowResult("2", BUILD, CURRENT, 7, Map.of("10", "FAILED", "30", "ERROR"));
+        assertThat(tests.existingOrders()).containsEntry("10", "FAILED");
+        for (String key : List.of("0", "-1", "01", "31", " 7")) {
+            assertThatThrownBy(() -> new BookingWindowResult("2", BUILD, CURRENT, 7, Map.of(key, "PASSED")))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(() -> new BookingWindowResult("2", BUILD, CURRENT, 7, Map.of("7", "UNKNOWN")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void selfTestsHaveAnIndependentBoundedTargetAndKeepTheOriginalContractReadable() {
         for (int days : List.of(1, 7, 10, 30)) {
             assertThat(new BookingWindowResult("2", BUILD, CURRENT, days).maxDaysAhead()).isEqualTo(days);

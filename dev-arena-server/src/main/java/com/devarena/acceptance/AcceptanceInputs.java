@@ -46,7 +46,7 @@ public class AcceptanceInputs {
         return new Preview(projectId, rule, StudyRoomSuite.forWindow(rule.maxDaysAhead()));
     }
 
-    record Snapshot(ApplicationManifest manifest, StudyRoomPlan plan, List<RequirementCases> requirements) {
+    public record Snapshot(ApplicationManifest manifest, StudyRoomPlan plan, List<RequirementCases> requirements) {
     }
 
     public Snapshot capture(long projectId, int version, Long ruleChangeId) {

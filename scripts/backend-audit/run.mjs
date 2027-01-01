@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkDemoReads, replay } from './examples.mjs';
-import { checkClientTask, checkFirstTurn, checkStreamEnd, createProvider } from './provider.mjs';
+import { checkClientTask, checkDelivery, checkFirstTurn, checkStreamEnd, createProvider } from './provider.mjs';
 import { checkWeb, checkWebChat } from './web.mjs';
 
 const args = process.argv.slice(2);
@@ -17,7 +17,7 @@ if (args.includes('--help')) {
     console.log('node scripts/backend-audit/run.mjs [--check-stream-end | --check-first-turn | --check-client-tasks | --check-web | --check-workbench]');
     console.log('默认回放全部 .http 文件。--check-stream-end 检查流式结束状态与用量。');
     console.log('--check-first-turn 检查首轮失败恢复、重复提交和字段校验。两种专项都使用本机模拟模型。');
-    console.log('--check-client-tasks 使用本机模拟模型检查来信触发、追问上下文和普通会话隔离。');
+    console.log('--check-client-tasks 使用本机模拟模型检查来信隔离、专项验收、反馈、回退和返工交付。');
     console.log('--check-web 使用本地演示模式检查跨域、错误、流式聊天和文件下载。');
     console.log('--check-workbench 用真实浏览器完成自习室项目全流程，需要先安装工作台依赖和浏览器。');
     process.exit(0);
@@ -71,9 +71,9 @@ async function startDatabase() {
     throw new Error('临时 MySQL 未就绪');
 }
 
-async function start(options, ready) {
+async function start(options, ready, overrides = {}) {
     const child = spawn(java, ['-Dfile.encoding=UTF-8', ...options], {
-        env, cwd: work, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+        env: { ...env, ...overrides }, cwd: work, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
     });
     children.add(child);
     let log = '', failure;
@@ -142,12 +142,19 @@ async function audit() {
         /DevArena study-room\s+http:\/\/127\.0\.0\.1:(\d+)/);
     env.DEVARENA_INTEGRATION_ALLOWED_PORTS = learner.port;
     if (clientTasks) {
+        const variant = createDays => start([join(root, 'dev-arena-examples/learner-app/LearnerApp.java'),
+            'study-room', '0'], /DevArena study-room\s+http:\/\/127\.0\.0\.1:(\d+)/,
+            { DEVARENA_SAMPLE_QUERY_DAYS: '10', DEVARENA_SAMPLE_CREATE_DAYS: createDays });
+        const incomplete = await variant('7');
+        const fixed = await variant('10');
+        env.DEVARENA_INTEGRATION_ALLOWED_PORTS = [learner.port, incomplete.port, fixed.port].join(',');
         for (const name of ['deepseek', 'openai']) {
             const app = await serve(name + ',mysql');
             const before = mock.calls;
             const { variables } = await replay(directory, 'acceptance', origin, 'http://127.0.0.1:' + learner.port);
             assert.equal(mock.calls, before, '自动来信和建立会话不应消耗模型额度');
             await checkClientTask(origin, name, mock, variables);
+            await checkDelivery(origin, name, mock, variables, incomplete.port, fixed.port);
             await stop(app.child);
         }
         return;

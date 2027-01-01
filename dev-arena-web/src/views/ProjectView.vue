@@ -444,6 +444,7 @@ function saved(item: Project) {
 
     <ClientMailbox
       v-if="supportsCoverage"
+      :key="projectId"
       ref="mailbox"
       :letters="letters"
       :writable="writable"
@@ -505,7 +506,7 @@ function saved(item: Project) {
     />
     <AcceptanceBoard
       v-else-if="view === 'acceptance'"
-      :letter="letters[0]"
+      :letters="letters"
       @letter="mailbox?.open($event)"
       :project="project"
       :available="!!scene"

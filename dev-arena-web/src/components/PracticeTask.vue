@@ -112,7 +112,11 @@ function reveal() {
           两组检查均已通过，测试预约已清理。{{
             letter.stage === 'READY'
               ? '打开王经理来信，核对这轮验收后交付。'
-              : '王经理提出了新的需求，点「查看任务」继续。'
+              : letter.stage === 'REVIEWING'
+                ? '王经理正在试订，请稍后查看交付回执。'
+                : letter.lastDelivery
+                  ? '打开王经理来信，核对上次交付反馈和复测要求。'
+                  : '王经理提出了新的需求，点「查看任务」继续。'
           }}
         </template>
         <template v-else-if="step">{{ next[step] }}</template>

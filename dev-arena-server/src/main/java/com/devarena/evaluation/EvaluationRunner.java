@@ -13,6 +13,9 @@ import com.devarena.agent.requirement.RequirementAnalystAgent;
 import com.devarena.agent.requirement.RequirementQuestionAnswerer;
 import com.devarena.agent.reviewer.ProjectFeedback;
 import com.devarena.agent.reviewer.ProjectReviewerAgent;
+import com.devarena.acceptance.AcceptanceReport;
+import com.devarena.clienttask.DeliveryFeedback;
+import com.devarena.clienttask.DeliveryReceipt;
 import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
 import com.devarena.conversation.service.ChatService;
@@ -81,6 +84,19 @@ final class EvaluationRunner {
             output = switch (item.operation()) {
                 case CHAT, STREAM_CHAT, INTERVIEW -> chat(item, scenario, trace);
                 case EXTRACT_REQUIREMENTS -> extract(item, item.reply(), trace);
+                case REVIEW_DELIVERY -> {
+                    var activity = trace.begin(ClientAgent.ROLE, item.operation());
+                    var check = new AcceptanceReport.Check("LAST_CREATE", "最后一天订座",
+                            new AcceptanceReport.Slot("2030-06-11", "09:00", "10:00"), "预约已确认",
+                            AcceptanceReport.Status.FAILED, "OUTSIDE_BOOKING_WINDOW", "422，超出预约范围", 1);
+                    var cleanup = new AcceptanceReport.Cleanup(AcceptanceReport.CleanupStatus.NOT_NEEDED,
+                            0, "NOT_CHECKED", List.of());
+                    var facts = DeliveryFeedback.local(7, 10,
+                            new DeliveryReceipt.Inspection(List.of(check), cleanup, null));
+                    String comment = "demo".equals(provider) ? ""
+                            : agents.require(ClientAgent.ROLE).reviewDelivery(facts, activity);
+                    yield new Output(facts.message() + facts.nextStep() + comment, List.of(), null);
+                }
                 case REVIEW_PROJECT -> {
                     var activity = trace.begin(ProjectReviewerAgent.ROLE, item.operation());
                     var score = scoring.evaluate(EvaluationReview.changedRequirement());

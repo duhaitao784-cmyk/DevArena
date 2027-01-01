@@ -6,7 +6,9 @@ import java.util.List;
 /** 只允许写入运行指标、受控名称与错误码，不持有模型消息、工具参数或异常对象。 */
 public record ExecutionDetail(Info execution, List<Step> steps, ExecutionLimits limits) {
 
-    public enum Operation { CHAT, STREAM_CHAT, INTERVIEW, EXTRACT_REQUIREMENTS, ASK_REQUIREMENTS, REVIEW_PROJECT }
+    public enum Operation {
+        CHAT, STREAM_CHAT, INTERVIEW, EXTRACT_REQUIREMENTS, ASK_REQUIREMENTS, REVIEW_PROJECT, REVIEW_DELIVERY
+    }
 
     public enum Status { SUCCEEDED, FAILED, PARTIAL, SKIPPED, CANCELLED }
 

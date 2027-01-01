@@ -2,6 +2,19 @@
 
 2026-12-27 · V1.0.5 基线 [9a76a9b](https://github.com/duhaitao784-cmyk/DevArena/tree/9a76a9b74c8f33ce2890cef6d9d61539e7013832) · 2026-12-28 V1.0.8 复核 · [架构复盘](backend-architecture.md) · [接口索引与前端约定](backend-api.md)
 
+## V1.3.2 交付验收与反馈
+
+2027-01-01 在独立副本和临时数据库中验证了[甲方交付](client-delivery.md)。前后端均使用本次源码。以下结果单独统计，不累加到旧版本的验收矩阵。
+
+| 范围 | 实测结果 |
+| --- | --- |
+| 后端全量回归 | JDK 21，`mysql-it clean verify`。515 个常规测试和 238 个 MySQL 集成测试全部通过，无跳过。包含 [18 个来信与交付测试](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) |
+| 接口与模型 | 回放 26 份示例中的 333 个请求，另有 4 个补充读取。固定评测 26/26。两个适配器均通过本机模拟的交付意见、矛盾评语回退及重复提交检查。未调用真实付费模型 |
+| 真实操作 | 浏览器中只改查询，平台 15/15 后试订被拒。修复下单并复测，重新交付 6/6，通过后保留两份回执。用独立的 Java 解答副本验证 7 → 10 → 7 → 3 天三轮交付，均核对了变更前上限的旧单样本 |
+| 升级和中断 | 用 V1.3.1 构建创建来信并交付，再启动 V1.3.2。V12 → V13 迁移前后，原 13 张业务表的 `CHECKSUM TABLE` 结果一致，不补做旧交付。另模拟写回失败，核对 503 清理副本、重启标记待核实及使用新报告再次交付 |
+
+## 历史版本
+
 **V1.0.8 已通过[浏览器联调](web-integration.md)专项。** 受信任的本机网页能直接读取 API 错误、流式回答和下载信息。
 
 V1.0.8 在独立副本中用 `mysql-it` 执行 `clean verify`。473 项常规测试和 209 项 MySQL 集成测试全部通过，合计 682 项，无失败、错误或跳过。另行回放了 26 份示例中的 322 个请求及 4 个补充读取。6 组首轮重试、10 项流式异常和 6 项客户端解析测试全部通过。两个运行模式下的路由保持不变。
@@ -173,9 +186,12 @@ node .\scripts\backend-audit\run.mjs --check-first-turn
 # V1.0.8 跨域、HTTP 错误和浏览器示例解析
 node .\scripts\backend-audit\run.mjs --check-web
 node --test .\dev-arena-examples\web-client\chat.test.mjs
+
+# V1.3.2 甲方来信隔离、试订、返工和模型意见回退
+node .\scripts\backend-audit\run.mjs --check-client-tasks
 ```
 
 - 常规与集成结果分别在 `dev-arena-server/target/surefire-reports` 和 `failsafe-reports`。首次构建可能需要下载依赖或镜像。回放脚本只使用本机 `mysql:8.4`，若缺少可先执行 `docker pull mysql:8.4`。
 - [回放入口](../scripts/backend-audit/run.mjs)会单独启动临时 MySQL、回环地址上的 JAR 和模拟服务。默认回放还会启动仓库学员应用。自动选择端口，正常退出时关闭这些进程并移除临时容器。不读取项目 `.env`，不连接开发库，不需要模型密钥。请仅在可信检出上运行，脚本会执行仓库内的 HTTP Client 响应断言。
-- 26 份示例中有 244 个请求带响应脚本，其余由[回放器](../scripts/backend-audit/examples.mjs)检查状态、预期错误和关键业务结果。`project-feedback-live.http` 在回放中指向本机模拟模型，直接在 IDEA 执行该文件可能产生费用。
+- V1.3.2 的 26 份示例中有 251 个请求带响应脚本，其余由[回放器](../scripts/backend-audit/examples.mjs)检查状态、预期错误和关键业务结果。`project-feedback-live.http` 在回放中指向本机模拟模型，直接在 IDEA 执行该文件可能产生费用。
 - 迁移分段、并发双实例、故障注入、长记录读数、带数据升级、逐条检查路由和 Edge 浏览器检查为额外实验。默认脚本只重跑示例和 4 个补充读取。`--check-web` 使用 Node.js 显式发送来源和预检头，真实浏览器仍需单独验证。

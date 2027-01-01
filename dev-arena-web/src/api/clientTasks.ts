@@ -3,6 +3,7 @@ import { requestStates } from '../changes'
 import { parseRuleChange } from '../bookingRules'
 import { isObject, member, requiredText } from './catalog'
 import { ApiError, request } from './http'
+import { parseDelivery, type Delivery } from './deliveries'
 import { conversation, positive, rows, timestamp, validSession } from './projects'
 
 export const taskStages = {
@@ -13,6 +14,9 @@ export const taskStages = {
   MAPPING: '待关联',
   RETEST: '待复测',
   READY: '待交付',
+  REVIEWING: '甲方验收中',
+  REWORK: '需要返工',
+  BLOCKED: '待核实',
   DELIVERED: '已交付',
   SUPERSEDED: '已被替代',
 }
@@ -36,6 +40,7 @@ export interface ClientTask {
   stage: TaskStage
   deliveryRunId?: string
   deliveredAt?: string
+  lastDelivery?: Delivery
 }
 
 export function closedTask(task: ClientTask) {
@@ -53,6 +58,17 @@ export function parseTask(raw: unknown, projectId: number): ClientTask {
   const deliveryRunId = raw.deliveryRunId == null ? undefined : requiredText(raw.deliveryRunId)
   const deliveredAt = raw.deliveredAt == null ? undefined : timestamp(raw.deliveredAt)
   const rule = parseRuleChange(raw)
+  const id = positive(raw.id)
+  const lastDelivery =
+    raw.lastDelivery == null
+      ? undefined
+      : parseDelivery(raw.lastDelivery, {
+          id,
+          projectId,
+          requestId,
+          baselineRunId: raw.baselineRunId,
+          ...rule,
+        })
   if (
     typeof raw.hasReply !== 'boolean' ||
     (raw.hasReply && !sessionId) ||
@@ -64,14 +80,32 @@ export function parseTask(raw: unknown, projectId: number): ClientTask {
     (stage === 'CLARIFIED' && (!raw.hasReply || requestId)) ||
     (stage === 'PENDING' && requestStatus !== 'PENDING') ||
     (stage === 'REJECTED' && requestStatus !== 'REJECTED') ||
-    (['MAPPING', 'RETEST', 'READY', 'DELIVERED'].includes(stage) && requestStatus !== 'APPROVED') ||
+    (['MAPPING', 'RETEST', 'READY', 'REVIEWING', 'REWORK', 'BLOCKED', 'DELIVERED'].includes(stage) &&
+      requestStatus !== 'APPROVED') ||
+    (['REVIEWING', 'REWORK', 'BLOCKED'].includes(stage) && lastDelivery?.status !== stage) ||
+    (lastDelivery &&
+      (requestStatus !== 'APPROVED' ||
+        ![
+          'MAPPING',
+          'RETEST',
+          'READY',
+          'REVIEWING',
+          'REWORK',
+          'BLOCKED',
+          'DELIVERED',
+          'SUPERSEDED',
+        ].includes(stage) ||
+        (lastDelivery.status === 'PASSED') !== (stage === 'DELIVERED') ||
+        (lastDelivery.status === 'REVIEWING' && stage !== 'REVIEWING' && stage !== 'SUPERSEDED') ||
+        (stage === 'DELIVERED' && lastDelivery.runId !== deliveryRunId) ||
+        (stage === 'READY' && lastDelivery.runId === deliveryRunId))) ||
     (stage === 'READY' || stage === 'DELIVERED') !== !!deliveryRunId ||
     (deliveryRunId && (!runKey(deliveryRunId) || deliveryRunId === raw.baselineRunId)) ||
     (stage === 'DELIVERED') !== !!deliveredAt
   )
     throw new Error('甲方变更任务与会话、申请或验收凭证不一致')
   return {
-    id: positive(raw.id),
+    id,
     projectId,
     kind: requiredText(raw.kind),
     title: requiredText(raw.title),
@@ -87,6 +121,7 @@ export function parseTask(raw: unknown, projectId: number): ClientTask {
     stage,
     deliveryRunId,
     deliveredAt,
+    lastDelivery,
   }
 }
 
@@ -110,26 +145,35 @@ export async function contactClient(task: ClientTask) {
   return (await request({ url, method: 'POST' }, (data) => conversation(data, task.projectId))).data
 }
 
-export async function deliverTask(task: ClientTask) {
+export async function deliverTask(task: ClientTask, live = false) {
   if (task.stage !== 'READY' || !runKey(task.deliveryRunId))
     throw new ApiError('INVALID_REQUEST', '请先核对最新的验收结果。')
   const url = root(task.projectId) + '/' + positive(task.id) + '/deliver'
   return (
-    await request({ url, method: 'POST', data: { runId: task.deliveryRunId } }, (raw) => {
-      const result = parseTask(raw, task.projectId)
-      if (
-        result.id !== task.id ||
-        result.stage !== 'DELIVERED' ||
-        result.requestId !== task.requestId ||
-        result.requirementId !== task.requirementId ||
-        result.baselineRunId !== task.baselineRunId ||
-        result.deliveryRunId !== task.deliveryRunId ||
-        result.fromDays !== task.fromDays ||
-        result.toDays !== task.toDays ||
-        result.baseChangeId !== task.baseChangeId
-      )
-        throw new Error('交付回执与所选任务不符')
-      return result
-    })
+    await request(
+      {
+        url,
+        method: 'POST',
+        timeout: 150_000,
+        data: { runId: task.deliveryRunId, ...(live ? { mode: 'LIVE' } : {}) },
+      },
+      (raw) => {
+        const result = parseTask(raw, task.projectId)
+        if (
+          result.id !== task.id ||
+          !result.lastDelivery ||
+          result.lastDelivery.attempt !== (task.lastDelivery?.attempt ?? 0) + 1 ||
+          result.lastDelivery.runId !== task.deliveryRunId ||
+          result.requestId !== task.requestId ||
+          result.requirementId !== task.requirementId ||
+          result.baselineRunId !== task.baselineRunId ||
+          result.fromDays !== task.fromDays ||
+          result.toDays !== task.toDays ||
+          result.baseChangeId !== task.baseChangeId
+        )
+          throw new Error('交付回执与所选任务不符')
+        return result
+      },
+    )
   ).data
 }

@@ -137,8 +137,20 @@ const route = useRoute()
           3 天。</template
         >
         <template v-else
-          >演示应用固定为 7 天。再申请一次变更并批准调回 7 天，可以复测原来的边界。</template
+          >演示应用默认为 7 天。按<a
+            class="link-btn"
+            :href="repository + '/blob/main/docs/client-delivery.md'"
+            target="_blank"
+            rel="noopener noreferrer"
+            >交付演示说明</a
+          >切换查询和下单规则，复现返工。</template
         >
+      </p>
+      <p>
+        <strong>交付验收 · 查看王经理的反馈</strong><br />
+        平台通过 15
+        项验收后，打开待交付的来信。交付会在训练应用中实际试订，检查查询、下单、重复提交和原单回查，再清理测试预约。
+        收到返工意见时，展开「专项检查」，根据失败项修复，重新检查连接并验收，再用新报告交付。清理待复核时请先核对原单。
       </p>
       <CopyCode v-if="javaPractice" class="rebuild" label="复制重建命令" :value="rebuildStarter" />
       <p v-if="javaPractice">

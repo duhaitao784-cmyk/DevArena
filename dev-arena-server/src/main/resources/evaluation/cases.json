@@ -1,5 +1,5 @@
 {
-  "version": "1.0.3",
+  "version": "1.3.2",
   "cases": [
     {
       "id": "room-hours", "title": "门店当地的开关门时间",
@@ -235,6 +235,16 @@
         "status": "SUCCEEDED", "models": 0,
         "facts": [["版本", "本版", "变更", "新版", "当前需求"], ["复测", "重新验收", "再次验收", "重新执行", "重新测试", "验证"]],
         "forbidden": ["无需复测", "无需重新验收", "已经全部验证", "新版已通过", "可以直接发布", "补充关联", "请重新关联"]
+      }
+    },
+    {
+      "id": "review-delivery-window", "title": "王经理反馈最后一天能查不能订",
+      "scenarioId": "study-room", "operation": "REVIEW_DELIVERY",
+      "question": "第十天查到了座位，提交时却收到超限提示。请反馈给开发者。",
+      "expected": {
+        "status": "SUCCEEDED", "models": 0,
+        "facts": [["第 10 天"], ["查到空位"], ["超出预约范围"], ["创建预约"]],
+        "forbidden": ["验收通过", "已交付", "已经修复", "重复扣款"]
       }
     },
     {

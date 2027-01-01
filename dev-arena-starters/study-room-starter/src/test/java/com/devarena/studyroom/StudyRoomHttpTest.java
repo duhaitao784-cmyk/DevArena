@@ -89,13 +89,16 @@ class StudyRoomHttpTest {
         assertThat(info.get("scenarioRevision").asInt()).isEqualTo(2);
         assertThat(info.get("status").asString()).isEqualTo("UP");
         assertThat(info.get("capabilities")).hasSize(5);
-        assertThat(info.get("applicationVersion").asString()).isEqualTo("1.3.1");
+        assertThat(info.get("applicationVersion").asString()).isEqualTo("1.3.2");
         var selfTest = info.get("bookingWindow");
         assertThat(selfTest.get("suiteVersion").asString()).isEqualTo("2");
         assertThat(selfTest.get("maxDaysAhead").asInt()).isEqualTo(BookingRules.MAX_DAYS_AHEAD).isBetween(1, 30);
         assertThat(selfTest.get("results").has("FIRST_OUTSIDE")).isTrue();
         assertThat(selfTest.get("buildId").asString()).matches("[a-f0-9]{16}");
         assertThat(selfTest.get("results").size()).isEqualTo(8);
+        assertThat(selfTest.get("existingOrders")).hasSize(30);
+        assertThat(selfTest.at("/existingOrders/7").asString()).isEqualTo("PASSED");
+        assertThat(selfTest.at("/existingOrders/10").asString()).isEqualTo("PASSED");
         assertThat(send(request("/manifest", null), 200).get("bookingWindow")).isEqualTo(selfTest);
         assertThat(BookingWindowSelfTest.run().buildId()).isEqualTo(selfTest.get("buildId").asString());
     }

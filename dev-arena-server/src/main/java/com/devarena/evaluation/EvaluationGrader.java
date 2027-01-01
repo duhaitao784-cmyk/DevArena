@@ -49,14 +49,15 @@ final class EvaluationGrader {
                 "预期 " + expected.status() + (expected.errorCode() == null ? "" : " / " + expected.errorCode())));
         var agents = detail.steps().stream().map(ExecutionDetail.Step::agentId).toList();
         var expectedAgents = switch (item.operation()) {
-            case CHAT, STREAM_CHAT -> List.of("client");
+            case CHAT, STREAM_CHAT, REVIEW_DELIVERY -> List.of("client");
             case ASK_REQUIREMENTS, EXTRACT_REQUIREMENTS -> List.of("requirement-analyst");
             case INTERVIEW -> List.of("client", "requirement-analyst");
             case REVIEW_PROJECT -> List.of("project-reviewer");
         };
         checks.add(new Check("AGENTS", agents.equals(expectedAgents), "实际角色顺序 " + agents));
         // 演示提取和评审在本地完成，真实模式分别额外请求一次模型。
-        boolean modelStep = expected.draftKinds() != null || item.operation() == Operation.REVIEW_PROJECT;
+        boolean modelStep = expected.draftKinds() != null || item.operation() == Operation.REVIEW_PROJECT
+                || item.operation() == Operation.REVIEW_DELIVERY;
         int models = expected.models() + (live && modelStep ? 1 : 0);
         checks.add(new Check("MODEL_CALLS", models == info.modelCalls(), "预期调用模型 " + models + " 次"));
         checks.add(new Check("TOOLS", expected.tools().equals(tools), "预期工具顺序 " + expected.tools()));
