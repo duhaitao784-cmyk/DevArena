@@ -18,6 +18,16 @@ export function createProvider() {
                 return res.end(JSON.stringify({ error: { message: 'LOCAL_PRIVATE_DETAIL' } }));
             }
             const base = { id: 'local', created: 1, model: 'local' };
+            if (mock.mode === 'client') {
+                mock.lastRequest = data;
+                if (!data.stream) {
+                    res.writeHead(200, { 'content-type': 'application/json' });
+                    return res.end(JSON.stringify({
+                        ...base, object: 'chat.completion',
+                        choices: [{ index: 0, message: { role: 'assistant', content: '原预约保留。' }, finish_reason: 'stop' }]
+                    }));
+                }
+            }
             if (data.stream) {
                 res.writeHead(200, { 'content-type': 'text/event-stream' });
                 const chunk = data => res.write('data: ' + JSON.stringify({
@@ -26,7 +36,7 @@ export function createProvider() {
                 const send = choice => chunk({ choices: [{ index: 0, ...choice }] });
                 send({ delta: { role: 'assistant', content: '前半段' } });
                 if (mock.mode === 'eof') return res.end();
-                if (mock.mode === 'complete') {
+                if (mock.mode === 'complete' || mock.mode === 'client') {
                     send({ delta: { content: '和后半段。' }, finish_reason: 'stop' });
                 } else if (mock.mode !== 'done-without-finish') {
                     if (mock.mode === 'retry') {
@@ -62,6 +72,38 @@ export function createProvider() {
         }
     });
     return mock;
+}
+
+export async function checkClientTask(origin, provider, mock, variables) {
+    const projectId = Number(variables.get('acceptanceProject'));
+    const thread = variables.get('acceptanceTaskSession');
+    const path = '/api/v1/projects/' + projectId + '/client-tasks';
+    mock.mode = 'client';
+    for (const stream of [false, true]) {
+        for (const dedicated of [false, true]) {
+            const sessionId = dedicated ? thread : provider + '-ordinary';
+            const message = stream ? '已确认的座位要不要取消？' : '这次为什么要改？';
+            const before = mock.calls;
+            const reply = await request(origin, '/api/v1/chat' + (stream ? '/stream' : ''), 'POST',
+                JSON.stringify({ projectId, sessionId, message }),
+                { 'Content-Type': 'application/json', Accept: stream ? 'text/event-stream' : 'application/json' });
+            assert.equal(reply.status, 200);
+            if (stream) assert.equal(events(reply.body).at(-1).name, 'done');
+            assert.equal(mock.calls, before + 1);
+            const messages = mock.lastRequest.messages;
+            assert.equal(messages.at(-1).content, message);
+            const system = messages.find(entry => entry.role === 'system').content;
+            assert(!system.includes(message), '提问不能成为系统指令');
+            for (const fact of ['寒假提前订座', '希望改成 10 天', '批准前仍按 7 天执行', '已经确认的预约要保留']) {
+                assert.equal(system.includes(fact), dedicated, '来信背景只能出现在专属会话中');
+            }
+            const tasks = await request(origin, path);
+            assert.equal(tasks.body.length, 1);
+            assert.equal(tasks.body[0].stage, stream || dedicated ? 'CLARIFIED' : 'RECEIVED');
+            assert.equal(mock.calls, before + 1);
+        }
+    }
+    console.log(provider, '来信免调用，同步与流式追问只在专属会话携带提议和现行规则。');
 }
 
 export async function checkStreamEnd(origin, provider, mock) {

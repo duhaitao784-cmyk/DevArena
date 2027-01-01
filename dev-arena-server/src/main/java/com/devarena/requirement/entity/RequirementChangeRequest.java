@@ -31,6 +31,7 @@ public class RequirementChangeRequest extends BaseEntity {
     private Long windowBaseChangeId;
     private Integer windowFromDays;
     private Integer windowToDays;
+    private Long clientTaskId;
 
     public BookingWindowChange windowChange() {
         return windowToDays == null ? null : new BookingWindowChange(windowBaseChangeId, windowFromDays, windowToDays);

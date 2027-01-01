@@ -27,6 +27,7 @@ const props = defineProps<{
   supportsCoverage: boolean
 }>()
 const emit = defineEmits<{
+  letter: [id: number]
   interview: [id: string]
   requirement: [id: number]
   coverage: [id: number]
@@ -75,6 +76,9 @@ function trace(target: ChangeTarget) {
   <article v-else class="application">
     <header>
       <strong>{{ requestCode(item.id) }}</strong><ChangeState :status="item.status" />
+      <button v-if="item.clientTaskId" class="link-btn" @click="$emit('letter', item.clientTaskId)">
+        王经理来信<ArrowUpRight :size="14" />
+      </button>
       <button class="link-btn" @click="$emit('requirement', item.requirementId)">
         {{ requirementCode(item.requirementId) }}<ArrowUpRight :size="14" />
       </button>

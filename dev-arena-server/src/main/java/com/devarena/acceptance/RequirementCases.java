@@ -13,7 +13,7 @@ public record RequirementCases(long requirementId, int requirementVersion, Strin
 
     private static final List<String> CURRENT_IDS = StudyRoomSuite.current().cases().stream()
             .map(StudyRoomSuite.Case::id).toList();
-    static final List<String> WINDOW_CASES = List.of(Step.LAST_BOOKABLE_DAY.name(), Step.OUTSIDE_WINDOW.name());
+    public static final List<String> WINDOW_CASES = List.of(Step.LAST_BOOKABLE_DAY.name(), Step.OUTSIDE_WINDOW.name());
 
     public RequirementCases {
         // 历史快照可以来自旧套件。这里只检查记录自身，不能用当前编号列表改写旧关联。

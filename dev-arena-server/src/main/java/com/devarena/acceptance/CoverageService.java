@@ -38,8 +38,11 @@ public class CoverageService {
         return evidence(projectId).coverage();
     }
 
-    /** 复盘也要区分整轮验收是否仍适用和单条需求是否已测，尤其是在没有已确认需求时。 */
-    public record Evidence(AcceptanceSummary latest, Reason mismatch, CoverageReport coverage) {
+    /** 交付和覆盖共用同一次读取的报告。项目复盘仍然只取摘要，不复制用例或自测详情。 */
+    public record Evidence(AcceptanceReport report, Reason mismatch, CoverageReport coverage) {
+        public AcceptanceSummary latest() {
+            return report == null ? null : AcceptanceSummary.from(report);
+        }
     }
 
     public Evidence evidence(long projectId) {
@@ -48,7 +51,7 @@ public class CoverageService {
         var current = mappings.snapshot(projectId);
         var latest = history.latest(projectId);
         var mismatch = mismatch(project, latest);
-        return new Evidence(latest == null ? null : AcceptanceSummary.from(latest.report()), mismatch,
+        return new Evidence(latest == null ? null : latest.report(), mismatch,
                 CoverageReport.evaluate(projectId, StudyRoomSuite.VERSION, current, latest, mismatch));
     }
 

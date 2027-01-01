@@ -20,12 +20,14 @@ import { bundledDemo, javaPractice, scenePresentation } from '../content'
 import ConversationDialog from './ConversationDialog.vue'
 import InterviewTranscript from './InterviewTranscript.vue'
 import PixelAvatar from './PixelAvatar.vue'
+import type { ClientTask } from '../api/clientTasks'
 
 const props = defineProps<{
   projectId: number
   scenarioId: string
   sessionId?: string
   listed?: Conversation
+  letter?: ClientTask
   scene?: Scenario
 }>()
 const emit = defineEmits<{
@@ -65,6 +67,11 @@ const {
   verify,
 } = useProjectInterview(props, (id) => emit('finished', id))
 const contact = computed(() => scenePresentation(props.scenarioId))
+const sampleQuestion = computed(() =>
+  props.letter
+    ? '目前最多可以提前几天预约？这次想改到几天，之前订好的座位怎么办？'
+    : contact.value.question,
+)
 const editing = ref(false)
 const showIds = ref(false)
 const prompt = ref<HTMLTextAreaElement>()
@@ -113,7 +120,7 @@ async function submit(event?: KeyboardEvent) {
   if (ready.value) prompt.value?.focus({ preventScroll: true })
 }
 function sample() {
-  draft.value = contact.value.question
+  draft.value = sampleQuestion.value
   prompt.value?.focus()
 }
 function recoverQuestion() {
@@ -194,8 +201,10 @@ async function copyIds() {
       <div v-if="loading" class="page-message" role="status">正在读取会话…</div>
       <div v-else-if="!historyError && scene" class="welcome">
         <div class="portrait"><PixelAvatar :kind="scenarioId" /></div>
-        <h3>和{{ contact.person }}开始访谈</h3>
-        <p>
+        <h3 v-if="letter">王经理 · {{ letter.title }}</h3>
+        <h3 v-else>和{{ contact.person }}开始访谈</h3>
+        <p v-if="letter">{{ letter.message }}</p>
+        <p v-else>
           {{
             sessionId
               ? '这段会话还没有保存问答。'
@@ -203,7 +212,7 @@ async function copyIds() {
           }}
         </p>
         <button class="sample" :disabled="!!draft.trim()" @click="sample">
-          <MessageCircle :size="16" />{{ contact.question }}
+          <MessageCircle :size="16" />{{ sampleQuestion }}
         </button>
       </div>
       <div v-else-if="!historyError" class="page-message">

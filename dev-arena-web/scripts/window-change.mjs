@@ -7,8 +7,9 @@ import { expect } from '@playwright/test'
  * @param {import('@playwright/test').Page} page
  * @param {number} days
  * @param {boolean} practice
+ * @param {boolean} [clientTasks] 从主动来信发起，覆盖专属会话和关联申请
  */
-export async function exerciseWindowChange(page, days, practice) {
+export async function exerciseWindowChange(page, days, practice, clientTasks = false) {
   const click = async (/** @type {string[]} */ ...names) => {
     for (const name of names) await page.getByRole('button', { name, exact: true }).click()
   }
@@ -70,10 +71,29 @@ export async function exerciseWindowChange(page, days, practice) {
   const first = await verify(7, 0)
   if (practice) await expect(task).toContainText('应用自测 ' + days + ' 天')
 
-  await click('本轮覆盖', '查看当前需求', '申请变更')
-  await dialog.getByRole('checkbox', { name: '同步调整预约上限' }).check()
-  await dialog.locator('#proposal-days').fill(String(days))
-  await click('用新规则填写拟议描述')
+  const mailbox = page.getByRole('complementary', { name: '王经理来信' })
+  if (clientTasks) {
+    await expect(mailbox).toContainText('寒假提前订座')
+    await click('查看王经理来信')
+    await expect(dialog).toContainText('批准前现行规则不变')
+    await click('联系王经理')
+    await expect(page.locator('#question')).toHaveValue('')
+    await page.getByRole('button', { name: /目前最多可以提前几天预约/ }).click()
+    await click('发送问题')
+    await expect(page.getByText('已保存', { exact: true })).toBeVisible()
+    const chat = page.getByRole('region', { name: '项目访谈' })
+    await expect(chat).toContainText('批准前仍按 7 天执行')
+    await expect(chat).toContainText('已经确认的预约要保留')
+    await expect(mailbox).toContainText('已沟通')
+    await click('查看任务', '拟写变更')
+    await dialog.getByRole('button', { name: /v2/ }).click()
+    await expect(page.locator('#proposal-days')).not.toBeEditable()
+  } else {
+    await click('本轮覆盖', '查看当前需求', '申请变更')
+    await dialog.getByRole('checkbox', { name: '同步调整预约上限' }).check()
+    await dialog.locator('#proposal-days').fill(String(days))
+    await click('用新规则填写拟议描述')
+  }
   await expect(dialog.locator('#proposal-description')).toHaveValue(new RegExp('第 ' + days + ' 天'))
   await dialog.locator('#proposal-title').fill('假期座位预订范围')
   await dialog.locator('#proposal-reason').fill('假期调整座位预订周期')
@@ -84,14 +104,25 @@ export async function exerciseWindowChange(page, days, practice) {
   await expect(delta).toContainText('第 ' + (days + 1) + ' 天返回 422')
   const change = Number(new URL(page.url()).searchParams.get('requestId'))
   assert(change > 0)
+  if (clientTasks) {
+    await expect(mailbox).toContainText('待审批')
+    await click('王经理来信', '查看待审申请')
+  }
   await click('批准变更')
   await expect(dialog).toContainText('第 ' + days + ' 天仍可查询')
-  await click('确认批准', '核对新版覆盖')
+  await click('确认批准')
+  if (clientTasks) {
+    await expect(mailbox).toContainText('待关联')
+    await click('查看任务', '关联边界用例')
+  } else await click('核对新版覆盖')
   await expect(detail).toContainText('需求版本 v3')
   await expect(detail).toContainText('未覆盖')
   await link()
   await expect(detail).toContainText('预约上限已变更')
-  await click('前往验收')
+  if (clientTasks) {
+    await expect(mailbox).toContainText('待复测')
+    await click('查看任务', '前往复测')
+  } else await click('前往验收')
   await expect(report).toContainText(first.runId)
   await expect(rules).toContainText('旧规则')
   await click('查看用例')
@@ -101,6 +132,13 @@ export async function exerciseWindowChange(page, days, practice) {
   await click('返回报告', '设为基准')
   const last = await verify(days, change)
   assert.notEqual(first.runId, last.runId)
+  if (clientTasks) {
+    await expect(mailbox).toContainText('待复测')
+    await click('查看任务')
+    await expect(dialog.getByRole('button', { name: '向王经理交付' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
   if (practice) await expect(task).toContainText('练习完成')
   await click('与基准对比')
   await expect(dialog).toContainText('修复 0 项')

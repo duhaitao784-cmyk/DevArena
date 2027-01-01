@@ -4,6 +4,8 @@
 
 后端使用 JDK 21、Spring Boot 和 Spring AI。以下步骤适合调试源码、接入自己的应用或切换模型。只想体验完整流程时，可直接启动 [Docker 演示](../docs/local-demo.md)。
 
+V1.3.1 在 `mysql` 模式加入[王经理来信与三轮交付](../docs/client-tasks.md)，升级时保留数据卷并让 Flyway 自动执行 V12。后端按已保存的验收结果选择业务事件，发信无需模型。专属会话支持本地演示和已配置的模型，可用 [acceptance.http](acceptance.http) 第 14 至 16 步核对来信、会话和交付校验。
+
 ## 启动本地演示
 
 在 IntelliJ IDEA 打开 [pom.xml](pom.xml)，选 JDK 21，运行 [DevArenaApplication](src/main/java/com/devarena/DevArenaApplication.java)。也可以在 `dev-arena-server` 目录用 PowerShell 启动。
@@ -209,4 +211,5 @@ java ./dev-arena-examples/learner-app/LearnerApp.java
 
 - `node scripts/backend-audit/run.mjs --check-first-turn` 验证首轮字段、失败恢复和重复提交。
 - `node scripts/backend-audit/run.mjs --check-stream-end` 验证流式结束异常和原会话重试。
+- `node scripts/backend-audit/run.mjs --check-client-tasks` 用本机模拟服务检查两种模型适配器，核对发信不消耗模型额度、专属会话携带变更背景、普通访谈保持隔离。
 - [工作台全流程验收](../docs/workbench-acceptance.md#自动跑一遍)说明了如何用浏览器模拟回包丢失，确认再次打开时能找回已保存的报告。

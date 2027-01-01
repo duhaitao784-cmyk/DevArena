@@ -5,6 +5,7 @@ import { FilePenLine, LoaderCircle } from '@lucide/vue'
 import { apiError, type ApiError } from '../api/http'
 import { listChanges, submitChange } from '../api/changes'
 import { getSuite } from '../api/acceptance'
+import type { ClientTask } from '../api/clientTasks'
 import { windowDescription } from '../bookingRules'
 import {
   differences,
@@ -26,12 +27,14 @@ import BookingWindowDelta from './BookingWindowDelta.vue'
 
 const kinds = selectOptions(kindLabels)
 
-const props = defineProps<{ item: Requirement; supportsCoverage: boolean }>()
+const props = defineProps<{ item: Requirement; supportsCoverage: boolean; task?: ClientTask }>()
 const emit = defineEmits<{ close: []; reload: []; refresh: []; changes: [target: ChangeTarget] }>()
 const original = props.item
 const open = ref(true)
 const form = reactive<Proposal>({
-  content: { title: original.title, description: original.description, kind: original.kind },
+  content: props.task
+    ? { title: original.title, description: windowDescription(props.task.toDays), kind: 'CONSTRAINT' }
+    : { title: original.title, description: original.description, kind: original.kind },
   reason: '',
   impact: '',
 })
@@ -48,8 +51,8 @@ const ruleConflict = computed(
 )
 const locked = computed(() => pending.value || needsCheck.value)
 const ruleEditor = ref<HTMLElement>()
-const adjust = ref(false)
-const days = ref<number | ''>('')
+const adjust = ref(!!props.task)
+const days = ref<number | ''>(props.task?.toDays ?? '')
 const {
   data: plan,
   problem: planError,
@@ -59,6 +62,13 @@ const {
   getSuite,
 )
 const rule = computed(() => plan.value?.bookingWindowRule)
+const staleTask = computed(
+  () =>
+    props.task &&
+    rule.value &&
+    (props.task.baseChangeId !== rule.value.ruleChangeId ||
+      props.task.fromDays !== rule.value.maxDaysAhead),
+)
 function reconcileRule() {
   // 这两种冲突已明确拒绝本次申请。保留草稿，重新读计划后仍由学员手动提交。
   problem.value = undefined
@@ -67,6 +77,7 @@ function reconcileRule() {
 }
 const validDays = computed(
   () =>
+    !staleTask.value &&
     typeof days.value === 'number' &&
     Number.isInteger(days.value) &&
     days.value >= 1 &&
@@ -182,6 +193,11 @@ async function submit() {
     @closed="closed"
   >
     <form id="change-proposal" @submit.prevent="submit">
+      <section v-if="task" class="rule-editor">
+        <strong>王经理来信 · {{ task.title }}</strong>
+        <p>{{ task.message }}</p>
+        <p>已带入预约上限和描述，请核对标题、补充变更原因和影响分析。</p>
+      </section>
       <p class="base">
         <FilePenLine :size="17" /><span
           >{{ requirementCode(original.id) }} · 基于 v{{
@@ -239,7 +255,7 @@ async function submit() {
         aria-label="验收规则变更"
       >
         <label class="cite"
-          ><input v-model="adjust" type="checkbox" :disabled="locked" />同步调整预约上限</label
+          ><input v-model="adjust" type="checkbox" :disabled="locked || !!task" />同步调整预约上限</label
         >
         <p v-if="!adjust">仅修改文字不会改变验收天数。变更预约范围时请勾选此项。</p>
         <p v-else-if="planError" role="alert">
@@ -247,6 +263,9 @@ async function submit() {
           <button type="button" class="link-btn" @click="refreshPlan">重新读取规则</button>
         </p>
         <p v-else-if="!rule" role="status">正在读取项目规则…</p>
+        <p v-else-if="staleTask" role="alert">
+          当前规则已变化，这封来信的方案已失效。请关闭后刷新任务。
+        </p>
         <template v-else>
           <div class="rule-values">
             <span
@@ -262,7 +281,7 @@ async function submit() {
               step="1"
               min="1"
               max="30"
-              :readonly="locked"
+              :readonly="locked || !!task"
               placeholder="1–30"
               aria-describedby="rule-effect"
             />

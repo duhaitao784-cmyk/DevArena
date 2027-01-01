@@ -1,8 +1,8 @@
-# DevArena V1.3.0 后端接口索引
+# DevArena V1.3.1 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.0 增加[项目验收计划](booking-window-changes.md#用-api-复现)，在变更申请中可携带 `bookingWindowChange`。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.1 增加[甲方来信、专属会话和交付](client-tasks.md#接口与状态)。申请中的 `bookingWindowChange` 仍由[项目验收计划](booking-window-changes.md#用-api-复现)校验。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
-按 HTTP 方法和路径模板去重，共 24 个控制器、83 条路由，含 56 个 GET、21 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 82 条。最后一条由学员应用回调，浏览器不应直接调用。
+按 HTTP 方法和路径模板去重，共 25 个控制器、86 条路由，含 57 个 GET、23 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 85 条。最后一条由学员应用回调，浏览器不应直接调用。
 
 - **通用** 支持内存和 MySQL。可用角色、场景能力、演练执行权限随配置变化，以响应为准。
 - **内存** 仅用于未启用 `mysql` 时的本地执行记录。启动 `mysql` 后查询要带项目路径，否则返回 400。
@@ -82,6 +82,16 @@
 | `POST /api/v1/projects/{projectId}/change-requests` | 为已确认需求申请变更 | MySQL | [change-requests · 5](../dev-arena-server/change-requests.http#L56) |
 | `POST /api/v1/projects/{projectId}/change-requests/{id}/approve` | 批准并生成新版 | MySQL | [change-requests · 10](../dev-arena-server/change-requests.http#L117) |
 | `POST /api/v1/projects/{projectId}/change-requests/{id}/reject` | 驳回申请 | MySQL | [change-requests · 7](../dev-arena-server/change-requests.http#L77) |
+
+## 甲方来信（3）
+
+[ClientTaskController](../dev-arena-server/src/main/java/com/devarena/clienttask/ClientTaskController.java) · [接口与状态](client-tasks.md#接口与状态)
+
+| 方法与路径 | 用途 | 模式 | 已验证示例 |
+| --- | --- | --- | --- |
+| `GET /api/v1/projects/{projectId}/client-tasks` | 按新到旧列出项目来信和任务进度 | MySQL | [acceptance · 14](../dev-arena-server/acceptance.http#L154) |
+| `POST /api/v1/projects/{projectId}/client-tasks/{taskId}/conversation` | 创建或复用专属会话 | MySQL | [acceptance · 15](../dev-arena-server/acceptance.http#L165) |
+| `POST /api/v1/projects/{projectId}/client-tasks/{taskId}/deliver` | 携最新合格验收的 `runId` 交付 | MySQL | [acceptance · 16](../dev-arena-server/acceptance.http#L174) · [成功交付](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) |
 
 ## Agent、执行记录与评测（12）
 

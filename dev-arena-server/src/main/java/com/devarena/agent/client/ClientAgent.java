@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import com.devarena.acceptance.BookingWindowRules;
 import com.devarena.agent.core.Agent;
 import com.devarena.agent.core.AgentRole;
+import com.devarena.clienttask.ClientTaskInterview;
 import com.devarena.conversation.model.ChatSession;
 import com.devarena.conversation.model.ChatTurn;
 import com.devarena.execution.model.AgentActivity;
@@ -35,13 +36,16 @@ public class ClientAgent implements Agent<ClientAgent.Context, String> {
     private final ClientPromptBuilder prompts;
     private final Map<String, Role> roles;
     private final Optional<BookingWindowRules> windows;
+    private final Optional<ClientTaskInterview> tasks;
     private final boolean demo;
 
     public ClientAgent(ChatClient clientChatClient, ScenarioService scenarios, ClientPromptBuilder prompts,
-                       @Value("${spring.ai.model.chat:none}") String model, Optional<BookingWindowRules> windows) {
+                       @Value("${spring.ai.model.chat:none}") String model, Optional<BookingWindowRules> windows,
+                       Optional<ClientTaskInterview> tasks) {
         this.chatClient = clientChatClient;
         this.prompts = prompts;
         this.windows = windows;
+        this.tasks = tasks;
         this.demo = "none".equals(model);
         String prefix = demo ? "【本地演示】" : "";
         this.roles = scenarios.list().stream().collect(Collectors.toUnmodifiableMap(
@@ -79,13 +83,21 @@ public class ClientAgent implements Agent<ClientAgent.Context, String> {
                 .map(topic -> session.projectId() != null && "study-room".equals(session.scenarioId())
                         ? windows.map(rules -> rules.forInterview(session.projectId(), topic)).orElse(topic) : topic)
                 .toList();
-        String systemPrompt = prompts.forTurn(role.basePrompt(), topics);
+        var brief = tasks.flatMap(task -> task.forTurn(session, message));
+        String systemPrompt = prompts.forTurn(role.basePrompt(), topics)
+                + brief.map(ClientTaskInterview.Brief::instruction).orElse("");
+        boolean mentionsWindow = topics.stream().anyMatch(topic -> "booking-window".equals(topic.id()));
         return chatClient.prompt()
                 .system(system -> {
                     system.text(systemPrompt).metadata(ChatSession.SCENARIO_ID, session.scenarioId());
-                    if (demo && !topics.isEmpty()) {
-                        system.metadata(DEMO_ANSWER, topics.stream().map(BusinessRule::renderedStatement)
-                                .collect(Collectors.joining()));
+                    if (demo) {
+                        String answer = topics.stream().map(BusinessRule::renderedStatement).collect(Collectors.joining());
+                        if ((topics.isEmpty() || mentionsWindow) && brief.isPresent()) {
+                            answer += brief.get().answer(mentionsWindow);
+                        }
+                        if (!answer.isEmpty()) {
+                            system.metadata(DEMO_ANSWER, answer);
+                        }
                     }
                 })
                 .messages(turn.history()).user(message);

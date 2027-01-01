@@ -1,5 +1,5 @@
 # 后端使用 mysql Profile，无需调用模型。另开终端在仓库根目录运行 java dev-arena-examples/learner-app/LearnerApp.java
-# 第 2 步会创建新项目。第 5、8 步会实际执行两轮验收。第 9 至 13 步只读历史和项目计划。
+# 第 2 步创建项目。第 5、8 步执行两轮验收。第 9 至 14 步只读。第 15 步建空会话，第 16 步验证旧报告不能交付。
 @baseUrl = http://127.0.0.1:8080/api/v1
 @learnerUrl = http://localhost:8081
 
@@ -148,4 +148,34 @@ GET {{baseUrl}}/projects/{{acceptanceProject}}/acceptance/plan
     client.assert(rule.ruleChangeId >= 0 && checks.length === 15, "应有规则来源及完整计划");
     client.assert(checks[0].expected.includes("第 " + rule.maxDaysAhead + " 天"), "核对窗口末日");
     client.assert(checks[1].expected.includes("第 " + (rule.maxDaysAhead + 1) + " 天"), "核对超限第一天");
+%}
+
+### 14. 使用默认 7 天的参考应用完成前两轮。王经理只在第一次通过时来信
+GET {{baseUrl}}/projects/{{acceptanceProject}}/client-tasks
+
+> {%
+    client.assert(response.status === 200 && response.body.length === 1, "应有且仅有一封来信");
+    const letter = response.body[0];
+    client.assert(letter.baselineRunId === client.global.get("acceptanceFrom"), "复测不应替换来信依据");
+    client.assert(letter.fromDays === 7 && letter.toDays === 10 && letter.stage === "RECEIVED", "新方案还没有批准");
+    client.global.set("acceptanceTask", String(letter.id));
+%}
+
+### 15. 联系王经理。重复运行复用同一个会话，不会自动发问
+POST {{baseUrl}}/projects/{{acceptanceProject}}/client-tasks/{{acceptanceTask}}/conversation
+
+> {%
+    client.assert(response.status === 200 && response.body.sessionId, "应返回专属会话");
+    client.assert(String(response.body.projectId) === client.global.get("acceptanceProject"), "会话必须属于原项目");
+    client.global.set("acceptanceTaskSession", response.body.sessionId);
+%}
+
+### 16. 尝试拿未变更前的报告交付，预期 409。实际交付应在批准、关联、复测后使用 READY 返回的 deliveryRunId
+POST {{baseUrl}}/projects/{{acceptanceProject}}/client-tasks/{{acceptanceTask}}/deliver
+Content-Type: application/json
+
+{"runId": "{{acceptanceTo}}"}
+
+> {%
+    client.assert(response.status === 409 && response.body.code === "CLIENT_TASK_CHANGED", "原 7 天的通过报告不能交付新需求");
 %}

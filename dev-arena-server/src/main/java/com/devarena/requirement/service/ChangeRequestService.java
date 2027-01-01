@@ -4,6 +4,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 import com.devarena.acceptance.BookingWindowRules;
+import com.devarena.clienttask.ClientTaskMapper;
 import com.devarena.common.exception.ApiException;
 import com.devarena.conversation.mapper.ChatMessageMapper;
 import com.devarena.project.service.ProjectService;
@@ -28,15 +29,17 @@ public class ChangeRequestService {
     private final RequirementChangeRequestMapper requests;
     private final ChatMessageMapper messages;
     private final BookingWindowRules rules;
+    private final ClientTaskMapper tasks;
 
     public ChangeRequestService(ProjectService projects, RequirementService requirements,
                                 RequirementChangeRequestMapper requests, ChatMessageMapper messages,
-                                BookingWindowRules rules) {
+                                BookingWindowRules rules, ClientTaskMapper tasks) {
         this.projects = projects;
         this.requirements = requirements;
         this.requests = requests;
         this.messages = messages;
         this.rules = rules;
+        this.tasks = tasks;
     }
 
     public List<ChangeRequestResponse> list(long projectId, Long requirementId, Status status, int offset, int limit) {
@@ -72,6 +75,8 @@ public class ChangeRequestService {
             row.setWindowBaseChangeId(change.baseChangeId());
             row.setWindowFromDays(change.fromDays());
             row.setWindowToDays(change.toDays());
+            // 只在项目锁内按完整的规则来源和前后值关联，客户端不能指定或跨项目冒领任务。
+            row.setClientTaskId(tasks.matching(projectId, change.baseChangeId(), change.fromDays(), change.toDays()));
         }
         row.setProjectId(projectId);
         row.setRequirementId(current.id());
@@ -166,6 +171,7 @@ public class ChangeRequestService {
                 row.getBaseVersion(), row.getStatus(), before, proposed(row), row.getReason(), row.getImpact(),
                 row.getSourceMessageId(), row.getSourceQuote(), row.getSourceSessionId(), row.getSourceSequenceNo(),
                 row.getDecisionReason(), row.getAppliedVersion(), row.getCreatedAt().toInstant(ZoneOffset.UTC),
-                row.getDecidedAt() == null ? null : row.getDecidedAt().toInstant(ZoneOffset.UTC), row.windowChange());
+                row.getDecidedAt() == null ? null : row.getDecidedAt().toInstant(ZoneOffset.UTC), row.windowChange(),
+                row.getClientTaskId());
     }
 }

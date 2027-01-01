@@ -1,8 +1,10 @@
 # DevArena 本地数据库
 
-V1.3.0 的[预约上限变更](booking-window-changes.md)使用 V11。升级前备份开发库，保留数据卷。使用 JDK 21 重新构建并启用 `mysql` 启动后端，Flyway 会按顺序执行缺少的迁移。使用 Docker 请按[演示和实战升级步骤](local-demo.md#停止恢复与升级)操作。无需手动执行 SQL。
+V1.3.1 的[甲方来信](client-tasks.md)使用 V12。升级前备份开发库，保留数据卷。使用 JDK 21 重新构建并启用 `mysql` 启动后端，Flyway 会按顺序执行缺少的迁移。使用 Docker 请按[演示和实战升级步骤](local-demo.md#停止恢复与升级)操作。无需手动执行 SQL。
 
 V1.0.4 新增 `project_review_report`，按项目保存每次成功生成的[评审报告](project-reports.md)。[项目评审员](project-feedback.md)生成的建议和当时的评分可以一起回看。`agent_execution` 仍只记录本次执行的指标。单独的[项目评分](project-scoring.md)、[项目复盘与事件时间线](project-review.md)和[故障演练复盘](incident-review.md)都是只读查询。
+
+V12 新增 `client_change_task`，并为 `requirement_change_request` 增加可空的 `client_task_id`。历史变更保留，旧验收不会自动补发来信。
 
 V11 在 `requirement_change_request` 保存申请时的规则来源、原上限和新上限，在 `acceptance_run` 保存当轮的 `max_days_ahead` 和 `rule_change_id`。场景默认值的来源为 0。旧报告的两个字段均为 `NULL`，旧申请的文字不会自动转换为规则。
 
@@ -57,7 +59,7 @@ SELECT version, script, success FROM flyway_schema_history ORDER BY installed_ra
 docker compose --env-file dev-arena-server/.env -f deploy/compose.yaml exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 --ssl-mode=REQUIRED -u "$MYSQL_USER" -D "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT version, script, success FROM flyway_schema_history;"'
 ```
 
-可看到十二张业务表和 `flyway_schema_history`。十一条迁移记录的 `success` 都应为 `1`，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)、[V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)、[V3 变更申请脚本](../dev-arena-server/src/main/resources/db/migration/V3__add_requirement_change_requests.sql)、[V4 执行记录脚本](../dev-arena-server/src/main/resources/db/migration/V4__record_agent_executions.sql)、[V5 预算快照脚本](../dev-arena-server/src/main/resources/db/migration/V5__snapshot_execution_budget.sql)、[V6 学员应用接入脚本](../dev-arena-server/src/main/resources/db/migration/V6__bind_learner_applications.sql)、[V7 验收报告脚本](../dev-arena-server/src/main/resources/db/migration/V7__store_acceptance_runs.sql)、[V8 需求与用例关联脚本](../dev-arena-server/src/main/resources/db/migration/V8__link_requirements_to_acceptance.sql)、[V9 演练报告脚本](../dev-arena-server/src/main/resources/db/migration/V9__record_incident_runs.sql)、[V10 项目评审报告脚本](../dev-arena-server/src/main/resources/db/migration/V10__store_project_review_reports.sql) 和 [V11 预约上限与验收快照脚本](../dev-arena-server/src/main/resources/db/migration/V11__apply_booking_window_changes.sql)。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
+可看到十三张业务表和 `flyway_schema_history`。十二条迁移记录的 `success` 都应为 `1`，分别对应 [V1 建表脚本](../dev-arena-server/src/main/resources/db/migration/V1__create_training_tables.sql)、[V2 需求提取脚本](../dev-arena-server/src/main/resources/db/migration/V2__track_requirement_extraction.sql)、[V3 变更申请脚本](../dev-arena-server/src/main/resources/db/migration/V3__add_requirement_change_requests.sql)、[V4 执行记录脚本](../dev-arena-server/src/main/resources/db/migration/V4__record_agent_executions.sql)、[V5 预算快照脚本](../dev-arena-server/src/main/resources/db/migration/V5__snapshot_execution_budget.sql)、[V6 学员应用接入脚本](../dev-arena-server/src/main/resources/db/migration/V6__bind_learner_applications.sql)、[V7 验收报告脚本](../dev-arena-server/src/main/resources/db/migration/V7__store_acceptance_runs.sql)、[V8 需求与用例关联脚本](../dev-arena-server/src/main/resources/db/migration/V8__link_requirements_to_acceptance.sql)、[V9 演练报告脚本](../dev-arena-server/src/main/resources/db/migration/V9__record_incident_runs.sql)、[V10 项目评审报告脚本](../dev-arena-server/src/main/resources/db/migration/V10__store_project_review_reports.sql)、[V11 预约上限与验收快照脚本](../dev-arena-server/src/main/resources/db/migration/V11__apply_booking_window_changes.sql) 和 [V12 甲方来信脚本](../dev-arena-server/src/main/resources/db/migration/V12__add_client_change_tasks.sql)。重启后端时 Flyway 会校验已应用的迁移，当前版本不变时不会重复建表。
 
 按顺序执行 [projects.http](../dev-arena-server/projects.http) 的第 1 至 6 个请求后，可用以下只读查询核对项目、会话和完整消息数。一次成功问答产生两条消息，流式分片不单独计数。
 
@@ -157,6 +159,22 @@ ORDER BY a.id DESC
 LIMIT 20;
 ```
 
+## 核对甲方来信与交付
+
+只读查询不会生成来信。项目与事件种类、项目与规则来源分别有唯一约束。会话、两份验收和关联申请均使用包含项目编号的外键。专属会话在学员首次联系时创建，来信原文单独保存，不作为一轮访谈写入消息表。
+
+```sql
+SELECT t.id, t.kind, t.base_change_id, t.from_days, t.to_days,
+       t.baseline_run_id, t.conversation_id, r.id AS request_id, r.status,
+       t.delivered_run_id, t.delivered_at
+FROM client_change_task t
+LEFT JOIN requirement_change_request r ON r.project_id = t.project_id AND r.client_task_id = t.id
+WHERE t.project_id = 1
+ORDER BY t.id DESC, r.id DESC;
+```
+
+将 1 换成自己的项目编号。驳回再提交后，一封来信可有多份申请。工作台按最近一份计算进度，交付前还会核对新版需求的两项边界关联与最新报告。查询结果中的 `delivered_run_id` 只在学员完成交付后写入。
+
 ## 核对 Agent 调用次数与用量
 
 执行 [executions.http](../dev-arena-server/executions.http) 后，把下面的项目 ID 换成采访响应里的 `chat.projectId`。对照执行记录接口的 `summary`，如果整个项目都没有上报用量，`total_tokens` 应为 `NULL`。
@@ -241,7 +259,7 @@ ORDER BY r.id, v.version;
 
 项目使用 MyBatis-Plus 的 Spring Boot 4 Starter，以及 Spring Boot 的 Flyway Starter 和 `flyway-mysql` 模块。[MyBatis-Plus 安装说明](https://baomidou.com/getting-started/install/) · [Spring Boot 数据库初始化说明](https://docs.spring.io/spring-boot/how-to/data-initialization.html)
 
-已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V12__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
+已经应用的迁移应保留原样。表结构变化时，在 [db/migration](../dev-arena-server/src/main/resources/db/migration/) 下新增 `V13__简短描述.sql` 等后续脚本，由 Flyway 按版本执行。
 
 在 `dev-arena-server` 目录运行以下命令。使用本机 Maven 时可将 `.\mvnw.cmd` 换成 `mvn`。
 

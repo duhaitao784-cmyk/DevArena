@@ -5,6 +5,7 @@ import { Activity, ClipboardCheck, History, LoaderCircle, Play, ShieldAlert } fr
 import { useRunExecution } from '../composables/useRunExecution'
 import TemporaryReceipt from './TemporaryReceipt.vue'
 import type { Project } from '../api/projects'
+import type { ClientTask } from '../api/clientTasks'
 import { getConnection, getContract } from '../api/integration'
 import { getRun, getSuite, runAcceptance } from '../api/acceptance'
 import { asSummary, beforeRun, type Report } from '../acceptance'
@@ -23,12 +24,14 @@ import '../styles/acceptance.css'
 const RunComparison = defineAsyncComponent(() => import('./RunComparison.vue'))
 
 const props = defineProps<{
+  letter?: ClientTask
   project: Project
   available: boolean
   runId?: unknown
   cleanupOnly?: boolean
 }>()
 const emit = defineEmits<{
+  letter: [id: number]
   busy: [value: boolean]
   uncertain: [value: boolean]
   refreshProgress: []
@@ -292,6 +295,20 @@ async function start() {
             </button>
             <span v-else>场景默认</span>
             <span>今天算第 0 天，第 {{ rule.maxDaysAhead + 1 }} 天起拒绝</span>
+            <button
+              v-if="
+                letter &&
+                result &&
+                !plan &&
+                !unconfirmed &&
+                (letter.baselineRunId === result.runId || letter.deliveryRunId === result.runId)
+              "
+              class="link-btn"
+              :disabled="blocked || paused || unknown"
+              @click="emit('letter', letter.id)"
+            >
+              {{ letter.stage === 'READY' ? '核对交付任务' : '查看王经理来信' }}
+            </button>
           </div>
           <p v-if="result && !plan && differentWindow(result, rule)" role="status">
             下方是旧规则的报告，请按当前上限重新验收。

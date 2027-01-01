@@ -40,7 +40,8 @@ public class EvaluationService {
         this.limits = limits;
         // 不复用已配置的 ChatClient。即使在 deepseek,mysql 环境里，默认运行也不会发出外部请求。
         var local = new DemoChatModel(scenarios);
-        var localClient = new ClientAgent(ChatClient.create(local), scenarios, prompts, "none", Optional.empty());
+        var localClient = new ClientAgent(ChatClient.create(local), scenarios, prompts, "none",
+                Optional.empty(), Optional.empty());
         this.demo = new EvaluationRunner("demo", scenarios, localClient, local, scoring);
         this.live = allowLive && Set.of("deepseek", "openai").contains(provider)
                 ? new EvaluationRunner(provider, scenarios, client, model, scoring) : null;

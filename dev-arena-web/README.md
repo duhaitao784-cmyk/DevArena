@@ -1,8 +1,8 @@
 # DevArena Web 工作台
 
-**V1.3.0 进阶练习**　[把预约上限从 7 天改到 10 天](../docs/booking-window-changes.md)。在自习室「申请变更」勾选「同步调整预约上限」。批准后，「接入验收」会从项目验收计划读取新边界，显示生效申请。旧报告保留当时的天数，重新验收后可以对比。
+**V1.3.1 甲方来信**　自习室通过验收并确认清理后，点「查看任务」，从[王经理来信](../docs/client-tasks.md)开始沟通、拟写方案、重新关联边界用例，最后按新规则复测并交付。Java 模板还需自测全部通过且上限与项目一致。也可从「申请变更」[手动调整预约上限](../docs/booking-window-changes.md)。批准前，项目仍执行原规则。
 
-升级时请同步更新工作台、后端和学员模板。使用 Docker 请看[本地升级步骤](../docs/local-demo.md#停止恢复与升级)。开发环境用 JDK 21 启用 `mysql` 重启后端，Flyway 自动迁移至 [V11](../docs/database.md)，然后在本目录执行 `npm ci`、`npm run dev`。
+升级时请同步更新工作台、后端和学员模板。使用 Docker 请看[本地升级步骤](../docs/local-demo.md#停止恢复与升级)。开发环境用 JDK 21 启用 `mysql` 重启后端，Flyway 自动迁移至 [V12](../docs/database.md)，然后在本目录执行 `npm ci`、`npm run dev`。
 
 **Java 实战**　[学员模板](../dev-arena-starters/study-room-starter/README.md)提供可独立运行的自习室工程。[练习版工作台](../docs/local-demo.md#启动-java-实战环境)在 8091 使用学员代码，8090 本地演示使用参考应用。
 

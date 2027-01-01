@@ -12,8 +12,10 @@ import { exerciseWindowChange } from './window-change.mjs'
 const name = 'devarena-check-' + randomUUID()
 const cwd = fileURLToPath(new URL('../../', import.meta.url))
 const practice = process.argv.includes('--practice')
+const clientTasks = process.argv.includes('--client-tasks')
 const target = process.argv.find((arg) => arg.startsWith('--days='))
-const days = target ? Number(target.slice(7)) : undefined
+if (clientTasks) assert(!practice && !target, '来信示例请单独运行 npm run test:demo -- --client-tasks')
+const days = clientTasks ? 10 : target ? Number(target.slice(7)) : undefined
 if (days !== undefined) {
   assert(
     Number.isInteger(days) && days >= 1 && days <= 30 && days !== 7,
@@ -101,7 +103,7 @@ async function checkDemo(page) {
   }
   await link('打开自习室场景').click()
   await expect(link('新建项目')).toBeVisible()
-  if (days) return exerciseWindowChange(page, days, practice)
+  if (days) return exerciseWindowChange(page, days, practice, clientTasks)
   const task = page.getByRole('region', { name: '预约窗口练习' })
   if (initial) {
     await link('新建项目').click()
@@ -147,7 +149,7 @@ async function checkDemo(page) {
     assert.equal(report.passed, partial ? 15 : 14)
     assert.equal(report.total, 15)
     assert.equal(report.cleanup.status, 'VERIFIED')
-    assert.equal(report.applicationVersion, '1.3.0')
+    assert.equal(report.applicationVersion, '1.3.1')
     assert.equal(report.maxDaysAhead, 7)
     assert.equal(report.ruleChangeId, 0)
     assert.equal(report.bookingWindow.suiteVersion, '2')
@@ -162,6 +164,7 @@ async function checkDemo(page) {
     }
     await expect(task).toContainText('查看未通过的自测')
     await expect(task).not.toContainText('练习完成')
+    await expect(page.getByRole('complementary', { name: '王经理来信' })).toHaveCount(0)
     await expect(page.locator('.self-tests li')).toHaveCount(8)
     const [file] = await Promise.all([page.waitForEvent('download'), button('下载报告').click()])
     const copy = JSON.parse(await readFile(await file.path(), 'utf8'))
@@ -296,6 +299,16 @@ try {
       await expect(page.getByRole('region', { name: '预约上限变化' })).toContainText(
         '第 ' + days + ' 天仍可查询',
       )
+      if (clientTasks) {
+        await page.getByRole('button', { name: '王经理来信', exact: true }).click()
+        const letter = page.getByRole('dialog', { name: '王经理来信' })
+        await expect(letter).toContainText('待复测')
+        await expect(letter).toContainText('寒假提前订座')
+        await letter.getByRole('button', { name: '继续沟通' }).click()
+        await expect(page.getByRole('region', { name: '项目访谈' })).toContainText(
+          '已经确认的预约要保留',
+        )
+      }
       return
     }
     if (initial) {

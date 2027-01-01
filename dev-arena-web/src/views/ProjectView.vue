@@ -47,6 +47,8 @@ import ProjectStatusTag from '../components/ProjectStatus.vue'
 import ProjectProblem from '../components/ProjectProblem.vue'
 import ProjectDialog from '../components/ProjectDialog.vue'
 import ProjectSession from '../components/ProjectSession.vue'
+import { listClientTasks, type ClientTask } from '../api/clientTasks'
+import ClientMailbox from '../components/ClientMailbox.vue'
 import RequirementBoard from '../components/RequirementBoard.vue'
 import type { ChangeTarget } from '../changes'
 import type { CoverageTarget } from '../coverage'
@@ -91,6 +93,7 @@ type View = 'interview' | 'requirements' | 'changes' | 'acceptance' | 'coverage'
 const preset = computed(() => route.query.preset)
 const supportsCoverage = computed(() => project.value?.scenarioId === 'study-room')
 const practiceRevision = ref(0)
+const changeRevision = ref(0)
 const uncertain = ref(false)
 const revealed = ref(0)
 const view = computed<View>(() =>
@@ -112,6 +115,28 @@ function addressId(value: unknown) {
 const requirementId = computed(() => addressId(route.query.requirementId))
 const requestId = computed(() => addressId(route.query.requestId))
 const panel = shallowRef<{ sessionId?: string; key: number }>()
+const mailbox = ref<InstanceType<typeof ClientMailbox>>()
+const letters = shallowRef<ClientTask[]>([])
+const {
+  data: mail,
+  problem: mailError,
+  pending: loadingMail,
+  reload: refreshMail,
+} = useResource(() => (supportsCoverage.value ? projectId.value : undefined), listClientTasks)
+// 刷新时保留已打开的来信和当前会话。跨项目切换时立即丢弃旧记录。
+watch(projectId, () => {
+  letters.value = []
+})
+watch(mail, (rows) => {
+  if (rows) letters.value = rows
+})
+watch(busy, (active, wasActive) => {
+  if (wasActive && !active && (view.value === 'acceptance' || view.value === 'coverage')) refreshMail()
+})
+watch(practiceRevision, refreshMail)
+const sessionLetter = computed(() =>
+  letters.value.find((row) => row.sessionId && row.sessionId === panel.value?.sessionId),
+)
 let nextKey = 0
 const offset = ref(0)
 const size = 8
@@ -257,8 +282,20 @@ function selectSession(sessionId?: string) {
   remember(sessionId, !sessionId)
   panel.value = { sessionId, key: ++nextKey }
 }
+function contact(sessionId: string) {
+  offset.value = 0
+  refreshList()
+  if (view.value === 'interview') selectSession(sessionId)
+  else switchView('interview', {}, sessionId)
+}
+function openChange(target: ChangeTarget) {
+  if (view.value === 'changes') changeRevision.value++
+  refreshMail()
+  switchView('changes', target)
+}
 // 保存命名或完成一轮后保留同一个聊天组件，更新列表和可刷新的地址。
 function finished(id: string) {
+  if (letters.value.some((task) => task.sessionId === id && !task.hasReply)) refreshMail()
   if (!selected.value && draft.value) {
     drafts.set(id, draft.value)
     drafts.delete('')
@@ -405,11 +442,28 @@ function saved(item: Project) {
       </div>
     </section>
 
+    <ClientMailbox
+      v-if="supportsCoverage"
+      ref="mailbox"
+      :letters="letters"
+      :writable="writable"
+      :busy="busy || uncertain"
+      :pending="loadingMail"
+      :error="mailError?.message"
+      @reload="refreshMail"
+      @refresh="refresh"
+      @contact="contact"
+      @changes="openChange"
+      @coverage="switchView('coverage', { requirementId: $event })"
+      @acceptance="switchView('acceptance', { runId: $event })"
+      @requirements="switchView('requirements')"
+    />
     <PracticeTask
       v-if="
         javaPractice && supportsCoverage && writable && (view === 'interview' || view === 'acceptance')
       "
       v-model:revealed="revealed"
+      :letter="letters[0]"
       :project="project"
       :acceptance="view === 'acceptance'"
       :busy="busy"
@@ -451,6 +505,8 @@ function saved(item: Project) {
     />
     <AcceptanceBoard
       v-else-if="view === 'acceptance'"
+      :letter="letters[0]"
+      @letter="mailbox?.open($event)"
       :project="project"
       :available="!!scene"
       :cleanup-only="preset === 'REVIEW_REQUIRED'"
@@ -502,9 +558,11 @@ function saved(item: Project) {
     />
     <ChangeBoard
       v-else-if="view === 'changes'"
+      @letter="mailbox?.open($event)"
+      @changed="refreshMail"
       :supports-coverage="supportsCoverage"
       :initial-status="preset === 'PENDING' ? preset : undefined"
-      :key="requirementId"
+      :key="(requirementId ?? 0) + '-' + changeRevision"
       :project-id="project.id"
       :requirement-id="requirementId"
       :request-id="requestId"
@@ -527,7 +585,7 @@ function saved(item: Project) {
         :focus-id="requirementId"
         :supports-coverage="supportsCoverage"
         @coverage="switchView('coverage', { requirementId: $event })"
-        @changes="switchView('changes', $event)"
+        @changes="openChange"
         @focus-requirement="focusRequirement"
         @suggest="suggestQuestion"
         @interview="switchView('interview', {}, $event)"
@@ -536,7 +594,11 @@ function saved(item: Project) {
       />
       <div v-else class="panel page-message" role="status">正在读取会话…</div>
     </template>
-    <div v-else class="workbench" :class="{ practice: javaPractice && supportsCoverage && writable }">
+    <div
+      v-else
+      class="workbench"
+      :class="{ practice: javaPractice && supportsCoverage && writable, 'has-mail': letters.length }"
+    >
       <section class="panel conversations" :class="{ expanded }">
         <header>
           <h2>
@@ -622,6 +684,7 @@ function saved(item: Project) {
         v-model:draft="draft"
         :project-id="project.id"
         :listed="listed"
+        :letter="sessionLetter"
         :session-id="panel.sessionId"
         :scenario-id="project.scenarioId"
         :scene="writable ? scene : undefined"
@@ -726,7 +789,7 @@ header,
   grid-template-columns: clamp(238px, 24%, 304px) minmax(0, 1fr);
   grid-auto-rows: clamp(
     486px,
-    calc(100dvh - var(--bar) - var(--overhead, 216px) - var(--notice, 0px)),
+    calc(100dvh - var(--bar) - var(--overhead, 216px) - var(--notice, 0px) - var(--mail, 0px)),
     980px
   );
   gap: 18px;
@@ -736,6 +799,9 @@ header,
 }
 .workbench.practice {
   --notice: 96px;
+}
+.workbench.has-mail {
+  --mail: 86px;
 }
 .readonly {
   color: var(--warning);

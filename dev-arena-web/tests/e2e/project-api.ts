@@ -92,6 +92,7 @@ export async function projectServer(page: Page, options: Options = {}) {
       if (method === 'PATCH') Object.assign(item, body)
       return route.fulfill({ json: item })
     }
+    if (child === 'client-tasks' && method === 'GET') return route.fulfill({ json: [] })
     if (child !== 'conversations') return route.abort()
     const metadata = (sessionId: string) => ({
       projectId: item.id,

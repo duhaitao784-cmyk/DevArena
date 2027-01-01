@@ -21,6 +21,7 @@ export interface ChangeTarget {
 }
 export interface ChangeRequest extends SourceReference {
   bookingWindowChange?: BookingWindowChange
+  clientTaskId?: number
   id: number
   projectId: number
   requirementId: number

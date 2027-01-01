@@ -12,6 +12,7 @@ public record ChangeRequestResponse(
         RequirementContent before, RequirementContent proposed, String reason, String impact,
         Long sourceMessageId, String sourceQuote, String sourceSessionId, Long sourceSequenceNo,
         String decisionReason, Integer appliedVersion, Instant createdAt, Instant decidedAt,
-        @JsonInclude(JsonInclude.Include.NON_NULL) BookingWindowChange bookingWindowChange
+        @JsonInclude(JsonInclude.Include.NON_NULL) BookingWindowChange bookingWindowChange,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Long clientTaskId
 ) {
 }

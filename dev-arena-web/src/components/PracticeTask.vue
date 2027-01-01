@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { ArrowRight, BookOpen, CircleCheck, Code2, Lightbulb, RotateCcw } from '@lucide/vue'
 import { ElDialog } from 'element-plus'
 import type { Project } from '../api/projects'
+import { closedTask, type ClientTask } from '../api/clientTasks'
 import { getConnection } from '../api/integration'
 import { getRun, getSuite, listRuns } from '../api/acceptance'
 import { useResource } from '../composables/useResource'
@@ -12,6 +13,7 @@ import CopyCode from './CopyCode.vue'
 
 const props = defineProps<{
   project: Project
+  letter?: ClientTask
   acceptance: boolean
   busy: boolean
   uncertain: boolean
@@ -106,6 +108,13 @@ function reveal() {
         <template v-else-if="step === 'repair' && data?.latest?.status === 'PASSED'"
           >平台验收已通过。查看未通过的自测，补齐时间边界后重建并复测。</template
         >
+        <template v-else-if="step === 'done' && letter && !closedTask(letter)">
+          两组检查均已通过，测试预约已清理。{{
+            letter.stage === 'READY'
+              ? '打开王经理来信，核对这轮验收后交付。'
+              : '王经理提出了新的需求，点「查看任务」继续。'
+          }}
+        </template>
         <template v-else-if="step">{{ next[step] }}</template>
         <template v-else>正在读取练习进度…</template>
       </p>

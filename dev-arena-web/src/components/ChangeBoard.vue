@@ -25,6 +25,8 @@ const props = defineProps<{
   initialStatus?: RequestStatus
 }>()
 const emit = defineEmits<{
+  letter: [id: number]
+  changed: []
   target: [target: ChangeTarget]
   requirement: [id?: number]
   coverage: [id: number]
@@ -77,6 +79,7 @@ function page(direction: number) {
   select()
 }
 function saved(row: ChangeRequest) {
+  if (row.bookingWindowChange) emit('changed')
   ElMessage.success(
     row.status === 'APPROVED'
       ? requestCode(row.id) + ' 已批准，v' + row.appliedVersion + ' 已生效'
@@ -190,6 +193,7 @@ function trace(target: ChangeTarget) {
         :requirement-id="requirementId"
         :writable="writable"
         @interview="$emit('interview', $event)"
+        @letter="$emit('letter', $event)"
         @requirement="$emit('requirement', $event)"
         @coverage="$emit('coverage', $event)"
         @trace="trace"

@@ -83,7 +83,7 @@ export function parseProject(raw: unknown): Project {
   }
 }
 
-function conversation(raw: unknown, projectId: number): Conversation {
+export function conversation(raw: unknown, projectId: number): Conversation {
   if (!isObject(raw) || raw.projectId !== projectId) throw new Error('会话不属于当前项目')
   const sessionId = requiredText(raw.sessionId)
   if (!validSession(sessionId)) throw new Error('会话编号无效')
