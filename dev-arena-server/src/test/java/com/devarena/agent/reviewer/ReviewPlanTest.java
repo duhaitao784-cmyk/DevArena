@@ -11,6 +11,12 @@ import com.devarena.acceptance.AcceptanceSummary;
 import com.devarena.agent.reviewer.ProjectFeedback.Mode;
 import com.devarena.agent.reviewer.ProjectFeedback.NextStep;
 import com.devarena.agent.reviewer.ProjectFeedback.Strength;
+import com.devarena.clienttask.ClientTask.Stage;
+import com.devarena.clienttask.DeliveryReceipt;
+import com.devarena.clienttask.DeliveryReview;
+import com.devarena.clienttask.RegressionChecklist.Summary;
+import com.devarena.clienttask.RegressionNotebook;
+import com.devarena.common.exception.ApiException;
 import com.devarena.execution.model.ExecutionSummary;
 import com.devarena.incident.IncidentReview;
 import com.devarena.project.entity.Project;
@@ -28,8 +34,10 @@ import com.devarena.scoring.ProjectScoreEngine;
 import com.devarena.scoring.ScoringRules.Metric;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReviewPlanTest {
 
@@ -60,7 +68,7 @@ class ReviewPlanTest {
         var review = new ProjectReview(PROJECT, turns, ExecutionSummary.from(List.of()), requirements, changes,
                 new ProjectReview.History(1, drills.runCount(), 0, 0), current, List.of(), null);
         var score = engine.evaluate(review);
-        var result = ReviewPlan.prepare(score, Mode.DEMO, null, null);
+        var result = ReviewPlan.prepare(score, Mode.DEMO, null, null, null);
         assertThat(result.assessment()).isSameAs(score);
         assertThat(result.strengths()).hasSizeLessThanOrEqualTo(2).extracting(Strength::metric).doesNotHaveDuplicates();
         assertThat(result.nextSteps()).hasSizeLessThanOrEqualTo(3).extracting(NextStep::metric).doesNotHaveDuplicates();
@@ -84,6 +92,71 @@ class ReviewPlanTest {
         assertThat(result.nextSteps().getFirst().goal()).contains("回归");
         assertThat(result.nextSteps().getFirst().source()).endsWith("?asOfRunId=drill");
         assertThat(result.summary()).doesNotContain("失败", "失分", "变更");
+    }
+
+    private static DeliveryReview delivery() {
+        var issue = new DeliveryReview.Issue("LAST_CREATE", "最后一天订座",
+                new DeliveryReview.Evidence(1, "private-run"), null);
+        var task = new DeliveryReview.Task(3, "私有标题", 7, 10, Stage.READY, 23L, "baseline", "new-run", 1,
+                1, 0, 0, "private-run", DeliveryReceipt.Status.REWORK, null, null, List.of(issue));
+        return DeliveryReview.summarize(7, List.of(task));
+    }
+
+    @Test
+    void checklistQuestionsDistinguishStaleBlockedAndVerifiedWhilePreservingDeliveryProgress() {
+        var practice = new RegressionNotebook.Practice(3, "LAST_CREATE", RegressionNotebook.State.PENDING, "练习", "复核");
+        var stale = new Summary(1, 0, 0, 0, 1, 1, 1, 0, "先核实接入版本。");
+        var advice = DeliveryAdvice.prepare(delivery(), practice, stale);
+        assertThat(advice.action()).contains("满足交付条件", "回归清单");
+        assertThat(advice.question()).contains("旧回执");
+        var blocked = new Summary(1, 0, 0, 1, 0, 0, 0, 0, "核对复测前置条件。");
+        assertThat(DeliveryAdvice.prepare(delivery(), practice, blocked).question()).contains("前置条件");
+        var cleanup = new Summary(1, 0, 0, 0, 1, 1, 0, 1, "核对旧回执中的清理结果。");
+        var paused = DeliveryAdvice.prepare(delivery(), practice, cleanup);
+        assertThat(paused.question()).contains("清理");
+        assertThat(paused.goal()).contains("清理");
+        assertThat(paused.task().stage()).isEqualTo(Stage.READY);
+        var verified = new Summary(1, 1, 0, 0, 0, 0, 1, 0, "保留回归用例。");
+        assertThat(DeliveryAdvice.questions(Stage.READY, verified).getFirst()).contains("反复失败", "已经验证");
+    }
+
+    @Test
+    void savedChecklistIsOptionalForOlderReportsAndItsCountsMustMatchTheIssues() {
+        var practice = new RegressionNotebook.Practice(3, "LAST_CREATE", RegressionNotebook.State.PENDING, "练习", "复核");
+        var json = JsonMapper.builder().build();
+        var legacy = DeliveryAdvice.prepare(delivery(), practice, null);
+        var saved = json.writeValueAsString(legacy);
+        assertThat(saved).doesNotContain("regression");
+        assertThat(json.readValue(saved, DeliveryAdvice.class).consistent(7)).isTrue();
+        var invalid = new Summary(2, 0, 0, 0, 2, 0, 0, 0, "错误的题数。");
+        assertThat(DeliveryAdvice.prepare(delivery(), practice, invalid).consistent(7)).isFalse();
+    }
+
+    @Test
+    void reviewerSeesOnlyAnonymousCountsAndCanChooseButCannotInventChecklistResults() {
+        var score = plan(ANALYZED, CONFIRMED, NONE, PASS, COVERED, COMPLETE).assessment();
+        var summary = new Summary(1, 0, 1, 0, 0, 0, 1, 0, "私有清单建议。");
+        var practice = new RegressionNotebook.Practice(3, "LAST_CREATE", RegressionNotebook.State.REGRESSED,
+                "私有操作", "私有验证");
+        var plan = ReviewPlan.prepare(score, Mode.LIVE, delivery(), practice, summary);
+        assertThat(plan.assessment()).isSameAs(score);
+        assertThat(ReviewerExchange.input(plan)).contains("回归清单共 1 项", "历史反复失败 1 项")
+                .doesNotContain("private-run", "私有", "LAST_CREATE", "taskId", "runId", "regression", "practice");
+        String second = DeliveryAdvice.questions(Stage.READY, summary).getLast();
+        String response = """
+                {"summary":"记录重要边界用例。",
+                 "strengths":[{"metric":"REQUIREMENT_VERIFICATION","comment":"有本版需求的通过证据。"},
+                              {"metric":"INCIDENT_RESULTS","comment":"演练结果可用于对比。"}],
+                 "nextSteps":[{"metric":"INCIDENT_RESULTS","action":"记录当前验收与演练依据。",
+                               "verify":"对照前后两次演练报告。"}],
+                 "deliveryQuestion":"%s"}
+                """.formatted(second);
+        var result = ReviewerExchange.read(response, plan, "deepseek");
+        assertThat(result.delivery().regression()).isEqualTo(summary);
+        assertThat(result.delivery().question()).isEqualTo(second);
+        assertThat(result.delivery().consistent(7)).isTrue();
+        assertThatThrownBy(() -> ReviewerExchange.read(response.replace("记录重要边界用例。", "回归清单已全部通过。"),
+                plan, "deepseek")).isInstanceOf(ApiException.class);
     }
 
     @Test

@@ -72,6 +72,12 @@ docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait
 
 ![第 2 次练习中，查询和订座均已通过，试订已取消，王经理来信仍待交付](docs/images/regression-verified-v1.3.4.png)
 
+## 这次修复，影响了以前通过的题吗？
+
+交付前从王经理来信打开[回归清单](docs/regression-batches.md)，勾选「最后一天订座」和「超限订座」等曾经返工的题目，按顺序批量复测。普通失败会继续下一题，试订清理存疑时会暂停。对比上次批次，可以看到修复结果和两次使用的应用版本。
+
+[查看手机上的失败回执](docs/images/regression-batch-mobile-v1.3.5.png) · [查看修复后的批次对比](docs/images/regression-batch-v1.3.5.png)
+
 ## 让一次需求变更改变验收结果
 
 假期将至，王经理希望把预约上限从 7 天延长到 10 天。在自习室项目选中已确认的需求，点「申请变更」，勾选「同步调整预约上限」。批准后，平台会查询第 10 天的空位，并检查第 11 天是否被拒绝。

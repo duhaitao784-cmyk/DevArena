@@ -11,7 +11,7 @@ import { localTime } from '../projects'
 import CleanupReceipt from './CleanupReceipt.vue'
 import CopyCode from './CopyCode.vue'
 
-const props = defineProps<{ latest: PracticeRun; temporary?: boolean }>()
+const props = defineProps<{ latest: PracticeRun; temporary?: boolean; embedded?: boolean }>()
 const expanded = ref(false)
 const cursors = ref<number[]>([])
 const selected = shallowRef<PracticeRun>()
@@ -81,7 +81,7 @@ function download() {
     <p v-else-if="run.status === 'BLOCKED'" class="ac-alert">
       本轮没有完整检查记录。请按练习编号在原应用中核实试订和清理结果。
     </p>
-    <div v-if="!temporary" class="ac-row">
+    <div v-if="!temporary && !embedded" class="ac-row">
       <button class="link-btn" :aria-expanded="expanded" @click="expanded = !expanded">
         <History :size="15" />练习历史
       </button>

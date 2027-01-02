@@ -9,6 +9,7 @@ import com.devarena.clienttask.DeliveryReview;
 import com.devarena.clienttask.DeliveryReview.Blocker;
 import com.devarena.clienttask.DeliveryReview.Issue;
 import com.devarena.clienttask.DeliveryReview.Task;
+import com.devarena.clienttask.RegressionChecklist.Summary;
 import com.devarena.clienttask.RegressionNotebook.Practice;
 import com.devarena.clienttask.RegressionNotebook.State;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -16,15 +17,17 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 /** 交付练习独立于计分项。复盘时只使用同一快照内的业务结论，不推测实现方式。 */
 public record DeliveryAdvice(DeliveryReview performance, long taskId, String goal, String evidence,
                              String action, String verify, String question,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) Practice practice) {
+                             @JsonInclude(JsonInclude.Include.NON_NULL) Practice practice,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) Summary regression) {
 
     public boolean consistent(long projectId) {
         return performance != null && performance.consistent(projectId, taskId)
                 && (practice == null || practice.consistent(performance))
+                && (regression == null || practice != null && regression.consistent(performance.totals().issues()))
                 && goal != null && evidence != null && action != null && verify != null && question != null;
     }
 
-    static DeliveryAdvice prepare(DeliveryReview review, Practice practice) {
+    static DeliveryAdvice prepare(DeliveryReview review, Practice practice, Summary regression) {
         if (review == null || review.tasks().isEmpty()) {
             return null;
         }
@@ -40,9 +43,10 @@ public record DeliveryAdvice(DeliveryReview performance, long taskId, String goa
         var fixed = task.issues().stream().filter(i -> i.fixed() != null)
                 .max(Comparator.comparingInt(i -> i.fixed().attempt())).orElse(null);
         var evidence = prefix + observation(task, open, fixed);
-        var lesson = lesson(task, open, fixed, practice != null && practice.taskId() == task.taskId() ? practice : null);
+        var selected = practice != null && practice.taskId() == task.taskId() ? practice : null;
+        var lesson = lesson(task, open, fixed, selected, regression);
         return new DeliveryAdvice(review, task.taskId(), lesson.goal(), evidence, lesson.action(), lesson.verify(),
-                questions(task.stage(), practice).getFirst(), practice);
+                questions(task.stage(), regression).getFirst(), practice, regression);
     }
 
     private static String observation(Task task, Issue open, Issue fixed) {
@@ -78,7 +82,7 @@ public record DeliveryAdvice(DeliveryReview performance, long taskId, String goa
     private record Lesson(String goal, String action, String verify) {
     }
 
-    private static Lesson lesson(Task task, Issue open, Issue fixed, Practice practice) {
+    private static Lesson lesson(Task task, Issue open, Issue fixed, Practice practice, Summary regression) {
         if (task.stage() == Stage.SUPERSEDED) {
             return new Lesson("核对现行约定", "查看后续审批和当前项目规则，保留旧任务的历史证据。",
                     "能按审批记录说明哪一版规则仍然有效。");
@@ -86,6 +90,10 @@ public record DeliveryAdvice(DeliveryReview performance, long taskId, String goa
         if (task.blocker() == Blocker.CLEANUP || task.blocker() == Blocker.INTERRUPTED) {
             return new Lesson("先核实试订与清理", "暂停下单。按原回执的请求号核对预约、取消结果和座位状态。",
                     "确认已没有遗留试订后，再按当前来信进度复测和交付。");
+        }
+        if (regression != null && regression.cleanupReviews() > 0) {
+            return new Lesson("先核实练习中的试订与清理", "打开回归清单，按原练习回执核对试订、取消结果和座位状态。",
+                    "确认没有遗留预约后再复测。交付进度请以王经理的来信为准。");
         }
         String action = practice == null ? "按当前项目规则复测最后一天和超限第一天，核对查询、下单和重复提交。" : practice.action();
         if (practice != null && practice.state() == State.REGRESSED &&
@@ -103,7 +111,9 @@ public record DeliveryAdvice(DeliveryReview performance, long taskId, String goa
                     ? "用新报告确认返工项" : "复现并修复返工项", action,
                     "重新验收，用新合格报告再次交付。核对同一项通过及试订清理结果。");
             case READY -> new Lesson(task.attempts() > 0 ? "用新报告重新交付" : "提交首次交付",
-                    "最新平台报告已满足交付条件。回到来信，核对报告后向王经理交付。",
+                    regression != null && regression.verified() < regression.total()
+                            ? "平台报告已满足交付条件。建议先核对回归清单中的风险，再决定是否向王经理交付。"
+                            : "最新平台报告已满足交付条件。回到来信，核对报告后向王经理交付。",
                     "收到专项回执后核对检查项、甲方结论和清理结果。");
             case MAPPING -> new Lesson("核对新版需求关联", "确认当前需求版本覆盖最后一天和超限第一天。",
                     "两项用例关联到同一版需求后再复测。");
@@ -127,15 +137,28 @@ public record DeliveryAdvice(DeliveryReview performance, long taskId, String goa
     }
 
     // 模型只能选择一个复盘问题，不能改写业务结论、练习或验证依据。
-    static List<String> questions(Stage stage, Practice practice) {
-        if (practice != null && stage != Stage.BLOCKED && stage != Stage.REVIEWING) {
-            String focus = switch (practice.state()) {
-                case REGRESSED -> "对照交付和复测回执，哪一步再次偏离预期？";
-                case PENDING -> "怎么用一次专项复测重现这个返工项？";
-                case FIXED -> "规则改变后，怎样证明这项修复仍然有效？";
-                case VERIFIED -> "专项复测通过后，正式交付还需要哪些证据？";
-            };
-            return List.of(focus, "怎样分别验证新预约和已确认的旧预约？");
+    static List<String> questions(Stage stage, Summary regression) {
+        if (regression != null && regression.cleanupReviews() > 0) {
+            return List.of("怎样根据练习回执核实试订已清理？", "再次下单前怎样确认座位已释放？");
+        }
+        if (regression != null && stage != Stage.BLOCKED && stage != Stage.REVIEWING) {
+            if (regression.failed() > 0) {
+                return List.of("对照交付和复测回执，哪一步再次偏离预期？", regression.repeated() > 0
+                        ? "哪些历史练习曾反复失败，怎样避免问题重现？" : "如何验证修复没有影响清单中的其他项目？");
+            }
+            if (regression.blocked() > 0) {
+                return List.of("哪些练习还需核对进度或前置条件？", "怎样区分复测受阻和业务检查失败？");
+            }
+            if (regression.stale() > 0) {
+                return List.of("旧回执为何不能说明当前版本已通过？", "怎样按现行规则重新验证历史返工项？");
+            }
+            if (regression.pending() > 0) {
+                return List.of("交付前还有哪些返工项缺少当前验证？", "怎样分别验证新预约和已确认的旧预约？");
+            }
+            if (regression.repeated() > 0) {
+                return List.of("曾反复失败的项目已经验证，如何避免下次退化？", "如何将容易退化的边界保留为回归测试？");
+            }
+            return List.of("回归清单全部通过后，如何核实正式交付结果？", "下次变更后，哪些边界值得优先复测？");
         }
         return switch (stage) {
             case BLOCKED, REVIEWING -> List.of("还缺哪些证据才能判断这次交付？", "再次试订前怎样排除遗留预约？");
@@ -149,6 +172,6 @@ public record DeliveryAdvice(DeliveryReview performance, long taskId, String goa
     }
 
     DeliveryAdvice withQuestion(String selected) {
-        return new DeliveryAdvice(performance, taskId, goal, evidence, action, verify, selected, practice);
+        return new DeliveryAdvice(performance, taskId, goal, evidence, action, verify, selected, practice, regression);
     }
 }

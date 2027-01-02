@@ -111,6 +111,14 @@ final class ProjectComparisonDocument {
             text.append("- **回归练习**　").append(plain(issue.title())).append(" · ").append(state)
                     .append("\n- ").append(plain(practice.action())).append("\n- ").append(plain(practice.verify())).append('\n');
         }
+        var regression = advice.regression();
+        if (regression != null) {
+            text.append("- **回归清单**　共 ").append(regression.total()).append(" 项，已验证 ").append(regression.verified())
+                    .append(" 项，失败 ").append(regression.failed()).append(" 项，阻塞 ").append(regression.blocked())
+                    .append(" 项，待验证 ").append(regression.pending()).append(" 项\n- 旧结论 ").append(regression.stale())
+                    .append(" 项，反复失败 ").append(regression.repeated()).append(" 项，清理待核实 ")
+                    .append(regression.cleanupReviews()).append(" 项\n- ").append(plain(regression.advice())).append('\n');
+        }
         text.append('\n');
     }
 

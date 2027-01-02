@@ -471,7 +471,7 @@ function saved(item: Project) {
       @changes="openChange"
       @coverage="switchView('coverage', { requirementId: $event })"
       @acceptance="switchView('acceptance', { runId: $event })"
-      @practice="notebook = { view: 'regression', taskId: $event, returnTo: $event }"
+      @practice="notebook = { view: 'regression', ...$event, returnTo: $event.taskId }"
       @requirements="switchView('requirements')"
     />
     <RegressionNotebook

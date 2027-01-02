@@ -79,7 +79,7 @@ Content-Type: application/json
 | `agentId`、`mode`、`provider` | 角色、请求模式和实际来源。跳过评审时 `provider=null` |
 | `assessment` | 本次评审使用的完整评分，含规则版本、分数或区间、七项指标、验证摘要和 `findings` |
 | `summary` | 概括进展和当前重点。跳过时说明原因 |
-| `delivery` | 生成成功且有来信时提供。`performance` 保留当时的交付表现。`evidence`、`goal`、`action`、`verify` 和 `question` 分别说明证据、目标、练习、验证和复盘问题。这项练习单独展示，不占计分建议的名额 |
+| `delivery` | 生成成功且有来信时提供。`performance` 保留当时的交付表现。`evidence`、`goal`、`action`、`verify` 和 `question` 分别说明证据、目标、练习、验证和复盘问题。有错题时，`practice` 定位单题，`regression` 保存[清单统计和建议](regression-batches.md)。交付练习单独展示，不占计分建议的名额 |
 | `strengths[]` | 最多两项，来自不同维度且已有完整达标依据。`comment` 说明这项实践的价值，缺乏正面依据时可以为空 |
 | `nextSteps[]` | 按 `priority` 从 1 开始排序，最多三项。`goal` 为目标，`action` 为具体做法，`verify` 为验证方法 |
 | 两类条目的 `metric`、`evidence`、`source` | 指标、已记录的事实和项目内查询路径。把 `source` 接在后端地址后即可查看原始依据 |

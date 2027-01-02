@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.devarena.agent.core.Agent;
 import com.devarena.agent.core.AgentRole;
 import com.devarena.clienttask.DeliveryReview;
+import com.devarena.clienttask.RegressionChecklist;
 import com.devarena.clienttask.RegressionNotebook.Practice;
 import com.devarena.common.exception.ApiException;
 import com.devarena.common.exception.ChatException;
@@ -33,7 +34,8 @@ public class ProjectReviewerAgent implements Agent<ProjectReviewerAgent.Context,
             new AgentRole.Info("project-reviewer", "项目评审员", "根据评分依据和甲方交付回执解释项目表现，提出可验证的练习建议",
                     List.of("REVIEW_PROJECT")));
 
-    public record Context(ProjectScore score, ProjectFeedback.Mode mode, DeliveryReview delivery, Practice practice) {
+    public record Context(ProjectScore score, ProjectFeedback.Mode mode, DeliveryReview delivery, Practice practice,
+                          RegressionChecklist.Summary regression) {
     }
 
     private final ChatModel model;
@@ -55,7 +57,8 @@ public class ProjectReviewerAgent implements Agent<ProjectReviewerAgent.Context,
 
     @Override
     public ProjectFeedback execute(Context context, AgentActivity activity) {
-        var plan = ReviewPlan.prepare(context.score(), context.mode(), context.delivery(), context.practice());
+        var plan = ReviewPlan.prepare(context.score(), context.mode(), context.delivery(), context.practice(),
+                context.regression());
         activity.checkTime();
         if (plan.status() == ProjectFeedback.Status.SKIPPED) {
             activity.skip();

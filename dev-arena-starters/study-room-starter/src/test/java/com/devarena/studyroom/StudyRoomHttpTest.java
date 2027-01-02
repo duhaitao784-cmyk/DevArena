@@ -89,7 +89,7 @@ class StudyRoomHttpTest {
         assertThat(info.get("scenarioRevision").asInt()).isEqualTo(2);
         assertThat(info.get("status").asString()).isEqualTo("UP");
         assertThat(info.get("capabilities")).hasSize(5);
-        assertThat(info.get("applicationVersion").asString()).isEqualTo("1.3.4");
+        assertThat(info.get("applicationVersion").asString()).isEqualTo("1.3.5");
         var selfTest = info.get("bookingWindow");
         assertThat(selfTest.get("suiteVersion").asString()).isEqualTo("2");
         assertThat(selfTest.get("maxDaysAhead").asInt()).isEqualTo(BookingRules.MAX_DAYS_AHEAD).isBetween(1, 30);

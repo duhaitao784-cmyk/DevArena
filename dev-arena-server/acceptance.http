@@ -194,4 +194,13 @@ GET {{baseUrl}}/projects/{{acceptanceProject}}/regressions
 > {%
     client.assert(response.status === 200 && Array.isArray(response.body.items), "应返回项目错题本");
     client.assert(response.body.items.length === 0, "拒绝交付没有产生错题");
+    client.assert(response.body.summary.total === 0, "回归清单不应补造检查项");
+%}
+
+### 19. 回查交付前的复测批次。浏览清单不会自动执行或创建批次
+GET {{baseUrl}}/projects/{{acceptanceProject}}/regressions/batches?limit=10
+
+> {%
+    client.assert(response.status === 200 && Array.isArray(response.body), "应返回批次列表");
+    client.assert(response.body.length === 0, "尚未运行批量复测");
 %}

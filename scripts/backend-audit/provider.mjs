@@ -204,6 +204,9 @@ export async function checkDelivery(origin, provider, mock, variables, incomplet
         assert.equal(mock.calls, before + 2);
         const book = await api('/regressions');
         const item = book.items[0];
+        assert.deepEqual(assessment.delivery.regression, book.summary);
+        assert.match(brief.delivery.evidence, /回归清单共 1 项/);
+        assert(!brief.delivery.evidence.includes(book.summary.advice));
         assert.equal(book.items.length, 1);
         assert.equal(item.check, 'LAST_CREATE');
         assert.equal(item.state, passed ? 'FIXED' : 'PENDING');
@@ -214,20 +217,38 @@ export async function checkDelivery(origin, provider, mock, variables, incomplet
             ruleChangeId: proposal.id, failedAttempt: item.failed.attempt };
         const result = await api(exercise + '/run', request);
         assert.equal(result.status, passed ? 'PASSED' : 'FAILED');
-        assert.equal(result.attempt, attempt);
+        assert.equal(result.attempt, 2 * attempt - 1);
         assert.deepEqual(await api(exercise + '/run', request), result);
         assert.deepEqual(await api(exercise + '/runs/' + request.runId), result);
+        const batchRequest = { batchId: randomUUID(), integrationVersion: connection.version,
+            ruleChangeId: proposal.id, items: [{ taskId: item.taskId, check: item.check,
+                failedAttempt: item.failed.attempt, attempts: result.attempt }] };
+        const batch = await api('/regressions/batches', batchRequest);
+        assert.equal(batch.status, 'COMPLETED');
+        assert.equal(batch.attempt, attempt);
+        assert.equal(batch.items[0].status, result.status);
+        assert.equal(batch.items[0].run.attempt, 2 * attempt);
+        assert.deepEqual(await api('/regressions/batches', batchRequest), batch);
+        assert.deepEqual(await api('/regressions/batches/' + batch.batchId), batch);
+        assert.deepEqual((await api('/regressions/batches?limit=1'))[0], batch);
+        if (attempt > 1) assert.equal(batch.items[0].previous.attempt, attempt - 1);
         assert.deepEqual((await api('/review')).delivery, overview.delivery);
         assert.deepEqual(await api('/review/score'), score);
         assert.equal(mock.calls, before + 2, '练习不得调用模型');
         const updated = await api('/review/feedback', { mode: 'LIVE' });
         assert.equal(updated.delivery.practice.state, passed ? 'VERIFIED' : 'REGRESSED');
+        assert.deepEqual(updated.delivery.regression, (await api('/regressions')).summary);
+        assert.equal(updated.delivery.regression.repeated, 1);
+        assert.equal(updated.delivery.regression.verified, Number(passed));
+        assert.match(JSON.parse(mock.lastRequest.messages[1].content).delivery.evidence, /历史反复失败 1 项/);
+        assert(!JSON.stringify(mock.lastRequest).includes(batch.batchId));
+        assert(!JSON.stringify(mock.lastRequest).includes(batch.items[0].runId));
         assert.equal(mock.calls, before + 3);
         assert(!JSON.stringify(mock.lastRequest).includes(request.runId));
         assert(!JSON.stringify(mock.lastRequest).match(/practice-|inspection|applicationVersion|integrationVersion/));
     }
     assert.equal((await api('/client-tasks'))[0].kind, 'RESTORE');
-    console.log(provider, '返工、回归练习、重交、匿名项目评审、模型意见回退和快照回查已通过。');
+    console.log(provider, '返工、单题及批量回归、清单分析、重交、匿名项目评审和快照回查已通过。');
 }
 
 export async function checkStreamEnd(origin, provider, mock) {

@@ -284,6 +284,36 @@ describe('Markdown 附件', () => {
     for (const part of ['最后一天订座 · 已修复', practice.action, practice.verify]) {
       expect(() => verifyExercise(withPractice.replace(part, '其他'))).toThrow()
     }
+    const regression = {
+      total: 1,
+      verified: 0,
+      failed: 0,
+      blocked: 0,
+      pending: 1,
+      stale: 1,
+      repeated: 1,
+      cleanupReviews: 0,
+      advice: '请按新规则重新验证。',
+    }
+    const summary = parse({
+      ...result,
+      to: Object.assign({}, result.to, { delivery: { ...sample, practice, regression } }),
+    })
+    const full = withPractice.replace(
+      practice.verify,
+      [
+        practice.verify,
+        '- **回归清单**　共 1 项，已验证 0 项，失败 0 项，阻塞 0 项，待验证 1 项',
+        '- 旧结论 1 项，反复失败 1 项，清理待核实 0 项',
+        '- ' + regression.advice,
+      ].join('\n'),
+    )
+    const verifyList = (content: string) => verifyComparisonDocument(content, 'text/markdown', summary)
+    expect(() => verifyList(full)).not.toThrow()
+    expect(() => verifyExercise(full)).toThrow()
+    expect(() => verifyList(withPractice)).toThrow()
+    for (const part of ['已验证 0 项', '旧结论 1 项', '反复失败 1 项', regression.advice])
+      expect(() => verifyList(full.replace(part, '其他'))).toThrow()
   })
   it('只接受 Markdown，核对项目、版本、两份来源和评审正文', () => {
     expect(() => verify(raw, 'text/html')).toThrow()

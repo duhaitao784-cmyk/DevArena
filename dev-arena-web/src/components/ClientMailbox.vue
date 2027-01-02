@@ -11,6 +11,8 @@ import {
   LoaderCircle,
 } from '@lucide/vue'
 import { apiError } from '../api/http'
+import { getNotebook } from '../api/regressions'
+import { useResource } from '../composables/useResource'
 import { parseDelivery, type Delivery } from '../api/deliveries'
 import {
   closedTask,
@@ -26,6 +28,7 @@ import { localTime } from '../projects'
 import type { Requirement } from '../requirements'
 import ClientRequirementPicker from './ClientRequirementPicker.vue'
 import DeliveryReview from './DeliveryReview.vue'
+import RegressionRisk from './RegressionRisk.vue'
 import DemoBookingGuide from './DemoBookingGuide.vue'
 import PixelAvatar from './PixelAvatar.vue'
 const ChangeProposal = defineAsyncComponent(() => import('./ChangeProposal.vue'))
@@ -45,7 +48,7 @@ const emit = defineEmits<{
   requirements: []
   coverage: [requirementId: number]
   acceptance: [runId?: string]
-  practice: [taskId: number]
+  practice: [target: { taskId: number; checklist: boolean }]
 }>()
 const latest = computed(() => props.letters[0])
 const selected = ref<number>()
@@ -82,6 +85,18 @@ const canPractice = computed(
       ({ lastDelivery }) =>
         lastDelivery && (lastDelivery.status === 'REWORK' || lastDelivery.attempt > 1),
     ),
+)
+// 只有准备交付且可能有错题时才读取。提示失败不影响已有交付资格。
+const {
+  data: notebook,
+  problem: practiceProblem,
+  pending: readingPractice,
+} = useResource(
+  () =>
+    visible.value && canPractice.value && !temporary.value && !inspecting.value && !props.pending
+      ? letter.value?.projectId
+      : undefined,
+  getNotebook,
 )
 const mapped = computed(
   () => ready.value || ['RETEST', 'REVIEWING', 'REWORK', 'BLOCKED'].includes(letter.value?.stage ?? ''),
@@ -190,9 +205,9 @@ function acceptance(runId?: string) {
   visible.value = false
   emit('acceptance', runId)
 }
-function practice(taskId: number) {
+function practice(taskId: number, checklist = false) {
   visible.value = false
-  emit('practice', taskId)
+  emit('practice', { taskId, checklist })
 }
 function reloadProposal() {
   proposal.value = undefined
@@ -376,11 +391,25 @@ async function act(action: 'contact' | 'deliver') {
         <p v-if="inspecting" role="status" class="working">
           <LoaderCircle :size="17" class="spin" />王经理正在试订并核对结果，请稍候…
         </p>
-        <div v-if="canPractice && !temporary && !inspecting" class="hint row practice">
-          <span>如有返工项，可按当前规则复测。练习不影响交付资格。</span>
-          <button class="link-btn" :disabled="locked" @click="practice(letter.id)">
-            交付前复习<ArrowRight :size="15" />
-          </button>
+        <div v-if="canPractice && !temporary && !inspecting" class="practice">
+          <RegressionRisk v-if="notebook?.summary" :summary="notebook.summary" label="交付前回归风险" />
+          <p v-else-if="readingPractice" class="hint" role="status">正在核对回归清单…</p>
+          <p v-else-if="practiceProblem" class="warning">暂时无法读取回归风险，请稍后刷新进度。</p>
+          <p v-else class="hint">如有返工项，可按当前规则复测。</p>
+          <div class="row">
+            <span>练习不影响交付资格。</span>
+            <button class="link-btn" :disabled="locked" @click="practice(letter.id)">
+              交付前复习<ArrowRight :size="15" />
+            </button>
+            <button
+              v-if="notebook?.summary"
+              class="btn"
+              :disabled="locked"
+              @click="practice(letter.id, true)"
+            >
+              回归清单
+            </button>
+          </div>
         </div>
         <div v-if="!inspecting && letter.stage === 'READY' && writable && !temporary" class="trial">
           <strong>本次将创建并清理测试预约</strong>
@@ -746,8 +775,10 @@ li.complete {
   background: var(--canvas);
 }
 .practice {
-  justify-content: space-between;
   font-size: 13px;
+}
+.practice .row > span {
+  margin-right: auto;
 }
 .warning {
   color: var(--warning);

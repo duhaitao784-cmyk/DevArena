@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { ElDialog } from 'element-plus'
-import { BookOpenCheck, ChevronRight, LoaderCircle, Play, RefreshCw } from '@lucide/vue'
+import { BookOpenCheck, ChevronRight, ListChecks, LoaderCircle, Play, RefreshCw } from '@lucide/vue'
 import { checks, practiceStates } from '../api/deliveryPerformance'
 import {
   currentPractice,
@@ -18,16 +18,28 @@ import { useResource } from '../composables/useResource'
 import { useRunExecution } from '../composables/useRunExecution'
 import CopyCode from './CopyCode.vue'
 import RegressionReceipt from './RegressionReceipt.vue'
+import RegressionChecklist from './RegressionChecklist.vue'
 import '../styles/acceptance.css'
 
-const props = defineProps<{ projectId: number; initial: Partial<PracticeTarget>; writable: boolean }>()
+const props = defineProps<{
+  projectId: number
+  initial: Partial<PracticeTarget> & { checklist?: boolean }
+  writable: boolean
+}>()
 const emit = defineEmits<{ close: [] }>()
 const visible = ref(true)
 const list = ref<HTMLElement>()
-const choice = shallowRef(props.initial)
+const choice = shallowRef<Partial<PracticeTarget>>(props.initial)
+const checklist = ref(!!props.initial.checklist)
+const sheet = ref<InstanceType<typeof RegressionChecklist>>()
 const runId = ref('')
 const completed = shallowRef<PracticeRun>()
-const { data: book, problem, pending, reload } = useResource(() => props.projectId, getNotebook)
+const {
+  data: book,
+  problem,
+  pending,
+  reload,
+} = useResource(() => (checklist.value ? undefined : props.projectId), getNotebook)
 const items = computed(() => book.value?.items ?? [])
 const item = computed(() => {
   const { taskId, check } = choice.value
@@ -63,6 +75,7 @@ const canRun = computed(
   () =>
     !!item.value &&
     !book.value?.unavailable &&
+    !book.value?.activeBatchId &&
     props.writable &&
     !locked.value &&
     !launchError.value &&
@@ -85,6 +98,12 @@ watch(book, async (value) => {
   else list.value?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' })
 })
 const result = ref<HTMLElement>()
+function single(row?: PracticeItem) {
+  if (row) choice.value = { taskId: row.taskId, check: row.check }
+  completed.value = undefined
+  clearError()
+  checklist.value = false
+}
 function select(row: PracticeItem) {
   if (locked.value || confirming.value) return
   choice.value = { taskId: row.taskId, check: row.check }
@@ -116,6 +135,10 @@ function lookup() {
     })
 }
 async function beforeClose(done: () => void) {
+  if (sheet.value) {
+    if (!sheet.value.busy && (await sheet.value.canLeave())) done()
+    return
+  }
   if (!running.value && !checking.value && (await canLeave())) done()
 }
 </script>
@@ -124,25 +147,51 @@ async function beforeClose(done: () => void) {
   <ElDialog
     v-model="visible"
     class="arena-dialog acceptance-sheet scroll-dialog"
-    :width="multiple ? '820px' : '640px'"
+    :width="checklist || multiple ? '820px' : '640px'"
     title="回归练习"
     align-center
     append-to-body
-    :show-close="!running && !checking"
-    :close-on-click-modal="!locked"
+    :show-close="!running && !checking && !sheet?.busy"
+    :close-on-click-modal="!locked && !sheet?.locked"
     :before-close="beforeClose"
     @closed="emit('close')"
   >
-    <header class="ac-row toolbar">
+    <RegressionChecklist
+      v-if="checklist"
+      ref="sheet"
+      :project-id="projectId"
+      :writable="writable"
+      @single="single"
+    />
+    <header v-else class="ac-row toolbar">
       <h3><BookOpenCheck :size="18" />项目错题本</h3>
       <span v-if="book" class="muted small">共 {{ items.length }} 项</span>
+      <button
+        v-if="book?.summary"
+        class="link-btn"
+        :disabled="locked || confirming"
+        @click="checklist = true"
+      >
+        <ListChecks :size="15" />回归清单
+      </button>
       <button class="link-btn" :disabled="pending || locked || confirming" @click="refresh">
         <RefreshCw :size="15" :class="{ spin: pending }" />刷新错题本
       </button>
     </header>
-    <div v-if="problem" class="ac-alert" role="alert">无法读取错题本。{{ problem.message }}</div>
-    <p v-else-if="pending" role="status">正在核对当前规则和练习进度…</p>
-    <RegressionReceipt v-if="!book && completed" :latest="completed" />
+    <div v-if="!checklist && problem" class="ac-alert" role="alert">
+      无法读取错题本。{{ problem.message }}
+    </div>
+    <p v-else-if="!checklist && pending" role="status">正在核对当前规则和练习进度…</p>
+    <RegressionReceipt v-if="!checklist && !book && completed" :latest="completed" />
+    <div
+      v-if="book?.summary && book.summary.total"
+      class="summary"
+      :class="{ attention: book.summary.cleanupReviews || book.summary.failed }"
+    >
+      <strong>已验证 {{ book.summary.verified }} / {{ book.summary.total }} 项</strong>　{{
+        book.summary.advice
+      }}
+    </div>
     <div v-if="book" class="notebook">
       <nav v-if="multiple" aria-label="返工问题" ref="list">
         <button
@@ -166,6 +215,7 @@ async function beforeClose(done: () => void) {
         </h3>
         <p class="small muted">
           来信 #{{ item.taskId }} · {{ item.title }} · 原上限 {{ item.fromDays }} → {{ item.toDays }} 天
+          <span v-if="item.failures"> · 累计失败 {{ item.failures }} 次</span>
         </p>
         <details :key="item.failed.runId" class="proof">
           <summary>
@@ -260,9 +310,19 @@ async function beforeClose(done: () => void) {
 .target {
   color: var(--primary-text);
 }
-.toolbar button {
+.toolbar button:first-of-type {
   margin-left: auto;
+}
+.toolbar button {
   font-size: 13px;
+}
+.summary {
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.summary.attention {
+  color: var(--warning);
 }
 .notebook {
   display: flex;

@@ -48,6 +48,10 @@ export async function exerciseDelivery(page, deploy) {
     await expect(dialog).toContainText('创建并清理测试预约')
     await expect(dialog.getByRole('checkbox', { name: /真实模型/ })).toHaveCount(0)
     if (fixed) {
+      await expect(dialog).toContainText('旧结论 1 项')
+      await click('回归清单')
+      await runBatch(page, data, true)
+      await expect(dialog).toContainText('已验证 1 项')
       await click('交付前复习')
       await runRegression(page, data, true)
       await expect(dialog).toBeVisible()
@@ -140,14 +144,22 @@ async function reviewAttempt(page, acceptance, fixed) {
   assert.equal(report.delivery.practice.check, 'LAST_CREATE')
   assert.equal(report.delivery.practice.taskId, report.delivery.taskId)
   assert.equal(report.delivery.practice.state, fixed ? 'VERIFIED' : 'PENDING')
+  assert.equal(report.delivery.regression.total, 1)
+  assert.equal(report.delivery.regression.verified, Number(fixed))
+  assert.equal(report.delivery.regression.repeated, Number(fixed))
   await expect(page).toHaveURL(/reportId=/)
   const advice = page.getByRole('region', { name: '交付练习建议' })
   await expect(advice).toContainText(fixed ? '把返工项补成回归测试' : '复现并修复返工项')
   await expect(advice).toContainText('第 10 天同一空位')
+  const risks = advice.getByRole('region', { name: '评审时的回归清单' })
+  await expect(risks).toContainText(fixed ? '已验证 1 项' : '待验证 1 项')
+  await expect(risks).toContainText(report.delivery.regression.advice)
   console.log('本地评审', report.delivery.evidence, report.delivery.goal)
   if (!fixed) {
     await advice.getByRole('button', { name: '开始回归练习' }).click()
     await runRegression(page, acceptance, false)
+    await click('回归清单')
+    await runBatch(page, acceptance, false)
   } else {
     await click('评审对比')
     const pair = page.getByRole('region', { name: '交付表现对比' })
@@ -156,13 +168,45 @@ async function reviewAttempt(page, acceptance, fixed) {
     const [file] = await Promise.all([page.waitForEvent('download'), click('导出 Markdown')])
     const document = await readFile(await file.path(), 'utf8')
     assert(document.includes('问题已解决 0 / 1') && document.includes('问题已解决 1 / 1'))
+    assert(document.includes('共 1 项，已验证 0 项') && document.includes('共 1 项，已验证 1 项'))
+    assert(document.includes('反复失败 1 项，清理待核实 0 项'))
   }
   await page.goto(previous)
   await expect(page.getByRole('button', { name: '检查连接', exact: true })).toBeVisible()
 }
 
 /**
- * 专项复测沿用最近全量报告的规则和接入版本，使用独立执行编号，只查空位和试订。
+ * 专项复测和清单中的同一题应沿用当前规则和接入版本，使用独立执行编号，只查空位和试订。
+ * @param {import('../src/api/regressions').PracticeRun} run
+ * @param {import('../src/acceptance').Report} acceptance
+ * @param {number} attempt
+ * @param {boolean} fixed
+ */
+function verifyRegression(run, acceptance, attempt, fixed) {
+  assert.notEqual(run.runId, acceptance.runId)
+  assert.equal(run.projectId, acceptance.projectId)
+  assert.equal(run.check, 'LAST_CREATE')
+  assert.equal(run.failedAttempt, 1)
+  assert.equal(run.maxDaysAhead, 10)
+  assert.equal(run.ruleChangeId, acceptance.ruleChangeId)
+  assert.equal(run.integrationVersion, acceptance.integrationVersion)
+  assert.equal(run.applicationVersion, acceptance.applicationVersion)
+  assert.equal(run.attempt, attempt)
+  assert.equal(run.status, fixed ? 'PASSED' : 'FAILED')
+  assert(run.inspection)
+  const { checks, cleanup } = run.inspection
+  assert.deepEqual(
+    checks.map((c) => c.id),
+    ['LAST_QUERY', 'LAST_CREATE'],
+  )
+  assert.equal(checks[0]?.status, 'PASSED')
+  assert.equal(checks[1]?.status, run.status)
+  if (!fixed) assert.equal(checks[1]?.code, 'OUTSIDE_BOOKING_WINDOW')
+  assert.equal(cleanup.status, fixed ? 'VERIFIED' : 'NOT_NEEDED')
+  console.log('第', run.attempt, '次专项复测', run.status, cleanup.status)
+}
+
+/**
  * @param {import('@playwright/test').Page} page
  * @param {import('../src/acceptance').Report} acceptance
  * @param {boolean} fixed
@@ -175,33 +219,65 @@ async function runRegression(page, acceptance, fixed) {
     dialog.getByRole('button', { name: '确认执行复测' }).click(),
   ])
   const run = await response.json()
-  assert.notEqual(run.runId, acceptance.runId)
-  assert.equal(run.projectId, acceptance.projectId)
-  assert.equal(run.check, 'LAST_CREATE')
   assert.deepEqual(response.request().postDataJSON(), {
     runId: run.runId,
     failedAttempt: 1,
     ruleChangeId: acceptance.ruleChangeId,
     integrationVersion: acceptance.integrationVersion,
   })
-  assert.equal(run.maxDaysAhead, 10)
-  assert.equal(run.ruleChangeId, acceptance.ruleChangeId)
-  assert.equal(run.integrationVersion, acceptance.integrationVersion)
-  assert.equal(run.applicationVersion, acceptance.applicationVersion)
-  assert.equal(run.attempt, fixed ? 2 : 1)
-  assert.equal(run.status, fixed ? 'PASSED' : 'FAILED')
-  const { checks, cleanup } = run.inspection
-  assert.deepEqual(
-    checks.map((/** @type {{id:string}} */ c) => c.id),
-    ['LAST_QUERY', 'LAST_CREATE'],
-  )
-  assert.equal(checks[0].status, 'PASSED')
-  assert.equal(checks[1].status, run.status)
-  assert.equal(cleanup.status, fixed ? 'VERIFIED' : 'NOT_NEEDED')
+  verifyRegression(run, acceptance, fixed ? 4 : 1, fixed)
   const receipt = dialog.getByRole('region', { name: '练习回执' })
   await expect(receipt).toContainText(run.runId)
   await expect(receipt).toContainText(fixed ? '清理已确认' : 'OUTSIDE_BOOKING_WINDOW')
-  console.log('第', run.attempt, '次专项复测', run.status, cleanup.status)
+  if (!fixed) return
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {import('../src/acceptance').Report} acceptance
+ * @param {boolean} fixed
+ */
+async function runBatch(page, acceptance, fixed) {
+  const dialog = page.getByRole('dialog', { name: '回归练习' })
+  const click = (/** @type {string} */ name) => dialog.getByRole('button', { name, exact: true }).click()
+  await click('全选')
+  await expect(dialog.getByRole('checkbox', { name: /最后一天订座/ })).toBeChecked()
+  await click('批量复测')
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/regressions/batches'),
+    ),
+    click('确认批量复测'),
+  ])
+  const batch = await response.json()
+  assert.equal(batch.attempt, fixed ? 2 : 1)
+  assert.equal(batch.status, 'COMPLETED')
+  assert.equal(batch.items.length, 1)
+  assert.equal(batch.passed, Number(fixed))
+  assert.equal(batch.failed, Number(!fixed))
+  const [item] = batch.items
+  assert.deepEqual(response.request().postDataJSON(), {
+    batchId: batch.batchId,
+    ruleChangeId: acceptance.ruleChangeId,
+    integrationVersion: acceptance.integrationVersion,
+    items: [{ taskId: item.taskId, check: 'LAST_CREATE', failedAttempt: 1, attempts: fixed ? 2 : 1 }],
+  })
+  assert.equal(item.runId, item.run.runId)
+  assert.notEqual(item.runId, batch.batchId)
+  verifyRegression(item.run, acceptance, fixed ? 3 : 2, fixed)
+  const receipt = dialog.getByRole('region', { name: '批次回执' })
+  await expect(receipt).toContainText(batch.batchId)
+  await expect(receipt).toContainText(fixed ? '通过 1 项' : '失败 1 项')
+  if (fixed) {
+    assert.equal(item.previous.status, 'FAILED')
+    await click('对比上次批次')
+    await expect(dialog.getByRole('region', { name: '批次对比' })).toContainText('失败 → 通过')
+  } else {
+    assert.equal(item.previous, null)
+    await expect(dialog).toContainText('反复失败 1 项')
+  }
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
 }
@@ -228,8 +304,9 @@ export async function checkDeliveryHistory(page) {
     page.waitForResponse((r) => /\/regressions\/\d+\/LAST_CREATE\/runs(?:\?|$)/.test(r.url())),
     practice.getByRole('button', { name: '练习历史' }).click(),
   ])
-  const [latest, first, extra] = await response.json()
+  const [latest, batchPass, batchFail, first, extra] = await response.json()
   assert.equal(extra, undefined)
+  assert.equal(new Set([latest.runId, batchPass.runId, batchFail.runId, first.runId]).size, 4)
   assert.equal(latest.status, 'PASSED')
   assert.equal(latest.applicationVersion, '0.3.0-q10-c10')
   assert.equal(latest.inspection.cleanup.status, 'VERIFIED')
@@ -241,6 +318,20 @@ export async function checkDeliveryHistory(page) {
   const practiceReceipt = practice.getByRole('region', { name: '练习回执' })
   await expect(practiceReceipt).toContainText(first.runId)
   await expect(practiceReceipt).toContainText('OUTSIDE_BOOKING_WINDOW')
+  await click('回归清单')
+  const [batches] = await Promise.all([
+    page.waitForResponse((r) => /\/regressions\/batches\?/.test(r.url())),
+    click('批次历史'),
+  ])
+  const [newer, older, unexpected] = await batches.json()
+  assert.equal(unexpected, undefined)
+  assert.equal(newer.items[0].previous.batchId, older.batchId)
+  assert.deepEqual(newer.items[0].run, batchPass)
+  assert.deepEqual(older.items[0].run, batchFail)
+  const entries = practice.getByRole('region', { name: '批次历史' })
+  await entries.getByRole('button', { name: new RegExp(newer.batchId) }).click()
+  await click('对比上次批次')
+  await expect(practice.getByRole('region', { name: '批次对比' })).toContainText('失败 → 通过')
   await page.keyboard.press('Escape')
   await expect(practice).toHaveCount(0)
   await click('评审对比')
@@ -248,4 +339,5 @@ export async function checkDeliveryHistory(page) {
   await expect(pair).toContainText('把返工项补成回归测试')
   await pair.getByRole('button', { name: '回看前一次评审' }).click()
   await expect(page.getByRole('region', { name: '交付练习建议' })).toContainText('复现并修复返工项')
+  await expect(page.getByRole('region', { name: '评审时的回归清单' })).toContainText('待验证 1 项')
 }

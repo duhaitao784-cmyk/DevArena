@@ -1,8 +1,8 @@
-# DevArena V1.3.4 后端接口索引
+# DevArena V1.3.5 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.4 支持从[交付复盘和评审](delivery-review.md#接口与模型边界)进入[项目错题本](regression-practice.md#接口与断线回查)，在当前审批规则下执行专项复测。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.5 支持从[交付复盘和评审](delivery-review.md#接口与模型边界)进入[项目错题本](regression-practice.md#接口与断线回查)，在当前审批规则下执行单题或[批量复测](regression-batches.md#接口示例)。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
-按 HTTP 方法和路径模板去重，共 26 个控制器、92 条路由，含 62 个 GET、24 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 91 条。最后一条由学员应用回调，浏览器不应直接调用。
+按 HTTP 方法和路径模板去重，共 26 个控制器、95 条路由，含 64 个 GET、25 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 94 条。最后一条由学员应用回调，浏览器不应直接调用。
 
 - **通用** 支持内存和 MySQL。可用角色、场景能力、演练执行权限随配置变化，以响应为准。
 - **内存** 仅用于未启用 `mysql` 时的本地执行记录。启动 `mysql` 后查询要带项目路径，否则返回 400。
@@ -25,7 +25,7 @@
 | 执行结果 | HTTP 200 仍可能表示 `BLOCKED`、`FAILED` 或 `SKIPPED`。验收和演练须同时查看 `cleanup.status`。`REVIEW_REQUIRED` 时先核对待清理项。 |
 | 甲方交付 | 用 `READY` 的 `deliveryRunId` 提交。`lastDelivery.status` 为 `PASSED` 才表示本次验收通过。`REVIEWING` 只读刷新，`REWORK` 和 `BLOCKED` 按反馈核实后复测。`LIVE` 补充意见可能计费。 |
 | 评分和评语 | 仅 `SCORED` 显示正式分数。`PARTIAL` 用 `range.minimum` 至 `range.maximum`。保留无证据、待核查和不支持三种状态。`feedback` 用 `{}` 生成本地评语，`LIVE` 可能计费。读取报告和导出使用 GET。 |
-| 保存结果不明 | 对 `ACCEPTANCE_SAVE_FAILED`、`INCIDENT_SAVE_FAILED` 保留 `report.runId` 和报告，对 `DELIVERY_SAVE_FAILED` 保留 `receipt` 清理副本，对 `PROJECT_REPORT_SAVE_FAILED` 保留 `reportId` 和 `feedback`。按编号查询后再决定是否重做，禁止自动重复提交。 |
+| 保存结果不明 | 对 `ACCEPTANCE_SAVE_FAILED`、`INCIDENT_SAVE_FAILED` 保留 `report.runId` 和报告，对 `DELIVERY_SAVE_FAILED`、`REGRESSION_SAVE_FAILED` 和 `REGRESSION_BATCH_SAVE_FAILED` 保留 `receipt` 清理副本，对 `PROJECT_REPORT_SAVE_FAILED` 保留 `reportId` 和 `feedback`。按编号查询后再决定是否重做，禁止自动重复提交。 |
 | 错误处理 | 常见 HTTP 错误和业务错误都提供 `code` 和 `message`，另有会话或报告信息时需保留。404 `ENDPOINT_NOT_FOUND` 表示路由不存在或未启用，业务资源缺失仍用各自的错误码。405 查看 `Allow`，406 检查 `Accept`，415 检查 `Content-Type`。网络拦截和代理异常时可能没有可读的 JSON。 |
 
 ## 场景与对话（7）
@@ -96,16 +96,21 @@
 | `GET /api/v1/projects/{projectId}/client-tasks/{taskId}/deliveries` | 按交付次数倒序返回回执，支持 `before`、`limit` | MySQL | [acceptance · 17](../dev-arena-server/acceptance.http#L184) |
 | `GET /api/v1/projects/{projectId}/client-tasks/{taskId}/deliveries/{attempt}` | 按项目、来信和交付次数回查一份专项回执 | MySQL | [交付复盘](delivery-review.md#接口与模型边界) |
 
-## 回归练习（4）
+<a id="回归练习4"></a>
+
+## 回归练习（7）
 
 [RegressionController](../dev-arena-server/src/main/java/com/devarena/clienttask/RegressionController.java) · [执行范围与断线回查](regression-practice.md#接口与断线回查)
 
 | 方法与路径 | 用途 | 模式 | 已验证示例 |
 | --- | --- | --- | --- |
-| `GET /api/v1/projects/{projectId}/regressions` | 当前规则、接入、返工项和最近练习 | MySQL | [acceptance · 18](../dev-arena-server/acceptance.http#L191) |
+| `GET /api/v1/projects/{projectId}/regressions` | 当前规则、接入、返工项、最近练习、风险汇总与执行中的批次编号 | MySQL | [acceptance · 18](../dev-arena-server/acceptance.http#L191) |
 | `POST /api/v1/projects/{projectId}/regressions/{taskId}/{check}/run` | 提交练习编号、接入版本、规则来源和返工次数，执行专项检查 | MySQL | [交付与练习](../dev-arena-web/scripts/delivery.mjs) |
 | `GET /api/v1/projects/{projectId}/regressions/{taskId}/{check}/runs` | 练习历史，支持 `before`、`limit` | MySQL | [项目集成测试](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) |
 | `GET /api/v1/projects/{projectId}/regressions/{taskId}/{check}/runs/{runId}` | 按原练习编号回查，避免重复试订 | MySQL | [断线回查](../dev-arena-web/tests/e2e/regressions.spec.ts) |
+| `POST /api/v1/projects/{projectId}/regressions/batches` | 核对整批选题和练习次数，按确认顺序复测 1 至 21 项 | MySQL | [请求格式](regression-batches.md#接口示例) |
+| `GET /api/v1/projects/{projectId}/regressions/batches` | 按批次倒序分页，支持 `before`、`limit` | MySQL | [acceptance · 19](../dev-arena-server/acceptance.http#L200) |
+| `GET /api/v1/projects/{projectId}/regressions/batches/{batchId}` | 按编号回查进度、已执行题目的清理回执和上次批次结果 | MySQL | [批次回查与对比](../dev-arena-web/tests/e2e/regression-batches.spec.ts) |
 
 ## Agent、执行记录与评测（12）
 
@@ -126,7 +131,7 @@
 | `GET /api/v1/evaluations/cases` | 评测目录 | 通用 | [evaluations · 1](../dev-arena-server/evaluations.http#L6) |
 | `POST /api/v1/evaluations/run` | 执行 Agent 评测 | 通用 | [evaluations · 2](../dev-arena-server/evaluations.http#L14) |
 
-## 学员应用与验收（16）
+## 学员应用与验收（17）
 
 [IntegrationController](../dev-arena-server/src/main/java/com/devarena/integration/controller/IntegrationController.java) · [StudyRoomController](../dev-arena-server/src/main/java/com/devarena/integration/controller/StudyRoomController.java) · [AcceptanceController](../dev-arena-server/src/main/java/com/devarena/acceptance/AcceptanceController.java) · [CoverageController](../dev-arena-server/src/main/java/com/devarena/acceptance/CoverageController.java)
 

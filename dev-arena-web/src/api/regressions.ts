@@ -3,7 +3,13 @@ import { validApplicationVersion } from '../integration'
 import { outcomes } from '../practice'
 import { cleanup, parseCheck } from './acceptance'
 import { isObject, member, requiredText } from './catalog'
-import { checks, practiceStates, type PracticeCheck } from './deliveryPerformance'
+import {
+  checks,
+  parseRegressionSummary,
+  practiceStates,
+  riskLabels,
+  type PracticeCheck,
+} from './deliveryPerformance'
 import { ApiError, request } from './http'
 import { nonNegative, positive, rows, timestamp } from './projects'
 
@@ -98,6 +104,12 @@ export function parsePracticeRun(raw: unknown, projectId: number, target: Practi
 }
 export type PracticeRun = ReturnType<typeof parsePracticeRun>
 
+export function needsCleanup(run: PracticeRun | null) {
+  return (
+    run?.status === 'BLOCKED' && (!run.inspection || run.inspection.cleanup.status === 'REVIEW_REQUIRED')
+  )
+}
+
 function proof(raw: unknown) {
   ensure(isObject(raw) && runKey(raw.runId))
   return { runId: raw.runId, attempt: positive(raw.attempt) }
@@ -108,6 +120,8 @@ function parseItem(raw: unknown, projectId: number) {
   const check = member(checks, raw.check)
   const state = member(practiceStates, raw.state)
   const attempts = nonNegative(raw.attempts)
+  const failures = raw.failures == null ? undefined : nonNegative(raw.failures)
+  const risk = raw.risk == null ? undefined : member(riskLabels, raw.risk)
   const failed = proof(raw.failed)
   const fixed = raw.fixed == null ? null : proof(raw.fixed)
   const fromDays = positive(raw.fromDays)
@@ -129,6 +143,8 @@ function parseItem(raw: unknown, projectId: number) {
     action: requiredText(raw.action),
     verify: requiredText(raw.verify),
     attempts,
+    failures,
+    risk,
     latest,
   }
 }
@@ -164,6 +180,9 @@ export function parseNotebook(raw: unknown, projectId: number) {
   )
   const items = raw.items.map((item) => parseItem(item, projectId))
   ensure(new Set(items.map((item) => item.taskId + '/' + item.check)).size === items.length)
+  const summary = raw.summary == null ? undefined : parseRegressionSummary(raw.summary, items.length)
+  const activeBatchId = raw.activeBatchId ?? undefined
+  ensure(activeBatchId === undefined || runKey(activeBatchId))
   const book = {
     projectId,
     unavailable,
@@ -171,6 +190,8 @@ export function parseNotebook(raw: unknown, projectId: number) {
     ruleChangeId,
     integrationVersion,
     applicationVersion,
+    summary,
+    activeBatchId,
     items,
   }
   // 连接、审批或原返工记录变化后，旧回执仍可查，但不再是当前题目的验证依据。
@@ -179,6 +200,26 @@ export function parseNotebook(raw: unknown, projectId: number) {
     if (status === 'PASSED') ensure(item.state === 'VERIFIED')
     else if (status === 'FAILED') ensure(item.state === 'REGRESSED')
     else ensure(item.state === (item.fixed ? 'FIXED' : 'PENDING'))
+    if (summary) {
+      const risk =
+        status === 'PASSED'
+          ? 'VERIFIED'
+          : status === 'FAILED'
+            ? 'FAILED'
+            : status
+              ? 'BLOCKED'
+              : 'PENDING'
+      ensure(item.risk === risk && item.failures !== undefined && item.failures <= item.attempts)
+      if (item.latest?.status === 'FAILED') ensure(item.failures > 0)
+    }
+  }
+  if (summary) {
+    ensure(summary.verified === items.filter((i) => i.risk === 'VERIFIED').length)
+    ensure(summary.failed === items.filter((i) => i.risk === 'FAILED').length)
+    ensure(summary.blocked === items.filter((i) => i.risk === 'BLOCKED').length)
+    ensure(summary.stale === items.filter((i) => i.risk === 'PENDING' && i.latest).length)
+    ensure(summary.repeated === items.filter((i) => (i.failures ?? 0) >= 2).length)
+    ensure(summary.cleanupReviews === items.filter((i) => needsCleanup(i.latest)).length)
   }
   return book
 }
@@ -240,6 +281,7 @@ export async function runPractice(
 ) {
   if (
     !runKey(runId) ||
+    book.activeBatchId ||
     book.unavailable ||
     !book.items.includes(item) ||
     item.latest?.status === 'RUNNING'

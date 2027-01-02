@@ -1,12 +1,12 @@
 # DevArena Web 工作台
 
-**V1.3.4 甲方返工与回归练习**　在「项目复盘」打开[项目错题本](../docs/regression-practice.md)，也可以从 AI 评审建议进入指定题目。按现行规则专项复测、查看清理回执，交付前再复习。分别在返工和重交后生成评审，可在同一页比较两次表现与建议，导出 Markdown 成长报告。
+**V1.3.5 交付前回归清单与批量复测**　在「项目复盘」打开[项目错题本](../docs/regression-practice.md)，也可以从 AI 评审建议进入指定题目。交付前打开[回归清单](../docs/regression-batches.md)，勾选多题按顺序复测，核对清理回执和两批结果。分别在返工和重交后生成评审，可在同一页比较两次表现与建议，导出 Markdown 成长报告。
 
 [交付练习](../docs/client-delivery.md)可以复现「平台 15/15，王经理查到空位却订不了」。打开来信，核对最新报告后交付。回执展示业务意见、逐项试订、旧单样本和清理情况。修复后用新合格报告再次交付，可翻页回看和下载。默认只用本地反馈。开发模式可勾选真实模型补充意见。
 
 **甲方来信**　自习室通过验收并确认清理后，点「查看任务」，从[王经理来信](../docs/client-tasks.md)开始沟通、拟写方案、重新关联边界用例，最后按新规则复测并交付。Java 模板还需自测全部通过且上限与项目一致。也可从「申请变更」[手动调整预约上限](../docs/booking-window-changes.md)。批准前，项目仍执行原规则。
 
-升级时请同步更新工作台、后端和学员模板。使用 Docker 请看[本地升级步骤](../docs/local-demo.md#停止恢复与升级)。开发环境用 JDK 21 启用 `mysql` 重启后端，Flyway 自动迁移至 [V14](../docs/database.md)，然后在本目录执行 `npm ci`、`npm run dev`。
+升级时请同步更新工作台、后端和学员模板。使用 Docker 请看[本地升级步骤](../docs/local-demo.md#停止恢复与升级)。开发环境用 JDK 21 启用 `mysql` 重启后端，Flyway 自动迁移至 [V15](../docs/database.md)，然后在本目录执行 `npm ci`、`npm run dev`。
 
 **Java 实战**　[学员模板](../dev-arena-starters/study-room-starter/README.md)提供可独立运行的自习室工程。[练习版工作台](../docs/local-demo.md#启动-java-实战环境)在 8091 使用学员代码，8090 本地演示使用参考应用。
 

@@ -1,6 +1,7 @@
 package com.devarena.clienttask;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 
 import com.devarena.acceptance.AcceptanceInputs;
@@ -43,12 +44,13 @@ public class RegressionService {
     private final StudyRoomService rooms;
     private final ProjectRunGuard guard;
     private final RegressionMapper records;
+    private final RegressionBatchMapper batches;
     private final TransactionTemplate transactions;
     private final ObjectMapper json;
 
     public RegressionService(ClientTaskService tasks, ProjectService projects, IntegrationService integrations,
                              BookingWindowRules rules, RequirementChangeRequestMapper changes, AcceptanceInputs inputs,
-                             StudyRoomService rooms, ProjectRunGuard guard, RegressionMapper records,
+                             StudyRoomService rooms, ProjectRunGuard guard, RegressionMapper records, RegressionBatchMapper batches,
                              TransactionTemplate transactions, ObjectMapper json) {
         this.tasks = tasks;
         this.projects = projects;
@@ -59,6 +61,7 @@ public class RegressionService {
         this.rooms = rooms;
         this.guard = guard;
         this.records = records;
+        this.batches = batches;
         this.transactions = transactions;
         this.json = json;
     }
@@ -85,9 +88,13 @@ public class RegressionService {
         } else if (Arrays.stream(StudyRoomAction.values()).anyMatch(a -> !manifest.capabilities().contains(a.name()))) {
             unavailable = "学员应用尚未声明完整的自习室业务能力。";
         }
+        var failures = new HashMap<RegressionNotebook.Key, Integer>();
+        for (var row : records.failures(id)) {
+            failures.put(new RegressionNotebook.Key(row.taskId(), row.checkId()), row.failures());
+        }
         return RegressionNotebook.from(delivery, rule, integration.version(),
                 manifest == null ? null : manifest.applicationVersion(), unavailable,
-                (task, check) -> read(records.latest(id, task, check)));
+                (task, check) -> read(records.latest(id, task, check)), failures, batches.active(id));
     }
 
     @Transactional(readOnly = true)
@@ -109,7 +116,7 @@ public class RegressionService {
     public record Request(String runId, int integrationVersion, long ruleChangeId, int failedAttempt) {
     }
 
-    private record Submission(RegressionRun run, StudyRoomPlan plan, String sample) {
+    record Submission(RegressionRun run, StudyRoomPlan plan, String sample) {
     }
 
     /** 先提交 RUNNING 占位，网络调用和清理期间不持有项目锁。相同编号只回放原回执。 */
@@ -120,9 +127,10 @@ public class RegressionService {
             if (submission.plan() == null) {
                 return started;
             }
-            var result = inspect(started, submission);
+            var result = inspect(submission);
             try {
-                return transactions.execute(tx -> finish(result));
+                return transactions.execute(tx -> finish(result, current(result.projectId(),
+                        result.integrationVersion(), result.ruleChangeId())));
             } catch (RuntimeException ex) {
                 log.warn("Regression storage unconfirmed for {} ({})", started.runId(), ex.getClass().getSimpleName());
                 throw new SaveFailure(result);
@@ -141,16 +149,25 @@ public class RegressionService {
             }
             return new Submission(prior, null, null);
         }
-        var item = requireItem(notebook(projectId), taskId, check);
+        var book = notebook(projectId);
+        if (book.activeBatchId() != null) {
+            throw conflict();
+        }
+        var item = requireItem(book, taskId, check);
         if (item.failed().attempt() != request.failedAttempt()
                 || item.latest() != null && item.latest().status() == RegressionRun.Status.RUNNING) {
             throw conflict();
         }
         var snapshot = inputs.capture(projectId, request.integrationVersion(), request.ruleChangeId());
+        return reserve(projectId, item, request, snapshot, null);
+    }
+
+    Submission reserve(long projectId, RegressionNotebook.Item item, Request request,
+                       AcceptanceInputs.Snapshot snapshot, Integer batchAttempt) {
         var started = RegressionRun.start(projectId, item, request, snapshot);
         String sample = null;
         var self = snapshot.manifest().bookingWindow();
-        if ("OLD_ORDER".equals(check) && self != null && self.existingOrders() != null
+        if ("OLD_ORDER".equals(item.check()) && self != null && self.existingOrders() != null
                 && self.maxDaysAhead() == started.maxDaysAhead()) {
             var change = changes.activeWindow(projectId);
             if (change != null) {
@@ -158,14 +175,15 @@ public class RegressionService {
             }
         }
         try {
-            records.begin(started, json.writeValueAsString(started));
+            records.begin(started, json.writeValueAsString(started), batchAttempt);
         } catch (DuplicateKeyException ex) {
             throw conflict();
         }
         return new Submission(started, snapshot.plan(), sample);
     }
 
-    private RegressionRun inspect(RegressionRun run, Submission submission) {
+    RegressionRun inspect(Submission submission) {
+        var run = submission.run();
         try {
             var evidence = RegressionInspection.execute(rooms, run.projectId(), run.integrationVersion(),
                     run.runId(), submission.plan(), run.check(), submission.sample());
@@ -176,11 +194,14 @@ public class RegressionService {
         }
     }
 
-    private RegressionRun finish(RegressionRun run) {
-        var project = projects.lock(run.projectId());
-        if (run.inspection() != null && (project.getStatus() != Project.Status.ACTIVE
-                || !projects.hasScenarioVersion(project) || rules.current(project).ruleChangeId() != run.ruleChangeId()
-                || integrations.get(run.projectId()).version() != run.integrationVersion())) {
+    boolean current(long projectId, int version, long ruleChangeId) {
+        var project = projects.lock(projectId);
+        return project.getStatus() == Project.Status.ACTIVE && projects.hasScenarioVersion(project)
+                && rules.current(project).ruleChangeId() == ruleChangeId && integrations.get(projectId).version() == version;
+    }
+
+    RegressionRun finish(RegressionRun run, boolean current) {
+        if (run.inspection() != null && !current) {
             run = run.stale();
         }
         complete(run);
@@ -194,13 +215,15 @@ public class RegressionService {
     }
 
     @EventListener(ApplicationReadyEvent.class)
+    @Transactional
     public void recover() {
         for (var pending : records.incomplete()) {
             complete(read(pending).interrupted());
         }
+        batches.pauseIncomplete();
     }
 
-    private RegressionRun read(RegressionMapper.Stored row) {
+    RegressionRun read(RegressionMapper.Stored row) {
         if (row == null) {
             return null;
         }
@@ -215,7 +238,7 @@ public class RegressionService {
         throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "REGRESSION_RECEIPT_INVALID", "练习回执不完整或无法读取");
     }
 
-    private static RegressionNotebook.Item requireItem(RegressionNotebook notebook, long taskId, String check) {
+    static RegressionNotebook.Item requireItem(RegressionNotebook notebook, long taskId, String check) {
         return notebook.items().stream().filter(i -> i.taskId() == taskId && i.check().equals(check)).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "REGRESSION_NOT_FOUND", "当前项目没有这道错题"));
     }

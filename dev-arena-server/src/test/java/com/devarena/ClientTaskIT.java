@@ -20,6 +20,8 @@ import com.sun.net.httpserver.HttpExchange;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 
@@ -772,10 +774,14 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         assertThat(read(notebook).at("/items/0/state").asString()).isEqualTo("PENDING");
     }
 
-    @Test
-    void inFlightPracticeExcludesDeliveryAndAcceptanceButAllowsAnApprovalToInvalidateIt() throws Exception {
-        String target = creationExercise();
-        String body = practiceBody(read(notebook));
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void inFlightPracticeExcludesDeliveryAndAcceptanceButAllowsAnApprovalToInvalidateIt(boolean batch) throws Exception {
+        String target = batch ? notebook + "/" + twoExercises().at("/items/1/taskId").asLong() + "/LAST_CREATE"
+                : creationExercise();
+        var book = read(notebook);
+        String body = practiceBody(book);
+        String batchRequest = batchBody(book, batch ? new int[]{1, 0} : new int[]{0});
         var learner = learner(10, 10);
         var gate = new CountDownLatch(1);
         var release = new CountDownLatch(1);
@@ -799,11 +805,18 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
                         "baseChangeId", read(notebook).get("ruleChangeId"), "fromDays", 10, "toDays", 3)))), 201);
         var task = latest("REWORK");
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var pending = pool.submit(() -> send(post(target + "/run").content(body), 200));
+            var pending = pool.submit(() -> batch ? send(post(notebook + "/batches").content(batchRequest), 200)
+                    : send(post(target + "/run").content(body), 200));
             try {
                 assertThat(gate.await(5, TimeUnit.SECONDS)).isTrue();
                 assertThat(read(target + "/runs").at("/0/status").asString()).isEqualTo("RUNNING");
+                if (batch) {
+                    var running = read(notebook + "/batches").get(0);
+                    assertThat(running.at("/items/0/run/status").asString()).isEqualTo("RUNNING");
+                    assertThat(running.get("skipped").asInt()).isOne();
+                }
                 error(request(), "REGRESSION_IN_PROGRESS");
+                error(post(notebook + "/batches").content(batchRequest), "REGRESSION_IN_PROGRESS");
                 error(post(target + "/run").content(body), "REGRESSION_IN_PROGRESS");
                 error(post(tasks + "/" + task.get("id").asLong() + "/deliver")
                         .content(receipt(task.at("/lastDelivery/runId").asString())), "REGRESSION_IN_PROGRESS");
@@ -812,10 +825,224 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
                 release.countDown();
             }
             var result = pending.get();
+            if (batch) {
+                assertThat(result.get("status").asString()).isEqualTo("PAUSED");
+                assertThat(result.get("skipped").asInt()).isOne();
+                assertThat(result.at("/items/1/run").isNull()).isTrue();
+                result = result.at("/items/0/run");
+            }
             assertThat(result.get("status").asString()).isEqualTo("BLOCKED");
             assertThat(result.at("/inspection/cleanup/status").asString()).isEqualTo("VERIFIED");
             assertThat(read(notebook).at("/items/0/action").asString()).contains("第 3 天");
         }
+    }
+
+    private JsonNode twoExercises() throws Exception {
+        creationExercise();
+        var task = latest("REWORK");
+        implement(10, 11);
+        var report = execute();
+        send(post(tasks + "/" + task.get("id").asLong() + "/deliver").content(receipt(report.get("runId").asString())), 200);
+        var book = read(notebook);
+        assertThat(book.get("items")).hasSize(2);
+        assertThat(book.at("/items/0/check").asString()).isEqualTo("OUTSIDE_CREATE");
+        assertThat(book.at("/items/1/check").asString()).isEqualTo("LAST_CREATE");
+        assertThat(book.at("/summary/pending").asInt()).isEqualTo(2);
+        return book;
+    }
+
+    private String batchBody(JsonNode book, int... indices) {
+        var selected = java.util.Arrays.stream(indices).mapToObj(index -> {
+            var item = book.get("items").get(index);
+            return Map.of("taskId", item.get("taskId"), "check", item.get("check"),
+                    "failedAttempt", item.at("/failed/attempt"), "attempts", item.get("attempts"));
+        }).toList();
+        return json.writeValueAsString(Map.of("batchId", UUID.randomUUID().toString(),
+                "integrationVersion", book.get("integrationVersion"), "ruleChangeId", book.get("ruleChangeId"),
+                "items", selected));
+    }
+
+    @Test
+    void batchContinuesPastBusinessFailureAndComparesTheSameChecksWithoutChangingDelivery() throws Exception {
+        String path = notebook + "/batches";
+        var book = twoExercises();
+        var task = latest("REWORK");
+        var score = read(root + "/review/score");
+        var reports = read(history);
+        var request = batchBody(book, 0, 1);
+        var first = send(post(path).content(request), 200);
+        assertThat(first.get("status").asString()).isEqualTo("COMPLETED");
+        assertThat(first.get("failed").asInt()).isOne();
+        assertThat(first.get("passed").asInt()).isOne();
+        assertThat(first.at("/items/0/status").asString()).isEqualTo("FAILED");
+        assertThat(first.at("/items/0/run/inspection/cleanup/status").asString()).isEqualTo("VERIFIED");
+        assertThat(first.at("/items/1/status").asString()).isEqualTo("PASSED");
+        assertThat(first.at("/items/1/previous").isNull()).isTrue();
+        int calls = app.calls();
+        assertThat(send(post(path).content(request), 200)).isEqualTo(first);
+        assertThat(read(path + "/" + first.get("batchId").asString())).isEqualTo(first);
+        for (var item : first.get("items")) {
+            String exercise = notebook + "/" + item.get("taskId").asLong() + "/" + item.get("check").asString();
+            assertThat(read(exercise + "/runs").get(0)).isEqualTo(item.get("run"));
+            assertThat(item.get("runId")).isEqualTo(item.at("/run/runId"));
+        }
+        assertThat(app.calls()).isEqualTo(calls);
+        var next = read(notebook);
+        assertThat(next.at("/summary/failed").asInt()).isOne();
+        assertThat(next.at("/summary/verified").asInt()).isOne();
+        var retry = send(post(path).content(batchBody(next, 0)), 200);
+        assertThat(retry.get("items")).hasSize(1);
+        assertThat(retry.at("/items/0/previous/batchId")).isEqualTo(first.get("batchId"));
+        var repeated = read(notebook);
+        assertThat(repeated.at("/summary/repeated").asInt()).isOne();
+        assertThat(repeated.at("/items/0/failures").asInt()).isEqualTo(2);
+        var feedback = send(post(root + "/review/feedback").content("{}"), 200);
+        assertThat(feedback.at("/delivery/regression")).isEqualTo(repeated.get("summary"));
+        assertThat(feedback.at("/delivery/regression/advice").asString()).contains("超限订座", "2 次");
+        var saved = read(root + "/review/reports/latest");
+
+        implement(10, 7);
+        var third = send(post(path).content(batchBody(repeated, 1, 0)), 200);
+        assertThat(third.at("/items/0/previous/attempt").asInt()).isOne();
+        assertThat(third.at("/items/0/previous/status").asString()).isEqualTo("PASSED");
+        assertThat(third.at("/items/0/status").asString()).isEqualTo("FAILED");
+        assertThat(third.at("/items/1/previous/attempt").asInt()).isEqualTo(2);
+        assertThat(third.at("/items/1/previous/status").asString()).isEqualTo("FAILED");
+        assertThat(third.at("/items/1/status").asString()).isEqualTo("PASSED");
+        assertThat(read(path + "?before=3&limit=1").get(0)).isEqualTo(retry);
+        assertThat(read(path + "?before=2").get(0)).isEqualTo(first);
+        assertThat(read(path + "?before=1").isEmpty()).isTrue();
+        assertThat(read(root + "/review/reports/latest")).isEqualTo(saved);
+        assertThat(read(history)).isEqualTo(reports);
+        assertThat(read(root + "/review/score")).isEqualTo(score);
+        assertThat(latest("REWORK")).isEqualTo(task);
+
+        var old = read(notebook);
+        implement(10);
+        send(post(integration + "/check").content("{\"version\":2}"), 200);
+        error(post(path).content(batchBody(old, 0)), "INTEGRATION_VERSION_CONFLICT");
+        var fresh = read(notebook);
+        assertThat(fresh.at("/summary/stale").asInt()).isEqualTo(2);
+        var report = send(post(run).content("{\"version\":3}"), 200);
+        var done = send(post(path).content(batchBody(fresh, 0, 1)), 200);
+        assertThat(done.get("passed").asInt()).isEqualTo(2);
+        assertThat(read(notebook).at("/summary/verified").asInt()).isEqualTo(2);
+        assertThat(latest("READY").get("deliveryRunId")).isEqualTo(report.get("runId"));
+        send(post(tasks + "/" + task.get("id").asLong() + "/deliver").content(receipt(report.get("runId").asString())), 200);
+        approve(propose(latest("RECEIVED"), 3), 3);
+        error(post(path).content(batchBody(read(notebook), 0).replace("\"ruleChangeId\":" + read(notebook).get("ruleChangeId"),
+                "\"ruleChangeId\":" + book.get("ruleChangeId"))), "ACCEPTANCE_RULE_CHANGED");
+        var restored = read(notebook);
+        assertThat(restored.at("/summary/stale").asInt()).isEqualTo(2);
+        implement(7);
+        var now = send(post(path).content(batchBody(restored, 0, 1)), 200);
+        assertThat(now.get("maxDaysAhead").asInt()).isEqualTo(7);
+        assertThat(now.get("passed").asInt()).isEqualTo(2);
+        assertThat(now.at("/items/0/previous/maxDaysAhead").asInt()).isEqualTo(10);
+        assertThat(read(path + "/" + first.get("batchId").asString())).isEqualTo(first);
+    }
+
+    @Test
+    void batchValidatesTheWholeSelectionAndVersionBeforeMakingAnyCalls() throws Exception {
+        var book = twoExercises();
+        String path = notebook + "/batches";
+        String valid = batchBody(book, 0, 1);
+        int before = app.calls();
+        for (String body : List.of(batchBody(book), batchBody(book, 1, 1), valid + "{}",
+                valid.replace("\"items\":", "\"items\":[],\"items\":"),
+                valid.replace("\"attempts\":0", "\"attempts\":\"0\""),
+                valid.replace("\"attempts\":0", "\"attempts\":0,\"status\":\"PASSED\""),
+                valid.replace("\"batchId\":\"", "\"batchId\":\"bad-"),
+                valid.replace("\"items\":", "\"mode\":\"LIVE\",\"items\":"))) {
+            send(post(path).content(body), 400);
+        }
+        send(post(path + "?all=1").content(valid), 400);
+        send(post(path).content(valid.replace("LAST_CREATE", "LAST_REPLAY")), 404);
+        error(post(path).content(valid.replace("\"failedAttempt\":1", "\"failedAttempt\":3")), "REGRESSION_BATCH_CHANGED");
+        error(post(path).content(valid.replace("\"attempts\":0", "\"attempts\":1")), "REGRESSION_BATCH_CHANGED");
+        assertThat(read(path).isEmpty()).isTrue();
+        send(get(path + "?limit=31"), 400);
+        send(get(path + "?before=0"), 400);
+        assertThat(app.calls()).isEqualTo(before);
+        var batch = send(post(path).content(valid), 200);
+        String id = batch.get("batchId").asString();
+        before = app.calls();
+        error(post(path).content(valid.replace("LAST_CREATE", "LAST_QUERY")), "REGRESSION_BATCH_CHANGED");
+        error(post(path).content(batchBody(book, 0, 1)), "REGRESSION_BATCH_CHANGED");
+        var other = projects.create(new CreateProjectRequest("其他项目", "study-room")).getId();
+        var otherPath = "/api/v1/projects/" + other + "/regressions/batches";
+        send(get(otherPath + "/" + id), 404);
+        send(post(otherPath).content(valid), 404);
+        projects.update(project, new UpdateProjectRequest(null, Project.Status.ARCHIVED));
+        error(post(path).content(batchBody(read(notebook), 0)), "PROJECT_ARCHIVED");
+        assertThat(read(path + "/" + id)).isEqualTo(batch);
+        assertThat(app.calls()).isEqualTo(before);
+        jdbc.update("UPDATE regression_batch SET plan=JSON_SET(plan, '$.targets[0].selection.check', 'private-details') WHERE project_id=?", project);
+        assertThat(send(get(path), 500).get("code").asString()).isEqualTo("REGRESSION_BATCH_INVALID");
+    }
+
+    @Test
+    void unconfirmedWritePausesTheBatchAndDoesNotConsumeTheSecondItem() throws Exception {
+        var book = twoExercises();
+        String path = notebook + "/batches";
+        var learner = learner(10, 10);
+        var writes = new AtomicInteger();
+        app.handle(exchange -> {
+            if ("POST".equals(exchange.getRequestMethod())) {
+                writes.incrementAndGet();
+                new Reply(201, "{\"private-details\":\"not a receipt\"}").send(exchange);
+            } else {
+                proxy(exchange, learner).send(exchange);
+            }
+        });
+        var batch = send(post(path).content(batchBody(book, 1, 0)), 200);
+        assertThat(batch.get("status").asString()).isEqualTo("PAUSED");
+        assertThat(batch.get("blocked").asInt()).isOne();
+        assertThat(batch.get("skipped").asInt()).isOne();
+        assertThat(batch.at("/items/0/run/inspection/cleanup/status").asString()).isEqualTo("REVIEW_REQUIRED");
+        assertThat(batch.at("/items/1/status").asString()).isEqualTo("SKIPPED");
+        assertThat(batch.at("/items/1/run").isNull()).isTrue();
+        var after = read(notebook);
+        assertThat(after.at("/summary/cleanupReviews").asInt()).isOne();
+        assertThat(after.at("/summary/blocked").asInt()).isOne();
+        assertThat(after.at("/summary/pending").asInt()).isOne();
+        assertThat(after.at("/items/0/attempts").asInt()).isZero();
+        assertThat(send(post(root + "/review/feedback").content("{}"), 200)
+                .at("/delivery/goal").asString()).contains("清理");
+        assertThat(writes.get()).isOne();
+        assertThat(read(path).get(0)).isEqualTo(batch);
+    }
+
+    @Test
+    void failedBatchSaveReturnsTheCleanupCopyAndRecoveryDoesNotResumeTheQueue() throws Exception {
+        var book = twoExercises();
+        String path = notebook + "/batches";
+        String body = batchBody(book, 0, 1);
+        int calls;
+        jdbc.execute("ALTER TABLE regression_batch ADD CONSTRAINT test_refuse_batch CHECK (project_id <> "
+                + project + " OR status = 'RUNNING')");
+        try {
+            var failure = send(post(path).content(body), 503);
+            assertThat(failure.get("code").asString()).isEqualTo("REGRESSION_BATCH_SAVE_FAILED");
+            assertThat(failure.at("/receipt/items/1/run/inspection/cleanup/status").asString()).isEqualTo("VERIFIED");
+            assertThat(failure.at("/receipt/items/0/status").asString()).isEqualTo("FAILED");
+            calls = app.calls();
+            var replay = send(post(path).content(body), 200);
+            assertThat(replay.get("status").asString()).isEqualTo("RUNNING");
+            assertThat(read(notebook).get("activeBatchId")).isEqualTo(replay.get("batchId"));
+            error(post(path).content(batchBody(read(notebook), 0)), "REGRESSION_BATCH_CHANGED");
+        } finally {
+            jdbc.execute("ALTER TABLE regression_batch DROP CONSTRAINT test_refuse_batch");
+            regressions.recover();
+        }
+        assertThat(app.calls()).isEqualTo(calls);
+        var paused = read(path).get(0);
+        assertThat(paused.get("status").asString()).isEqualTo("PAUSED");
+        assertThat(paused.at("/items/0/status").asString()).isEqualTo("FAILED");
+        assertThat(paused.at("/items/1/status").asString()).isEqualTo("BLOCKED");
+        assertThat(read(notebook).get("activeBatchId").isNull()).isTrue();
+        assertThat(send(post(path).content(body), 200)).isEqualTo(paused);
+        assertThat(app.calls()).isEqualTo(calls);
     }
 
     private String practiceBody(JsonNode book) {

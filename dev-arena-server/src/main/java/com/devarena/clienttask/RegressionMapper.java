@@ -29,12 +29,24 @@ public interface RegressionMapper {
     @Select(SELECT + "WHERE status = 'RUNNING'")
     List<Stored> incomplete();
 
-    @Insert("""
-            INSERT INTO regression_run (project_id, task_id, check_id, attempt, failed_attempt, run_id, status, receipt)
-            VALUES (#{run.projectId}, #{run.taskId}, #{run.check}, #{run.attempt}, #{run.failedAttempt},
-                    #{run.runId}, 'RUNNING', #{json})
+    record Failures(long taskId, String checkId, int failures) {
+    }
+
+    @Select("""
+            SELECT task_id, check_id, COUNT(*) AS failures FROM regression_run
+             WHERE project_id = #{projectId} AND status = 'FAILED' GROUP BY task_id, check_id
             """)
-    void begin(RegressionRun run, String json);
+    List<Failures> failures(long projectId);
+
+    @Select(SELECT + "WHERE project_id = #{projectId} AND batch_attempt = #{batchAttempt}")
+    List<Stored> inBatch(long projectId, int batchAttempt);
+
+    @Insert("""
+            INSERT INTO regression_run (project_id, task_id, check_id, attempt, failed_attempt, run_id, status, receipt, batch_attempt)
+            VALUES (#{run.projectId}, #{run.taskId}, #{run.check}, #{run.attempt}, #{run.failedAttempt},
+                    #{run.runId}, 'RUNNING', #{json}, #{batchAttempt})
+            """)
+    void begin(RegressionRun run, String json, Integer batchAttempt);
 
     @Update("""
             UPDATE regression_run SET status = #{run.status}, receipt = #{json}

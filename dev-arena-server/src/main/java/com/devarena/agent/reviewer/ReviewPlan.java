@@ -10,6 +10,7 @@ import com.devarena.agent.reviewer.ProjectFeedback.NextStep;
 import com.devarena.agent.reviewer.ProjectFeedback.Strength;
 import com.devarena.clienttask.ClientTask.Stage;
 import com.devarena.clienttask.DeliveryReview;
+import com.devarena.clienttask.RegressionChecklist;
 import com.devarena.clienttask.RegressionNotebook.Practice;
 import com.devarena.review.ProjectReview;
 import com.devarena.scoring.ProjectScore;
@@ -42,7 +43,8 @@ final class ReviewPlan {
         }
     }
 
-    static ProjectFeedback prepare(ProjectScore score, ProjectFeedback.Mode mode, DeliveryReview delivery, Practice practice) {
+    static ProjectFeedback prepare(ProjectScore score, ProjectFeedback.Mode mode, DeliveryReview delivery,
+                                   Practice practice, RegressionChecklist.Summary regression) {
         String skip = switch (score.status()) {
             case NO_EVIDENCE -> "还没有可评审的记录。先完成一次甲方采访，再查看提取出的需求。";
             case UNSUPPORTED -> "当前场景版本或配套验证能力不可用。请先核对项目复盘中的提示。";
@@ -63,7 +65,7 @@ final class ReviewPlan {
                     : "本轮适用指标均已有结论，建议把已验证的行为保留为回归检查。";
             default -> throw new IllegalStateException("无法评审的项目状态");
         };
-        var advice = DeliveryAdvice.prepare(delivery, practice);
+        var advice = DeliveryAdvice.prepare(delivery, practice, regression);
         if (advice != null && (advice.task().attempts() > 0 || advice.task().stage() == Stage.READY)) {
             summary = advice.evidence() + "建议" + advice.goal() + "。";
         }

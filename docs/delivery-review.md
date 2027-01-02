@@ -63,6 +63,8 @@
 
 V1.3.4 新评审在有错题时增加 `delivery.practice`，包含练习来信编号、检查项、当时的状态、操作和验证方法。点「开始回归练习」可按[现行规则复测](regression-practice.md)。选题可来自较早的来信，用 `practice.taskId` 和 `practice.check` 定位，交付表现仍依据正式回执。
 
-保留原库并按[升级步骤](local-demo.md#停止恢复与升级)重建前后端，Flyway 自动迁移至 V14。原有专项回执可立即参与当前复盘，生成一份新评审即可保存当时的交付表现和推荐题目。旧评审保持原样。
+V1.3.5 在有练习建议时增加 `delivery.regression`，记录当时各项风险的数量和建议。两次评审之间完成批量复测后，可在评审对比和 Markdown 导出中核对变化。即使某题已经通过，历次练习中至少两次失败也会收到保留用例的建议。点「查看回归清单」可查看[当前风险并按需复测](regression-batches.md)。模型只额外收到汇总信息，不接收批次或单题回执。
+
+保留原库并按[升级步骤](local-demo.md#停止恢复与升级)重建前后端，Flyway 自动迁移至 V15。原有专项回执可立即参与当前复盘，生成一份新评审即可保存当时的交付表现、推荐题目和清单汇总。旧评审保持原样。
 
 开发者可在 `dev-arena-web` 执行 `npm run test:demo -- --client-delivery`。脚本使用独立的数据卷与本机端口，覆盖返工、重交、原始回执、两次本地评审、Markdown 导出和重启回看。也可用[离线评测](evaluations.md)中的 `review-delivery-rework` 和 `review-delivery-fixed` 检查相同分数下的两种建议。

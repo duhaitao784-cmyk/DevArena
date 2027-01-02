@@ -29,7 +29,7 @@ final class ReviewerExchange {
     private static final Pattern PROSE = Pattern.compile("[\\p{IsHan} ，。、；！？：‘’“”（）《》「」…—]+");
     private static final Pattern GRADE = Pattern.compile("满分|[零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰点]+分|分数|总分|评级|打分");
     private static final Pattern DELIVERY_CLAIM = Pattern.compile(
-            "交付|返工|收货|试订|旧单|王经理|专项复测|回归练习|错题|甲方.{0,8}(?:通过|确认完成|认可|验收|接受)|扣分");
+            "交付|返工|收货|试订|旧单|王经理|专项复测|批量复测|回归练习|回归清单|错题|甲方.{0,8}(?:通过|确认完成|认可|验收|接受)|扣分");
 
     private ReviewerExchange() {
     }
@@ -45,9 +45,20 @@ final class ReviewerExchange {
 
     private record Delivery(DeliveryReview.Totals totals, String evidence, String goal, List<String> questions) {
         static Delivery of(DeliveryAdvice advice) {
-            return advice == null || advice.performance().totals().attempts() == 0 ? null :
-                    new Delivery(advice.performance().totals(), advice.evidence(), advice.goal(),
-                            DeliveryAdvice.questions(advice.task().stage(), advice.practice()));
+            if (advice == null || advice.performance().totals().attempts() == 0) {
+                return null;
+            }
+            // 不发送题目、练习编号、应用信息或建议原文。清单计数只用于选择追问，不计入评分。
+            var summary = advice.regression();
+            String evidence = advice.evidence();
+            if (summary != null) {
+                evidence += "回归清单共 " + summary.total() + " 项，已验证 " + summary.verified()
+                        + " 项，失败 " + summary.failed() + " 项，阻塞 " + summary.blocked()
+                        + " 项，待验证 " + summary.pending() + " 项，其中旧结论 " + summary.stale()
+                        + " 项。历史反复失败 " + summary.repeated() + " 项，清理待核实 " + summary.cleanupReviews() + " 项。";
+            }
+            return new Delivery(advice.performance().totals(), evidence, advice.goal(),
+                    DeliveryAdvice.questions(advice.task().stage(), summary));
         }
     }
 

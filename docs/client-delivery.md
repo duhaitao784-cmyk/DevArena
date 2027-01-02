@@ -56,7 +56,7 @@ docker compose up -d --no-deps --wait study-room
 
 ## 用交付结果复盘
 
-收到返工意见时，可以先在「项目复盘 → AI 评审」生成本地评审，点「开始回归练习」[单独复测这道题](regression-practice.md)。再次交付后再做一次评审，[对照两次建议](delivery-review.md)，回查每项失败和修复所依据的回执。练习通过后还要重新验收并交付，才能获得甲方的修复确认。
+收到返工意见时，可以先在「项目复盘 → AI 评审」生成本地评审，点「开始回归练习」[单独复测这道题](regression-practice.md)。若有多道错题，打开来信中的[回归清单](regression-batches.md)，勾选需要复测的项目，核对试订范围后批量执行。再次交付后再做一次评审，[对照两次建议](delivery-review.md)，回查每项失败和修复所依据的回执。练习通过后还要重新验收并交付，才能获得甲方的修复确认。
 
 ## 六项检查和旧预约
 
@@ -97,4 +97,4 @@ docker compose up -d --no-deps --wait study-room
 - `GET /deliveries/{attempt}` 按次数读取这一封信的指定回执，`attempt` 从 1 开始。找不到该次交付时返回 `404 DELIVERY_NOT_FOUND`。
 - 一份平台报告只启动一次专项试订。并发提交同一报告共用结果。当前回执可重复读取，过期依据返回 409 `CLIENT_TASK_CHANGED`。保存结果未知时返回 503 `DELIVERY_SAVE_FAILED` 和 `receipt` 副本。
 
-开发者可在 `dev-arena-web` 执行 `npm run test:demo -- --client-delivery`，用临时容器和真实浏览器验证返工、重交、交付复盘、评审对比导出和重启回查。另见[接口与状态](client-tasks.md#接口与状态)和[离线评测](evaluations.md)。
+开发者可在 `dev-arena-web` 执行 `npm run test:demo -- --client-delivery`，用临时容器和真实浏览器验证返工、单题及批量复测、重交、交付复盘、评审对比导出和重启回查。另见[接口与状态](client-tasks.md#接口与状态)和[离线评测](evaluations.md)。

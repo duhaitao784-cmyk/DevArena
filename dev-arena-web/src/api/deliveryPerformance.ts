@@ -21,6 +21,12 @@ export const practiceStates = {
   REGRESSED: '再次失败',
 }
 export type PracticeCheck = keyof typeof checks
+export const riskLabels = {
+  VERIFIED: '已验证',
+  FAILED: '失败',
+  BLOCKED: '阻塞',
+  PENDING: '待验证',
+}
 export const blockers = {
   CLEANUP: '清理待核对',
   INTERRUPTED: '试订中断',
@@ -176,6 +182,32 @@ export function parsePerformance(raw: unknown, project: Project) {
 export type DeliveryPerformance = NonNullable<ReturnType<typeof parsePerformance>>
 export type TaskPerformance = DeliveryPerformance['tasks'][number]
 
+export function parseRegressionSummary(raw: unknown, expected: number) {
+  check(isObject(raw))
+  const total = nonNegative(raw.total)
+  const verified = nonNegative(raw.verified),
+    failed = nonNegative(raw.failed)
+  const blocked = nonNegative(raw.blocked),
+    pending = nonNegative(raw.pending)
+  const stale = nonNegative(raw.stale),
+    repeated = nonNegative(raw.repeated)
+  const cleanupReviews = nonNegative(raw.cleanupReviews)
+  check(total === expected && verified + failed + blocked + pending === total)
+  check(stale <= pending && repeated <= total && cleanupReviews <= blocked + stale)
+  return {
+    total,
+    verified,
+    failed,
+    blocked,
+    pending,
+    stale,
+    repeated,
+    cleanupReviews,
+    advice: requiredText(raw.advice),
+  }
+}
+export type RegressionSummary = ReturnType<typeof parseRegressionSummary>
+
 function parsePractice(raw: unknown, performance: DeliveryPerformance) {
   if (raw == null) return undefined
   check(isObject(raw))
@@ -199,10 +231,16 @@ export function parseDeliveryAdvice(raw: unknown, project: Project) {
   const performance = parsePerformance(raw.performance, project)
   const taskId = positive(raw.taskId)
   check(performance && performance.tasks.some((t) => t.taskId === taskId))
+  const regression =
+    raw.regression == null
+      ? undefined
+      : parseRegressionSummary(raw.regression, performance.totals.issues)
+  check(!regression || regression.total > 0)
   return {
     performance,
     taskId,
     practice: parsePractice(raw.practice, performance),
+    regression,
     goal: requiredText(raw.goal),
     evidence: requiredText(raw.evidence),
     action: requiredText(raw.action),

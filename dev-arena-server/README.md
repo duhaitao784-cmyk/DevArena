@@ -4,9 +4,9 @@
 
 后端使用 JDK 21、Spring Boot 和 Spring AI。以下步骤适合调试源码、接入自己的应用或切换模型。只想体验完整流程时，可直接启动 [Docker 演示](../docs/local-demo.md)。
 
-V1.3.4 支持[从 AI 评审开始回归练习](../docs/regression-practice.md)。启用 `mysql` 后，`GET /api/v1/projects/{projectId}/regressions` 从现有交付回执汇总错题。确认后按现行规则执行专项检查、清理试订、保存独立回执。练习不调用模型，不改变评分或交付状态。[评审与对比](../docs/delivery-review.md)保留当时的推荐与练习状态。
+V1.3.5 支持[交付前回归清单与批量复测](../docs/regression-batches.md)。启用 `mysql` 后，`GET /api/v1/projects/{projectId}/regressions` 从现有交付回执汇总错题。向其子路径 `/batches` 提交选题后按顺序复测，每题清理试订并保存独立回执。可以按批次编号回查进度和上一次结果。练习不调用模型，不改变评分或交付状态。[评审与对比](../docs/delivery-review.md)保留当时的推荐与练习状态。
 
-升级时保留数据卷，Flyway 自动执行 V14。[王经理来信](../docs/client-tasks.md)和[交付验收与反馈](../docs/client-delivery.md)默认使用本地反馈，显式指定 `LIVE` 才会请求已配置的真实模型补充业务意见。可用 [acceptance.http](acceptance.http) 第 14 至 18 步核对来信、专属会话、旧报告拒绝交付和空错题本。
+升级时保留数据卷，Flyway 自动执行 V15。[王经理来信](../docs/client-tasks.md)和[交付验收与反馈](../docs/client-delivery.md)默认使用本地反馈，显式指定 `LIVE` 才会请求已配置的真实模型补充业务意见。可用 [acceptance.http](acceptance.http) 第 14 至 19 步核对来信、专属会话、旧报告拒绝交付、空错题本与批次历史。
 
 ## 启动本地演示
 

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { ArrowRight } from '@lucide/vue'
 import { checks, practiceStates, type DeliveryAdvice } from '../api/deliveryPerformance'
 import type { ReviewVisit } from '../projectReview'
+import RegressionRisk from './RegressionRisk.vue'
 
 const props = defineProps<{ delivery: DeliveryAdvice; comparison?: boolean }>()
 const emit = defineEmits<{ visit: [destination: ReviewVisit] }>()
@@ -28,12 +29,20 @@ const target = computed(() => {
       <p v-if="comparison || practice.action !== delivery.action">{{ practice.action }}</p>
       <p v-if="comparison || practice.verify !== delivery.verify">{{ practice.verify }}</p>
     </template>
+    <RegressionRisk v-if="delivery.regression" :summary="delivery.regression" label="评审时的回归清单" />
     <div class="ac-row">
       <button
         class="btn"
         @click="emit('visit', { view: 'regression', taskId: target.taskId, check: target.check })"
       >
         开始回归练习<ArrowRight :size="15" />
+      </button>
+      <button
+        v-if="delivery.regression"
+        class="btn"
+        @click="emit('visit', { view: 'regression', checklist: true })"
+      >
+        查看回归清单
       </button>
       <span class="muted small">按当前获批规则复测，保留原评审结论。</span>
     </div>

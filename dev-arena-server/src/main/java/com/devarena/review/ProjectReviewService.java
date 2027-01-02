@@ -3,6 +3,7 @@ package com.devarena.review;
 import com.devarena.acceptance.CoverageService;
 import com.devarena.acceptance.StudyRoomSuite;
 import com.devarena.clienttask.ClientTaskService;
+import com.devarena.clienttask.RegressionChecklist;
 import com.devarena.clienttask.RegressionNotebook;
 import com.devarena.clienttask.RegressionService;
 import com.devarena.execution.model.ExecutionFilter;
@@ -48,15 +49,18 @@ public class ProjectReviewService {
         return collect(projectId, true);
     }
 
-    public record FeedbackInputs(ProjectReview review, RegressionNotebook.Practice practice) {
+    public record FeedbackInputs(ProjectReview review, RegressionNotebook.Practice practice,
+                                 RegressionChecklist.Summary regression) {
     }
 
     public FeedbackInputs forFeedback(long projectId) {
         var review = review(projectId);
         var delivery = review.delivery();
-        var practice = delivery == null || delivery.totals().issues() == 0 ? null
-                : regressions.notebook(delivery).recommendation();
-        return new FeedbackInputs(review, practice);
+        if (delivery == null || delivery.totals().issues() == 0) {
+            return new FeedbackInputs(review, null, null);
+        }
+        var notebook = regressions.notebook(delivery);
+        return new FeedbackInputs(review, notebook.recommendation(), notebook.summary());
     }
 
     /** 评分规则不依赖甲方回执，单独查分也无需扫描交付历史。 */

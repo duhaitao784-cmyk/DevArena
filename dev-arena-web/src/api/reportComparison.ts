@@ -281,6 +281,7 @@ function deliveryMatches(section: string, report: ComparedReport) {
   if (!advice) return section === '这份评审未保存交付快照。'
   const t = advice.performance.totals
   const practice = advice.practice
+  const list = advice.regression
   const exercise = practice
     ? [
         '- **回归练习**　' + checks[practice.check] + ' · ' + practiceStates[practice.state],
@@ -288,6 +289,12 @@ function deliveryMatches(section: string, report: ComparedReport) {
         '- ' + plain(practice.verify),
       ]
     : []
+  if (list)
+    exercise.push(
+      `- **回归清单**　共 ${list.total} 项，已验证 ${list.verified} 项，失败 ${list.failed} 项，阻塞 ${list.blocked} 项，待验证 ${list.pending} 项`,
+      `- 旧结论 ${list.stale} 项，反复失败 ${list.repeated} 项，清理待核实 ${list.cleanupReviews} 项`,
+      '- ' + plain(list.advice),
+    )
   const counts =
     `收到 ${t.received} 封来信，已交付 ${t.delivered} 封，其中旧版凭证 ${t.legacy} 封。` +
     `专项试订 ${t.attempts} 次，返工 ${t.rework} 次，待核实 ${t.blocked} 次，验收中 ${t.reviewing} 次。`
