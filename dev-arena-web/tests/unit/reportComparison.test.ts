@@ -257,6 +257,33 @@ describe('Markdown 附件', () => {
     for (const part of ['### 前一份', '未保存', '返工 1', '已解决 1', sample.goal, sample.question]) {
       expect(() => download(text.replace(part, '其他'))).toThrow()
     }
+    const practice = {
+      taskId: sample.taskId,
+      check: 'LAST_CREATE',
+      state: 'FIXED',
+      action: '试订最后一天，核对 HTTP 201。',
+      verify: '确认预约号和清理结果。',
+    }
+    const newer = parse({
+      ...result,
+      to: Object.assign({}, result.to, { delivery: { ...sample, practice } }),
+    })
+    const withPractice = text.replace(
+      sample.question,
+      [
+        sample.question,
+        '- **回归练习**　最后一天订座 · 已修复',
+        '- ' + practice.action,
+        '- ' + practice.verify,
+      ].join('\n'),
+    )
+    const verifyExercise = (content: string) => verifyComparisonDocument(content, 'text/markdown', newer)
+    expect(() => verifyExercise(withPractice)).not.toThrow()
+    expect(() => verifyExercise(text)).toThrow()
+    expect(() => download(withPractice)).toThrow()
+    for (const part of ['最后一天订座 · 已修复', practice.action, practice.verify]) {
+      expect(() => verifyExercise(withPractice.replace(part, '其他'))).toThrow()
+    }
   })
   it('只接受 Markdown，核对项目、版本、两份来源和评审正文', () => {
     expect(() => verify(raw, 'text/html')).toThrow()

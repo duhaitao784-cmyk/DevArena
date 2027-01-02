@@ -9,7 +9,7 @@ import {
 import type { Points, ScoreItem } from '../projectScore'
 import { differentWindow } from '../bookingRules'
 import { member, requiredText } from './catalog'
-import { parseDeliveryAdvice } from './deliveryPerformance'
+import { checks, parseDeliveryAdvice, practiceStates } from './deliveryPerformance'
 import { ApiError, request } from './http'
 import { parseNextSteps, parseReportSummary, type ReportSummary } from './projectFeedback'
 import { record } from './projectReview'
@@ -280,6 +280,14 @@ function deliveryMatches(section: string, report: ComparedReport) {
   const advice = report.delivery
   if (!advice) return section === '这份评审未保存交付快照。'
   const t = advice.performance.totals
+  const practice = advice.practice
+  const exercise = practice
+    ? [
+        '- **回归练习**　' + checks[practice.check] + ' · ' + practiceStates[practice.state],
+        '- ' + plain(practice.action),
+        '- ' + plain(practice.verify),
+      ]
+    : []
   const counts =
     `收到 ${t.received} 封来信，已交付 ${t.delivered} 封，其中旧版凭证 ${t.legacy} 封。` +
     `专项试订 ${t.attempts} 次，返工 ${t.rework} 次，待核实 ${t.blocked} 次，验收中 ${t.reviewing} 次。`
@@ -297,6 +305,7 @@ function deliveryMatches(section: string, report: ComparedReport) {
         '- **' + plain(advice.goal) + '**　' + plain(advice.action),
         '- ' + plain(advice.verify),
         '- ' + plain(advice.question),
+        ...exercise,
       ].join('\n')
   )
 }

@@ -103,7 +103,8 @@ final class EvaluationRunner {
                     var score = scoring.evaluate(review);
                     var mode = "demo".equals(provider) ? ProjectFeedback.Mode.DEMO : ProjectFeedback.Mode.LIVE;
                     var feedback = agents.require(ProjectReviewerAgent.ROLE)
-                            .execute(new ProjectReviewerAgent.Context(score, mode, review.delivery()), activity);
+                            .execute(new ProjectReviewerAgent.Context(score, mode, review.delivery(),
+                                    EvaluationReview.practice(review)), activity);
                     var advice = feedback.nextSteps().stream().map(step -> step.action() + step.verify())
                             .collect(Collectors.joining("。"));
                     var delivery = feedback.delivery();

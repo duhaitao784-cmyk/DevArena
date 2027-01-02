@@ -1,5 +1,6 @@
 import { runLabels } from './acceptance'
 import { deliveryLabels } from './api/deliveries'
+import type { PracticeCheck } from './api/deliveryPerformance'
 import type { ProjectEvent } from './api/projectEvents'
 import { requestStates } from './changes'
 import { statusLabels } from './requirements'
@@ -65,6 +66,7 @@ export type ReviewPreset =
   'DRAFT' | 'CONFIRMED' | 'PENDING' | 'UNCOVERED' | 'NOT_RUN' | 'REVIEW_REQUIRED'
 export type ReviewVisit =
   | { view: 'letter'; taskId: number }
+  | { view: 'regression'; taskId?: number; check?: PracticeCheck }
   | { view: 'review'; feedback: '1'; reportId: string }
   | { view: 'interview'; sessionId?: string }
   | { view: 'requirements'; requirementId?: number; preset?: 'DRAFT' | 'CONFIRMED' }

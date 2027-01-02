@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { ArrowRight, BadgeCheck, Bot, ChevronDown, Download, FileCheck2 } from '@lucide/vue'
 import { metricOf, providers, type ReviewReceipt } from '../api/projectFeedback'
+import DeliveryPractice from './DeliveryPractice.vue'
 import { displayPoints as show, itemLabels, type Metric } from '../projectScore'
 import { downloadFeedback, practiceLink, reportMark } from '../projectFeedback'
 import { eventDay, eventTime, type ReviewVisit } from '../projectReview'
@@ -68,6 +69,7 @@ function open({ to }: ReturnType<typeof practiceLink>) {
       <p><strong>下一步</strong>　{{ feedback.delivery.action }}</p>
       <p><strong>如何验证</strong>　{{ feedback.delivery.verify }}</p>
       <p class="question">{{ feedback.delivery.question }}</p>
+      <DeliveryPractice v-if="!temporary" :delivery="feedback.delivery" @visit="emit('visit', $event)" />
       <DeliveryPerformance
         :data="feedback.delivery.performance"
         snapshot

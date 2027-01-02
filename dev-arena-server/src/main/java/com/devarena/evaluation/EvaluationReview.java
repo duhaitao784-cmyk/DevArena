@@ -10,6 +10,8 @@ import com.devarena.agent.reviewer.ProjectFeedback;
 import com.devarena.clienttask.ClientTask.Stage;
 import com.devarena.clienttask.DeliveryReceipt;
 import com.devarena.clienttask.DeliveryReview;
+import com.devarena.clienttask.RegressionNotebook;
+import com.devarena.acceptance.BookingWindowRules;
 import com.devarena.execution.model.ExecutionSummary;
 import com.devarena.incident.IncidentReview;
 import com.devarena.project.entity.Project;
@@ -56,6 +58,11 @@ final class EvaluationReview {
         return DeliveryReview.summarize(101, List.of(task));
     }
 
+    static RegressionNotebook.Practice practice(ProjectReview review) {
+        return review.delivery() == null ? null : RegressionNotebook.from(review.delivery(),
+                new BookingWindowRules.Rule(10, 23, 1L, 2), 2, "example", null, (task, check) -> null).recommendation();
+    }
+
     static boolean valid(String id, ProjectFeedback feedback) {
         if (isDelivery(id)) {
             boolean fixed = "review-delivery-fixed".equals(id);
@@ -64,6 +71,7 @@ final class EvaluationReview {
                     && feedback.assessment().score().compareTo(BigDecimal.valueOf(100)) == 0
                     && feedback.delivery() != null && feedback.delivery().taskId() == 3
                     && feedback.delivery().performance().equals(fixture(id).delivery())
+                    && practice(fixture(id)).equals(feedback.delivery().practice())
                     && feedback.delivery().goal().contains(fixed ? "回归测试" : "返工项");
         }
         return feedback != null && feedback.status() == ProjectFeedback.Status.GENERATED

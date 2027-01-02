@@ -187,3 +187,11 @@ GET {{baseUrl}}/projects/{{acceptanceProject}}/client-tasks/{{acceptanceTask}}/d
     client.assert(response.status === 200 && Array.isArray(response.body), "应返回本任务的交付回执");
     client.assert(response.body.length === 0, "不符合条件的交付没有试订记录");
 %}
+
+### 18. 读取项目错题本。未发生业务返工时不应创建练习
+GET {{baseUrl}}/projects/{{acceptanceProject}}/regressions
+
+> {%
+    client.assert(response.status === 200 && Array.isArray(response.body.items), "应返回项目错题本");
+    client.assert(response.body.items.length === 0, "拒绝交付没有产生错题");
+%}

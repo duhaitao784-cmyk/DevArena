@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @Profile("mysql")
 public class ProjectRunGuard {
 
-    public enum Operation { ACCEPTANCE, INCIDENT, DELIVERY }
+    public enum Operation { ACCEPTANCE, INCIDENT, DELIVERY, REGRESSION }
 
     private final ConcurrentHashMap<Long, Operation> running = new ConcurrentHashMap<>();
 
@@ -27,6 +27,9 @@ public class ProjectRunGuard {
         }
         if (current == Operation.DELIVERY) {
             throw new ApiException(HttpStatus.CONFLICT, "DELIVERY_IN_PROGRESS", "王经理正在验收交付，请稍后刷新来信");
+        }
+        if (current == Operation.REGRESSION) {
+            throw new ApiException(HttpStatus.CONFLICT, "REGRESSION_IN_PROGRESS", "该项目正在专项复测，请稍后回查练习记录");
         }
         try {
             return task.get();

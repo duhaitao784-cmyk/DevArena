@@ -5,7 +5,7 @@ import { taskStages } from './clientTasks'
 import { deliveryLabels } from './deliveries'
 import { nonNegative, positive, rows, type Project } from './projects'
 
-const checks = {
+export const checks = {
   LAST_QUERY: '最后一天查空位',
   OUTSIDE_QUERY: '超限查询',
   LAST_CREATE: '最后一天订座',
@@ -14,6 +14,13 @@ const checks = {
   CHECK_SAVED: '回查原单',
   OLD_ORDER: '旧单回查与重放',
 }
+export const practiceStates = {
+  PENDING: '待修复',
+  FIXED: '已修复',
+  VERIFIED: '已验证',
+  REGRESSED: '再次失败',
+}
+export type PracticeCheck = keyof typeof checks
 export const blockers = {
   CLEANUP: '清理待核对',
   INTERRUPTED: '试订中断',
@@ -169,6 +176,23 @@ export function parsePerformance(raw: unknown, project: Project) {
 export type DeliveryPerformance = NonNullable<ReturnType<typeof parsePerformance>>
 export type TaskPerformance = DeliveryPerformance['tasks'][number]
 
+function parsePractice(raw: unknown, performance: DeliveryPerformance) {
+  if (raw == null) return undefined
+  check(isObject(raw))
+  const taskId = positive(raw.taskId)
+  const item = member(checks, raw.check)
+  const issue = performance.tasks.find((t) => t.taskId === taskId)?.issues.find((i) => i.check === item)
+  const state = member(practiceStates, raw.state)
+  check(issue && (state !== 'PENDING' || !issue.fixed) && (state !== 'FIXED' || issue.fixed))
+  return {
+    taskId,
+    check: item,
+    state,
+    action: requiredText(raw.action),
+    verify: requiredText(raw.verify),
+  }
+}
+
 export function parseDeliveryAdvice(raw: unknown, project: Project) {
   if (raw == null) return undefined
   check(isObject(raw))
@@ -178,6 +202,7 @@ export function parseDeliveryAdvice(raw: unknown, project: Project) {
   return {
     performance,
     taskId,
+    practice: parsePractice(raw.practice, performance),
     goal: requiredText(raw.goal),
     evidence: requiredText(raw.evidence),
     action: requiredText(raw.action),
@@ -185,3 +210,4 @@ export function parseDeliveryAdvice(raw: unknown, project: Project) {
     question: requiredText(raw.question),
   }
 }
+export type DeliveryAdvice = NonNullable<ReturnType<typeof parseDeliveryAdvice>>

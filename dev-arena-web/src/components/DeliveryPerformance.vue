@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue'
 import { ElDialog } from 'element-plus'
-import { ArrowRight, CheckCheck, ChevronDown, FileCheck2, History, Mail, MoveRight } from '@lucide/vue'
+import {
+  ArrowRight,
+  BookOpenCheck,
+  CheckCheck,
+  ChevronDown,
+  FileCheck2,
+  History,
+  Mail,
+  MoveRight,
+} from '@lucide/vue'
 import { taskStages } from '../api/clientTasks'
 import { getDelivery, deliveryLabels, type Delivery } from '../api/deliveries'
 import { blockers, type DeliveryPerformance, type TaskPerformance } from '../api/deliveryPerformance'
@@ -75,6 +84,9 @@ function openReport(runId: Delivery['runId']) {
       <h2><FileCheck2 :size="19" />{{ snapshot ? '评审时的交付表现' : '甲方交付表现' }}</h2>
       <span class="muted small">独立统计 · 不计入总分</span>
       <div v-if="!snapshot" class="ac-row tools">
+        <button v-if="totals.issues" class="link-btn" @click="emit('visit', { view: 'regression' })">
+          <BookOpenCheck :size="15" />项目错题本
+        </button>
         <button class="link-btn" @click="emit('events', 'CLIENT_TASK')">
           <Mail :size="15" />来信记录
         </button>

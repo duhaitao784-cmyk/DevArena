@@ -6,7 +6,7 @@ import { useConfirmation } from './useConfirmation'
 
 // 验收和演练可能已写入学员应用，真实评审可能已计费。确认后只提交一次，恢复时只读历史。
 export function useRunExecution<T>(
-  view: 'acceptance' | 'incidents' | 'review',
+  view: 'acceptance' | 'incidents' | 'review' | 'regression',
   lookup: (copy: T, signal: AbortSignal) => Promise<T>,
   show: (report: T) => void,
   notify?: () => void,
@@ -34,25 +34,31 @@ export function useRunExecution<T>(
     clearError()
     show(report)
   }
-  async function verifyStorage() {
-    const copy = unconfirmed.value
-    if (!copy || checking.value) return
+  async function recover(read: (signal: AbortSignal) => Promise<T>, copy?: T) {
+    if (checking.value || running.value) return
     checking.value = true
     lookupError.value = undefined
     try {
-      const saved = await lookup(copy, active.signal)
-      if (JSON.stringify(saved) !== JSON.stringify(copy))
+      const saved = await read(active.signal)
+      if (copy && JSON.stringify(saved) !== JSON.stringify(copy))
         throw new ApiError('INVALID_RESPONSE', '历史报告与临时回执不一致，请保留下载文件并核对。')
       if (!active.signal.aborted) {
         checking.value = false
         openResult(saved)
-        ElMessage.success(view === 'review' ? '已确认评审报告保存成功' : '已找到本轮报告，清理回执一致')
+        if (view !== 'regression')
+          ElMessage.success(
+            view === 'review' ? '已确认评审报告保存成功' : '已找到本轮报告，清理回执一致',
+          )
       }
     } catch (e) {
       if (!active.signal.aborted) lookupError.value = apiError(e)
     } finally {
       checking.value = false
     }
+  }
+  async function verifyStorage() {
+    const copy = unconfirmed.value
+    if (copy) await recover((signal) => lookup(copy, signal), copy)
   }
   async function execute(send: (signal: AbortSignal) => Promise<{ stored: boolean; report: T }>) {
     if (!confirming.value || running.value || unconfirmed.value || launchError.value) return
@@ -84,7 +90,7 @@ export function useRunExecution<T>(
 
   // 离开页面不会终止后端任务。临时回执只放在页面内存中。
   const ask = useConfirmation()
-  const label = { acceptance: '验收', incidents: '演练', review: '评审' }[view]
+  const label = { acceptance: '验收', incidents: '演练', review: '评审', regression: '回归练习' }[view]
   const atRisk = computed(() => running.value || !!unconfirmed.value || unknown.value)
   // 刷新或关闭标签页时只能由浏览器拦截，站内导航则等待工作台弹窗的选择。
   function warn(e: BeforeUnloadEvent) {
@@ -153,6 +159,8 @@ export function useRunExecution<T>(
     lookedUp,
     clearError,
     verifyStorage,
+    recover,
+    canLeave,
     execute,
     discardReceipt,
   }

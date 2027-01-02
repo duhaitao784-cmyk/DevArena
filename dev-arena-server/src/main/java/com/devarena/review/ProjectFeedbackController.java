@@ -61,11 +61,12 @@ public class ProjectFeedbackController {
         var mode = mode(body);
         return monitor.run(Operation.REVIEW_PROJECT, response, trace -> {
             // 只读取一次项目复盘。只读事务返回后再生成评语，不在模型等待期间占用数据库连接。
-            var review = reviews.review(projectId);
+            var inputs = reviews.forFeedback(projectId);
+            var review = inputs.review();
             trace.bind(projectId, null, null);
             var activity = trace.begin(ProjectReviewerAgent.ROLE, Operation.REVIEW_PROJECT);
             var feedback = reviewer.execute(
-                    new ProjectReviewerAgent.Context(engine.evaluate(review), mode, review.delivery()), activity);
+                    new ProjectReviewerAgent.Context(engine.evaluate(review), mode, review.delivery(), inputs.practice()), activity);
             if (feedback.status() == ProjectFeedback.Status.GENERATED) {
                 reports.append(trace.id(), feedback);
                 response.setHeader("X-Report-Id", trace.id());

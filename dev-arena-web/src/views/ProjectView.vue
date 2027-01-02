@@ -60,6 +60,7 @@ const PracticeTask = defineAsyncComponent(() => import('../components/PracticeTa
 const CoverageBoard = defineAsyncComponent(() => import('../components/CoverageBoard.vue'))
 const IncidentBoard = defineAsyncComponent(() => import('../components/IncidentBoard.vue'))
 const ProjectReviewBoard = defineAsyncComponent(() => import('../components/ProjectReviewBoard.vue'))
+const RegressionNotebook = defineAsyncComponent(() => import('../components/RegressionNotebook.vue'))
 
 const props = defineProps<{ id: string }>()
 const catalog = useCatalog()
@@ -116,6 +117,12 @@ const requirementId = computed(() => addressId(route.query.requirementId))
 const requestId = computed(() => addressId(route.query.requestId))
 const panel = shallowRef<{ sessionId?: string; key: number }>()
 const mailbox = ref<InstanceType<typeof ClientMailbox>>()
+const notebook = shallowRef<Extract<ReviewVisit, { view: 'regression' }> & { returnTo?: number }>()
+function closeNotebook() {
+  const id = notebook.value?.returnTo
+  notebook.value = undefined
+  if (id) mailbox.value?.open(id)
+}
 const letters = shallowRef<ClientTask[]>([])
 const {
   data: mail,
@@ -126,6 +133,7 @@ const {
 // 刷新时保留已打开的来信和当前会话。跨项目切换时立即丢弃旧记录。
 watch(projectId, () => {
   letters.value = []
+  notebook.value = undefined
 })
 watch(mail, (rows) => {
   if (rows) letters.value = rows
@@ -224,6 +232,7 @@ onBeforeRouteUpdate((to, from) => {
 // 仅在导航成功后切换会话和解除旧面板的锁。取消后退时保留正在编辑的内容。
 watch(view, (next) => {
   expanded.value = false
+  notebook.value = undefined
   busy.value = false
   uncertain.value = false
   edit.value = undefined
@@ -262,6 +271,10 @@ function switchView(
 }
 // 复盘只预选目标工作台第一次展示的筛选条件，后续筛选由各工作台自行管理。
 function visit(destination: ReviewVisit) {
+  if (destination.view === 'regression') {
+    notebook.value = destination
+    return
+  }
   if (destination.view === 'letter') return mailbox.value?.open(destination.taskId)
   if (destination.view === 'interview') return switchView('interview', {}, destination.sessionId)
   if ('preset' in destination) {
@@ -458,7 +471,15 @@ function saved(item: Project) {
       @changes="openChange"
       @coverage="switchView('coverage', { requirementId: $event })"
       @acceptance="switchView('acceptance', { runId: $event })"
+      @practice="notebook = { view: 'regression', taskId: $event, returnTo: $event }"
       @requirements="switchView('requirements')"
+    />
+    <RegressionNotebook
+      v-if="notebook && supportsCoverage"
+      :project-id="project.id"
+      :initial="notebook"
+      :writable="writable && !busy && !uncertain"
+      @close="closeNotebook"
     />
     <PracticeTask
       v-if="

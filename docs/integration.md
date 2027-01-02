@@ -67,7 +67,7 @@
 
 ### 可选的预约窗口自测
 
-V1.3.3 的 [Java 模板](../dev-arena-starters/study-room-starter/README.md)启动时在独立日程表上自测一次，并在清单中增加 `bookingWindow` 对象。自建应用可以省略该字段，原有六字段清单仍然有效。平台不会读取学员源码或执行应用提供的命令。
+V1.3.4 的 [Java 模板](../dev-arena-starters/study-room-starter/README.md)启动时在独立日程表上自测一次，并在清单中增加 `bookingWindow` 对象。自建应用可以省略该字段，原有六字段清单仍然有效。平台不会读取学员源码或执行应用提供的命令。
 
 | 字段 | 约定 |
 | --- | --- |

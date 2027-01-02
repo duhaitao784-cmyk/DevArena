@@ -96,7 +96,22 @@ final class ProjectComparisonDocument {
         }
         text.append("- ").append(plain(advice.evidence())).append("\n- **").append(plain(advice.goal()))
                 .append("**　").append(plain(advice.action())).append("\n- ").append(plain(advice.verify()))
-                .append("\n- ").append(plain(advice.question())).append("\n\n");
+                .append("\n- ").append(plain(advice.question())).append('\n');
+        var practice = advice.practice();
+        if (practice != null) {
+            var issue = advice.performance().tasks().stream().filter(task -> task.taskId() == practice.taskId())
+                    .flatMap(task -> task.issues().stream()).filter(i -> i.check().equals(practice.check()))
+                    .findFirst().orElseThrow();
+            String state = switch (practice.state()) {
+                case PENDING -> "待修复";
+                case FIXED -> "已修复";
+                case REGRESSED -> "再次失败";
+                case VERIFIED -> "已验证";
+            };
+            text.append("- **回归练习**　").append(plain(issue.title())).append(" · ").append(state)
+                    .append("\n- ").append(plain(practice.action())).append("\n- ").append(plain(practice.verify())).append('\n');
+        }
+        text.append('\n');
     }
 
     private static void highlight(StringBuilder text, ProjectReportComparison comparison, String title, List<Metric> ids) {

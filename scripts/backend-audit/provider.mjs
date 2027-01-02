@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { events, request } from './examples.mjs';
@@ -201,9 +202,32 @@ export async function checkDelivery(origin, provider, mock, variables, incomplet
         assert(!JSON.stringify(brief).match(/taskId|projectId|runId|guest-|sessionId|LOCAL_PRIVATE_DETAIL|寒假提前订座/));
         assert.deepEqual((await api('/review/reports/latest')).feedback, assessment);
         assert.equal(mock.calls, before + 2);
+        const book = await api('/regressions');
+        const item = book.items[0];
+        assert.equal(book.items.length, 1);
+        assert.equal(item.check, 'LAST_CREATE');
+        assert.equal(item.state, passed ? 'FIXED' : 'PENDING');
+        assert.deepEqual(assessment.delivery.practice, { taskId: item.taskId, check: item.check,
+            state: item.state, action: item.action, verify: item.verify });
+        const exercise = '/regressions/' + item.taskId + '/' + item.check;
+        const request = { runId: randomUUID(), integrationVersion: connection.version,
+            ruleChangeId: proposal.id, failedAttempt: item.failed.attempt };
+        const result = await api(exercise + '/run', request);
+        assert.equal(result.status, passed ? 'PASSED' : 'FAILED');
+        assert.equal(result.attempt, attempt);
+        assert.deepEqual(await api(exercise + '/run', request), result);
+        assert.deepEqual(await api(exercise + '/runs/' + request.runId), result);
+        assert.deepEqual((await api('/review')).delivery, overview.delivery);
+        assert.deepEqual(await api('/review/score'), score);
+        assert.equal(mock.calls, before + 2, '练习不得调用模型');
+        const updated = await api('/review/feedback', { mode: 'LIVE' });
+        assert.equal(updated.delivery.practice.state, passed ? 'VERIFIED' : 'REGRESSED');
+        assert.equal(mock.calls, before + 3);
+        assert(!JSON.stringify(mock.lastRequest).includes(request.runId));
+        assert(!JSON.stringify(mock.lastRequest).match(/practice-|inspection|applicationVersion|integrationVersion/));
     }
     assert.equal((await api('/client-tasks'))[0].kind, 'RESTORE');
-    console.log(provider, '专项返工、模型意见回退、重交、匿名项目评审、快照回查及免重复调用已通过。');
+    console.log(provider, '返工、回归练习、重交、匿名项目评审、模型意见回退和快照回查已通过。');
 }
 
 export async function checkStreamEnd(origin, provider, mock) {

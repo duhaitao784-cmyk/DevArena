@@ -48,7 +48,7 @@ public interface RequirementChangeRequestMapper extends BaseMapper<RequirementCh
 
     // 每个项目最多一份窗口申请待审，且审批时会核对前一份生效申请，编号即生效顺序。
     @Select("""
-            SELECT id, requirement_id, applied_version, window_to_days FROM requirement_change_request
+            SELECT id, requirement_id, applied_version, window_from_days, window_to_days FROM requirement_change_request
             WHERE project_id = #{projectId} AND status = 'APPROVED' AND window_to_days IS NOT NULL
             ORDER BY id DESC LIMIT 1
             """)

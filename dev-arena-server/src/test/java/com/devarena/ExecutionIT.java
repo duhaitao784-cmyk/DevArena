@@ -80,7 +80,8 @@ class ExecutionIT extends MySqlIntegrationTestSupport {
                        (SELECT COUNT(*) FROM incident_run) incident_runs,
                        (SELECT COUNT(*) FROM project_review_report) review_reports,
                        (SELECT COUNT(*) FROM client_change_task) client_tasks,
-                       (SELECT COUNT(*) FROM client_delivery) delivery_receipts
+                       (SELECT COUNT(*) FROM client_delivery) delivery_receipts,
+                       (SELECT COUNT(*) FROM regression_run) regression_runs
                 """);
     }
 

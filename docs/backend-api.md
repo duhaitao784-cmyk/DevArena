@@ -1,8 +1,8 @@
-# DevArena V1.3.3 后端接口索引
+# DevArena V1.3.4 后端接口索引
 
-供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.3 在[甲方来信](client-tasks.md#接口与状态)和[交付验收](client-delivery.md#反馈来源和接口)基础上，支持[按次数回查交付、项目复盘和评审](delivery-review.md#接口与模型边界)。申请中的 `bookingWindowChange` 仍由[项目验收计划](booking-window-changes.md#用-api-复现)校验。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
+供本机 [Web 工作台](../dev-arena-web/README.md)联调使用。V1.3.4 支持从[交付复盘和评审](delivery-review.md#接口与模型边界)进入[项目错题本](regression-practice.md#接口与断线回查)，在当前审批规则下执行专项复测。另见[跨域访问和流式聊天](web-integration.md)、[功能验收与已知问题](backend-acceptance.md)和[架构复盘](backend-architecture.md)。
 
-按 HTTP 方法和路径模板去重，共 25 个控制器、88 条路由，含 59 个 GET、23 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 87 条。最后一条由学员应用回调，浏览器不应直接调用。
+按 HTTP 方法和路径模板去重，共 26 个控制器、92 条路由，含 62 个 GET、24 个 POST、2 个 PUT、3 个 PATCH 和 1 个 DELETE。客户端使用 `/api/v1` 下的 91 条。最后一条由学员应用回调，浏览器不应直接调用。
 
 - **通用** 支持内存和 MySQL。可用角色、场景能力、演练执行权限随配置变化，以响应为准。
 - **内存** 仅用于未启用 `mysql` 时的本地执行记录。启动 `mysql` 后查询要带项目路径，否则返回 400。
@@ -95,6 +95,17 @@
 | `POST /api/v1/projects/{projectId}/client-tasks/{taskId}/deliver` | 提交合格报告 `runId` 并试订，`mode` 默认为 `DEMO` | MySQL | [acceptance · 16](../dev-arena-server/acceptance.http#L174) · [返工与重交](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) |
 | `GET /api/v1/projects/{projectId}/client-tasks/{taskId}/deliveries` | 按交付次数倒序返回回执，支持 `before`、`limit` | MySQL | [acceptance · 17](../dev-arena-server/acceptance.http#L184) |
 | `GET /api/v1/projects/{projectId}/client-tasks/{taskId}/deliveries/{attempt}` | 按项目、来信和交付次数回查一份专项回执 | MySQL | [交付复盘](delivery-review.md#接口与模型边界) |
+
+## 回归练习（4）
+
+[RegressionController](../dev-arena-server/src/main/java/com/devarena/clienttask/RegressionController.java) · [执行范围与断线回查](regression-practice.md#接口与断线回查)
+
+| 方法与路径 | 用途 | 模式 | 已验证示例 |
+| --- | --- | --- | --- |
+| `GET /api/v1/projects/{projectId}/regressions` | 当前规则、接入、返工项和最近练习 | MySQL | [acceptance · 18](../dev-arena-server/acceptance.http#L191) |
+| `POST /api/v1/projects/{projectId}/regressions/{taskId}/{check}/run` | 提交练习编号、接入版本、规则来源和返工次数，执行专项检查 | MySQL | [交付与练习](../dev-arena-web/scripts/delivery.mjs) |
+| `GET /api/v1/projects/{projectId}/regressions/{taskId}/{check}/runs` | 练习历史，支持 `before`、`limit` | MySQL | [项目集成测试](../dev-arena-server/src/test/java/com/devarena/ClientTaskIT.java) |
+| `GET /api/v1/projects/{projectId}/regressions/{taskId}/{check}/runs/{runId}` | 按原练习编号回查，避免重复试订 | MySQL | [断线回查](../dev-arena-web/tests/e2e/regressions.spec.ts) |
 
 ## Agent、执行记录与评测（12）
 

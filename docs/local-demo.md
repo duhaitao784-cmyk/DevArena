@@ -57,14 +57,14 @@ docker compose up -d --build --wait
 | 使用现有镜像继续 | `docker compose up -d --wait` | `.\demo.cmd start` 会同时检查构建 |
 | 更新源码后重新构建 | `docker compose up -d --build --wait` | `.\demo.cmd start` |
 
-**升级到 V1.3.3**　先备份学员解答和数据库，确认测试预约已清理。更新代码后，在仓库根目录只执行所用环境对应的命令。如果两个环境都用，请分别更新。
+**升级到 V1.3.4**　先备份学员解答和数据库，确认测试预约已清理。更新代码后，在仓库根目录只执行所用环境对应的命令。如果两个环境都用，请分别更新。
 
 | 环境 | 完整重建 |
 | --- | --- |
 | 8090 演示 | `docker compose up -d --build --wait` |
 | 8091 Java 实战 | `docker compose -f compose.yaml -f compose.practice.yaml up -d --build --wait` |
 
-后端启动时 [Flyway 自动迁移至 V13](database.md)，保留原项目、申请和旧报告。无需修改 `.env`、删除数据卷或手动导入 SQL。从 V1.3.2 升级没有新迁移，原有专项回执可直接用于复盘和新评审。更早的交付保留凭证，旧评审不补写交付结果。查看历史无需重试。更新过学员应用时，回到原项目点「检查连接」并重新验收，满足条件后就会收到[王经理来信](client-tasks.md)。仅改过需求文字的项目仍使用原场景上限，按[进阶练习](booking-window-changes.md)提交带天数的新申请即可调整。
+后端启动时 [Flyway 自动迁移至 V14](database.md)，保留原项目、申请和旧报告。无需修改 `.env`、删除数据卷或手动导入 SQL。原有返工回执可直接生成[项目错题本](regression-practice.md)，已保存的评审保持原样。升级不会自动试订。更新过学员应用时，回到原项目点「检查连接」再复测。正式交付请使用当前规则下的合格平台报告。仅改过需求文字的项目仍使用原场景上限，按[进阶练习](booking-window-changes.md)提交带天数的新申请即可调整。
 
 演示库、实战库和[开发库](../deploy/compose.yaml)分别保存记录。要查看以前的记录，请打开原来的环境。
 

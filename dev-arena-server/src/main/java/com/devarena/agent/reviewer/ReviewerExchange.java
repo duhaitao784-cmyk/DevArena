@@ -29,7 +29,7 @@ final class ReviewerExchange {
     private static final Pattern PROSE = Pattern.compile("[\\p{IsHan} ，。、；！？：‘’“”（）《》「」…—]+");
     private static final Pattern GRADE = Pattern.compile("满分|[零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰点]+分|分数|总分|评级|打分");
     private static final Pattern DELIVERY_CLAIM = Pattern.compile(
-            "交付|返工|收货|试订|旧单|王经理|甲方.{0,8}(?:通过|确认完成|认可|验收|接受)|扣分");
+            "交付|返工|收货|试订|旧单|王经理|专项复测|回归练习|错题|甲方.{0,8}(?:通过|确认完成|认可|验收|接受)|扣分");
 
     private ReviewerExchange() {
     }
@@ -47,7 +47,7 @@ final class ReviewerExchange {
         static Delivery of(DeliveryAdvice advice) {
             return advice == null || advice.performance().totals().attempts() == 0 ? null :
                     new Delivery(advice.performance().totals(), advice.evidence(), advice.goal(),
-                            DeliveryAdvice.questions(advice.task().stage()));
+                            DeliveryAdvice.questions(advice.task().stage(), advice.practice()));
         }
     }
 

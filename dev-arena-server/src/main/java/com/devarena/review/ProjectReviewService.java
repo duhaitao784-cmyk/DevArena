@@ -3,6 +3,8 @@ package com.devarena.review;
 import com.devarena.acceptance.CoverageService;
 import com.devarena.acceptance.StudyRoomSuite;
 import com.devarena.clienttask.ClientTaskService;
+import com.devarena.clienttask.RegressionNotebook;
+import com.devarena.clienttask.RegressionService;
 import com.devarena.execution.model.ExecutionFilter;
 import com.devarena.execution.store.ExecutionStore;
 import com.devarena.incident.IncidentReviewService;
@@ -27,20 +29,34 @@ public class ProjectReviewService {
     private final CoverageService coverage;
     private final IncidentReviewService incidents;
     private final ClientTaskService clients;
+    private final RegressionService regressions;
 
     public ProjectReviewService(ProjectService projects, ProjectReviewMapper records, ExecutionStore executions,
-                                CoverageService coverage, IncidentReviewService incidents, ClientTaskService clients) {
+                                CoverageService coverage, IncidentReviewService incidents, ClientTaskService clients,
+                                RegressionService regressions) {
         this.projects = projects;
         this.records = records;
         this.executions = executions;
         this.coverage = coverage;
         this.incidents = incidents;
         this.clients = clients;
+        this.regressions = regressions;
     }
 
     /** 一次请求共用同一个 MySQL 快照，避免把验收期间新提交的需求或演练混入本次复盘。 */
     public ProjectReview review(long projectId) {
         return collect(projectId, true);
+    }
+
+    public record FeedbackInputs(ProjectReview review, RegressionNotebook.Practice practice) {
+    }
+
+    public FeedbackInputs forFeedback(long projectId) {
+        var review = review(projectId);
+        var delivery = review.delivery();
+        var practice = delivery == null || delivery.totals().issues() == 0 ? null
+                : regressions.notebook(delivery).recommendation();
+        return new FeedbackInputs(review, practice);
     }
 
     /** 评分规则不依赖甲方回执，单独查分也无需扫描交付历史。 */

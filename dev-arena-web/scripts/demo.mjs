@@ -163,7 +163,7 @@ async function checkDemo(page) {
     assert.equal(report.passed, partial ? 15 : 14)
     assert.equal(report.total, 15)
     assert.equal(report.cleanup.status, 'VERIFIED')
-    assert.equal(report.applicationVersion, '1.3.3')
+    assert.equal(report.applicationVersion, '1.3.4')
     assert.equal(report.maxDaysAhead, 7)
     assert.equal(report.ruleChangeId, 0)
     assert.equal(report.bookingWindow.suiteVersion, '2')
@@ -342,7 +342,7 @@ try {
   })
   console.log(
     delivery
-      ? '王经理试订、返工重交、复盘、两份评审、对比导出和重启回查通过。'
+      ? '王经理试订、两次专项复测、返工重交、复盘、两份评审、对比导出和重启回查通过。'
       : days
         ? '预约上限变更、边界验收、历史对比和重启回查通过。'
         : initial

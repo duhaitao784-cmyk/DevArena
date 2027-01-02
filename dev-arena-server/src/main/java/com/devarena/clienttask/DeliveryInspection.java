@@ -37,30 +37,54 @@ final class DeliveryInspection {
         }
 
         Slot slot(DeliveryReceipt receipt) {
-            return this == OUTSIDE_QUERY || this == OUTSIDE_CREATE ? receipt.outside() : receipt.lastDay();
+            return slot(receipt.lastDay(), receipt.outside());
+        }
+
+        Slot slot(Slot lastDay, Slot outside) {
+            return this == OUTSIDE_QUERY || this == OUTSIDE_CREATE ? outside : lastDay;
         }
     }
 
     private final StudyRoomService rooms;
-    private final DeliveryReceipt receipt;
+    private final long projectId;
+    private final int integrationVersion;
+    private final Slot lastDay;
+    private final Slot outside;
+    private final String requestPrefix;
+    private final String customerId;
     private final TrialBookings bookings;
     private String seat;
     private Reservation original;
 
     DeliveryInspection(StudyRoomService rooms, DeliveryReceipt receipt) {
+        this(rooms, receipt.projectId(), receipt.integrationVersion(), receipt.lastDay(), receipt.outside(),
+                "client-" + receipt.runId(), "guest-" + receipt.runId());
+    }
+
+    DeliveryInspection(StudyRoomService rooms, long projectId, int integrationVersion, Slot lastDay, Slot outside,
+                       String requestPrefix, String customerId) {
         this.rooms = rooms;
-        this.receipt = receipt;
-        this.bookings = new TrialBookings(rooms, receipt.projectId(), receipt.integrationVersion());
+        this.projectId = projectId;
+        this.integrationVersion = integrationVersion;
+        this.lastDay = lastDay;
+        this.outside = outside;
+        this.requestPrefix = requestPrefix;
+        this.customerId = customerId;
+        this.bookings = new TrialBookings(rooms, projectId, integrationVersion);
     }
 
     DeliveryReceipt.Inspection execute(String existingOrder) {
+        return execute(List.of(Step.values()), existingOrder);
+    }
+
+    DeliveryReceipt.Inspection execute(List<Step> steps, String existingOrder) {
         var checks = new ArrayList<Check>();
         long start = System.nanoTime();
         boolean stop = false;
         Cleanup cleanup;
         try {
-            for (var step : Step.values()) {
-                var slot = step.slot(receipt);
+            for (var step : steps) {
+                var slot = step.slot(lastDay, outside);
                 long before = System.nanoTime();
                 Outcome result;
                 if (stop) {
@@ -78,7 +102,7 @@ final class DeliveryInspection {
             }
         } finally {
             // 错误放行的超限订单也要回查、取消。只对允许查询的最后一天检查座位释放。
-            cleanup = bookings.cleanup(receipt.lastDay(), seat);
+            cleanup = bookings.cleanup(lastDay, seat);
         }
         return new DeliveryReceipt.Inspection(checks, cleanup, existingOrder);
     }
@@ -136,13 +160,12 @@ final class DeliveryInspection {
     }
 
     private List<String> available(Slot slot) {
-        return rooms.available(receipt.projectId(), receipt.integrationVersion(),
+        return rooms.available(projectId, integrationVersion,
                 slot.date(), slot.startTime(), slot.endTime()).availableSeatIds();
     }
 
     private Create request(String name, Slot slot) {
-        return new Create("client-" + receipt.runId() + "-" + name, "guest-" + receipt.runId(),
-                seat, slot.date(), slot.startTime(), slot.endTime());
+        return new Create(requestPrefix + "-" + name, customerId, seat, slot.date(), slot.startTime(), slot.endTime());
     }
 
     private record Outcome(Status status, String code, String actual) {

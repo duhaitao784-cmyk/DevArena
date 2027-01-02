@@ -60,7 +60,7 @@ class ReviewPlanTest {
         var review = new ProjectReview(PROJECT, turns, ExecutionSummary.from(List.of()), requirements, changes,
                 new ProjectReview.History(1, drills.runCount(), 0, 0), current, List.of(), null);
         var score = engine.evaluate(review);
-        var result = ReviewPlan.prepare(score, Mode.DEMO, null);
+        var result = ReviewPlan.prepare(score, Mode.DEMO, null, null);
         assertThat(result.assessment()).isSameAs(score);
         assertThat(result.strengths()).hasSizeLessThanOrEqualTo(2).extracting(Strength::metric).doesNotHaveDuplicates();
         assertThat(result.nextSteps()).hasSizeLessThanOrEqualTo(3).extracting(NextStep::metric).doesNotHaveDuplicates();

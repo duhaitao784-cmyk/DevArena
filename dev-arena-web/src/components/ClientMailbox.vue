@@ -45,6 +45,7 @@ const emit = defineEmits<{
   requirements: []
   coverage: [requirementId: number]
   acceptance: [runId?: string]
+  practice: [taskId: number]
 }>()
 const latest = computed(() => props.letters[0])
 const selected = ref<number>()
@@ -72,6 +73,16 @@ const canDraft = computed(
 )
 const approved = computed(() => letter.value?.requestStatus === 'APPROVED')
 const ready = computed(() => !!letter.value?.deliveryRunId)
+// 旧来信只带最近的回执。刷新错题本时再核实历次返工，不把一次阻塞当成错题。
+const canPractice = computed(
+  () =>
+    letter.value &&
+    ['READY', 'REWORK', 'RETEST', 'BLOCKED'].includes(letter.value.stage) &&
+    props.letters.some(
+      ({ lastDelivery }) =>
+        lastDelivery && (lastDelivery.status === 'REWORK' || lastDelivery.attempt > 1),
+    ),
+)
 const mapped = computed(
   () => ready.value || ['RETEST', 'REVIEWING', 'REWORK', 'BLOCKED'].includes(letter.value?.stage ?? ''),
 )
@@ -178,6 +189,10 @@ function coverage(requirementId: number) {
 function acceptance(runId?: string) {
   visible.value = false
   emit('acceptance', runId)
+}
+function practice(taskId: number) {
+  visible.value = false
+  emit('practice', taskId)
 }
 function reloadProposal() {
   proposal.value = undefined
@@ -361,7 +376,13 @@ async function act(action: 'contact' | 'deliver') {
         <p v-if="inspecting" role="status" class="working">
           <LoaderCircle :size="17" class="spin" />王经理正在试订并核对结果，请稍候…
         </p>
-        <div v-else-if="letter.stage === 'READY' && writable && !temporary" class="trial">
+        <div v-if="canPractice && !temporary && !inspecting" class="hint row practice">
+          <span>如有返工项，可按当前规则复测。练习不影响交付资格。</span>
+          <button class="link-btn" :disabled="locked" @click="practice(letter.id)">
+            交付前复习<ArrowRight :size="15" />
+          </button>
+        </div>
+        <div v-if="!inspecting && letter.stage === 'READY' && writable && !temporary" class="trial">
           <strong>本次将创建并清理测试预约</strong>
           <p>请确认接入的是训练应用。仅使用本地反馈时不会调用模型。</p>
           <label v-if="!bundledDemo">
@@ -723,6 +744,10 @@ li.complete {
 }
 .hint {
   background: var(--canvas);
+}
+.practice {
+  justify-content: space-between;
+  font-size: 13px;
 }
 .warning {
   color: var(--warning);

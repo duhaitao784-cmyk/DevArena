@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.devarena.clienttask.ClientTaskService;
 import com.devarena.clienttask.DeliveryHistory;
+import com.devarena.clienttask.RegressionService;
 import com.devarena.project.dto.CreateProjectRequest;
 import com.devarena.project.dto.UpdateProjectRequest;
 import com.devarena.project.entity.Project;
@@ -31,10 +32,12 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
 
     @Autowired ClientTaskService service;
     @Autowired DeliveryHistory deliveries;
+    @Autowired RegressionService regressions;
 
     private String root;
     private String tasks;
     private String changes;
+    private String notebook;
     private long requirement;
 
     @BeforeEach
@@ -42,6 +45,7 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         root = "/api/v1/projects/" + project;
         tasks = root + "/client-tasks";
         changes = root + "/change-requests";
+        notebook = root + "/regressions";
     }
 
     private void confirmWindow() throws Exception {
@@ -724,6 +728,7 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         assertThat(stats.get("blocked").asInt()).isEqualTo(2);
         assertThat(stats.get("cleanupReviews").asInt()).isOne();
         assertThat(stats.get("issues").asInt()).isZero();
+        assertThat(read(notebook).get("items").isEmpty()).isTrue();
         assertThat(stats.get("evaluated").asInt()).isZero();
     }
 
@@ -752,6 +757,205 @@ class ClientTaskIT extends StudyRoomRunTestSupport {
         assertThat(review.at("/inspection/existingOrder").asString()).isEqualTo("FAILED");
         assertThat(review.at("/inspection/checks").valueStream().allMatch(
                 check -> check.get("status").asString().equals("PASSED"))).isTrue();
+        var book = read(notebook);
+        int calls = app.calls();
+        String target = notebook + "/" + book.at("/items/0/taskId").asLong() + "/OLD_ORDER/run";
+        var result = send(post(target).content(practiceBody(book)), 200);
+        assertThat(result.at("/status").asString()).isEqualTo("FAILED");
+        assertThat(result.at("/inspection/checks").isEmpty()).isTrue();
+        assertThat(app.calls()).isEqualTo(calls);
+        implement(10);
+        send(post(integration + "/check").content("{\"version\":3}"), 200);
+        var blocked = send(post(target).content(practiceBody(read(notebook))), 200);
+        assertThat(blocked.at("/status").asString()).isEqualTo("BLOCKED");
+        assertThat(blocked.at("/reason").asString()).contains("旧单样本");
+        assertThat(read(notebook).at("/items/0/state").asString()).isEqualTo("PENDING");
+    }
+
+    @Test
+    void inFlightPracticeExcludesDeliveryAndAcceptanceButAllowsAnApprovalToInvalidateIt() throws Exception {
+        String target = creationExercise();
+        String body = practiceBody(read(notebook));
+        var learner = learner(10, 10);
+        var gate = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        app.handle(exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/reservations")) {
+                gate.countDown();
+                try {
+                    if (!release.await(4, TimeUnit.SECONDS)) {
+                        throw new IOException("未及时放行");
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(ex);
+                }
+            }
+            proxy(exchange, learner).send(exchange);
+        });
+        var proposal = send(post(changes).content(json.writeValueAsBytes(Map.of(
+                "requirementId", requirement, "version", 3, "description", "改为 3 天", "kind", "CONSTRAINT",
+                "reason", "考前座位紧张", "impact", "缩短可订范围", "bookingWindowChange", Map.of(
+                        "baseChangeId", read(notebook).get("ruleChangeId"), "fromDays", 10, "toDays", 3)))), 201);
+        var task = latest("REWORK");
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var pending = pool.submit(() -> send(post(target + "/run").content(body), 200));
+            try {
+                assertThat(gate.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(read(target + "/runs").at("/0/status").asString()).isEqualTo("RUNNING");
+                error(request(), "REGRESSION_IN_PROGRESS");
+                error(post(target + "/run").content(body), "REGRESSION_IN_PROGRESS");
+                error(post(tasks + "/" + task.get("id").asLong() + "/deliver")
+                        .content(receipt(task.at("/lastDelivery/runId").asString())), "REGRESSION_IN_PROGRESS");
+                approve(proposal.get("id").asLong(), 3);
+            } finally {
+                release.countDown();
+            }
+            var result = pending.get();
+            assertThat(result.get("status").asString()).isEqualTo("BLOCKED");
+            assertThat(result.at("/inspection/cleanup/status").asString()).isEqualTo("VERIFIED");
+            assertThat(read(notebook).at("/items/0/action").asString()).contains("第 3 天");
+        }
+    }
+
+    private String practiceBody(JsonNode book) {
+        return json.writeValueAsString(Map.of("runId", UUID.randomUUID().toString(),
+                "integrationVersion", book.get("integrationVersion"), "ruleChangeId", book.get("ruleChangeId"),
+                "failedAttempt", book.at("/items/0/failed/attempt")));
+    }
+
+    private String creationExercise() throws Exception {
+        String path = ready(7);
+        var task = latest("READY");
+        assertThat(read(notebook).get("items").isEmpty()).isTrue();
+        send(post(path + "/deliver").content(receipt(task.get("deliveryRunId").asString())), 200);
+        return notebook + "/" + task.get("id").asLong() + "/LAST_CREATE";
+    }
+
+    @Test
+    void exercisesAreIndependentOfScoreDeliveryAndSavedAdviceAndFollowTheCurrentApproval() throws Exception {
+        var target = creationExercise();
+        var book = read(notebook);
+        var score = read(root + "/review/score");
+        var reports = read(history);
+        var letter = latest("REWORK");
+        assertThat(book.get("items")).hasSize(1);
+        assertThat(book.at("/items/0/state").asString()).isEqualTo("PENDING");
+        var advice = send(post(root + "/review/feedback").content("{}"), 200);
+        var saved = read(root + "/review/reports/latest");
+        assertThat(advice.at("/delivery/practice/check").asString()).isEqualTo("LAST_CREATE");
+        assertThat(advice.at("/delivery/practice/action")).isEqualTo(book.at("/items/0/action"));
+        var body = practiceBody(book);
+        var failed = send(post(target + "/run").content(body), 200);
+        assertThat(failed.get("status").asString()).isEqualTo("FAILED");
+        assertThat(failed.at("/inspection/checks")).hasSize(2);
+        assertThat(failed.at("/inspection/checks/1/code").asString()).isEqualTo("OUTSIDE_BOOKING_WINDOW");
+        assertThat(failed.at("/inspection/cleanup/status").asString()).isEqualTo("NOT_NEEDED");
+        int calls = app.calls();
+        assertThat(send(post(target + "/run").content(body), 200)).isEqualTo(failed);
+        assertThat(read(target + "/runs/" + failed.get("runId").asString())).isEqualTo(failed);
+        assertThat(read(notebook).at("/items/0/state").asString()).isEqualTo("REGRESSED");
+        var retry = send(post(root + "/review/feedback").content("{}"), 200);
+        assertThat(retry.at("/delivery/practice/state").asString()).isEqualTo("REGRESSED");
+        assertThat(retry.at("/delivery/question").asString()).contains("再次");
+        assertThat(app.calls()).isEqualTo(calls);
+
+        implement(10);
+        var passed = send(post(target + "/run").content(practiceBody(book)), 200);
+        assertThat(passed.get("status").asString()).isEqualTo("PASSED");
+        assertThat(passed.at("/inspection/cleanup/status").asString()).isEqualTo("VERIFIED");
+        assertThat(read(notebook).at("/items/0/state").asString()).isEqualTo("VERIFIED");
+        assertThat(read(target + "/runs?limit=1").get(0)).isEqualTo(passed);
+        assertThat(read(target + "/runs?before=2").get(0)).isEqualTo(failed);
+        assertThat(read(history)).isEqualTo(reports);
+        assertThat(latest("REWORK")).isEqualTo(letter);
+        assertThat(read(root + "/review/score")).isEqualTo(score);
+        var feedback = send(post(root + "/review/feedback").content("{}"), 200);
+        assertThat(feedback.at("/delivery/practice/state").asString()).isEqualTo("VERIFIED");
+        assertThat(feedback.at("/delivery/performance/totals/resolved").asInt()).isZero();
+        String delivery = tasks + "/" + letter.get("id").asLong() + "/deliver";
+        error(post(delivery).content(receipt(passed.get("runId").asString())), "CLIENT_TASK_CHANGED");
+        send(post(delivery).content(receipt(execute().get("runId").asString())), 200);
+        assertThat(read(notebook).at("/items/0/fixed/attempt").asInt()).isEqualTo(2);
+        approve(propose(latest("RECEIVED"), 3), 3);
+        var restored = read(notebook);
+        assertThat(restored.at("/items/0/state").asString()).isEqualTo("FIXED");
+        assertThat(restored.at("/items/0/toDays").asInt()).isEqualTo(10);
+        assertThat(restored.at("/items/0/action").asString()).contains("第 7 天");
+        assertThat(restored.at("/items/0/latest")).isEqualTo(passed);
+        error(post(target + "/run").content(practiceBody(book)), "ACCEPTANCE_RULE_CHANGED");
+        implement(7);
+        var now = send(post(target + "/run").content(practiceBody(restored)), 200);
+        assertThat(now.at("/inspection/checks/1/slot/date").asString()).isEqualTo("2030-06-08");
+        assertThat(now.at("/status").asString()).isEqualTo("PASSED");
+        assertThat(read(root + "/review/reports/" + saved.get("reportId").asString())).isEqualTo(saved);
+        send(post(integration + "/check").content("{\"version\":2}"), 200);
+        error(post(target + "/run").content(practiceBody(restored)), "INTEGRATION_VERSION_CONFLICT");
+        assertThat(read(notebook).at("/items/0/state").asString()).isEqualTo("FIXED");
+    }
+
+    @Test
+    void onlyRealFailuresCanRunAndTheOriginalEvidenceCannotBeSubstituted() throws Exception {
+        var target = creationExercise();
+        var book = read(notebook);
+        String body = practiceBody(book);
+        int before = app.calls();
+        for (String invalid : List.of(body + "{}", body.replace("}", ",\"ruleChangeId\":0}"),
+                body.replace("}", ",\"maxDaysAhead\":7}"), body.replace("}", ",\"mode\":\"LIVE\"}"),
+                body.replace("\"failedAttempt\":1", "\"failedAttempt\":\"1\""), body.replace("\"runId\":\"", "\"runId\":\"X"))) {
+            send(post(target + "/run").content(invalid), 400);
+        }
+        send(post(target + "/run?mode=DEMO").content(body), 400);
+        send(post(target.replace("LAST_CREATE", "LAST_QUERY") + "/run").content(body), 404);
+        send(post(target.replace("LAST_CREATE", "INVALID") + "/run").content(body), 404);
+        send(get(target + "/runs?limit=31"), 400);
+        send(get(target + "/runs?before=0"), 400);
+        assertThat(app.calls()).isEqualTo(before);
+        var first = send(post(target + "/run").content(body), 200);
+        var path = target + "/runs/" + first.get("runId").asString();
+        var other = projects.create(new CreateProjectRequest("另一家店", "study-room")).getId();
+        send(get(path.replace(root, "/api/v1/projects/" + other)), 404);
+        send(get(path.replace("LAST_CREATE", "LAST_QUERY")), 404);
+        String next = execute().get("runId").asString();
+        send(post(tasks + "/" + book.at("/items/0/taskId").asLong() + "/deliver").content(receipt(next)), 200);
+        var updated = read(notebook);
+        assertThat(updated.get("items")).hasSize(1);
+        assertThat(updated.at("/items/0/state").asString()).isEqualTo("PENDING");
+        assertThat(updated.at("/items/0/failed/attempt").asInt()).isEqualTo(2);
+        error(post(target + "/run").content(practiceBody(book)), "REGRESSION_CHANGED");
+        error(post(target + "/run").content(body.replace("\"failedAttempt\":1", "\"failedAttempt\":2")), "REGRESSION_CHANGED");
+        projects.update(project, new UpdateProjectRequest(null, Project.Status.ARCHIVED));
+        error(post(target + "/run").content(practiceBody(updated)), "PROJECT_ARCHIVED");
+        assertThat(read(notebook).get("unavailable").asString()).contains("归档");
+        assertThat(read(path)).isEqualTo(first);
+    }
+
+    @Test
+    void anUnconfirmedPracticeReturnsCleanupEvidenceAndRecoveryNeverRetriesTheBooking() throws Exception {
+        String target = creationExercise();
+        String body = practiceBody(read(notebook));
+        implement(10);
+        jdbc.execute("ALTER TABLE regression_run ADD CONSTRAINT test_refuse_practice CHECK (project_id <> "
+                + project + " OR status = 'RUNNING')");
+        int calls;
+        try {
+            var failure = send(post(target + "/run").content(body), 503);
+            assertThat(failure.get("code").asString()).isEqualTo("REGRESSION_SAVE_FAILED");
+            assertThat(failure.at("/receipt/inspection/cleanup/status").asString()).isEqualTo("VERIFIED");
+            calls = app.calls();
+            assertThat(send(post(target + "/run").content(body), 200).get("status").asString()).isEqualTo("RUNNING");
+            error(post(target + "/run").content(practiceBody(read(notebook))), "REGRESSION_CHANGED");
+        } finally {
+            jdbc.execute("ALTER TABLE regression_run DROP CONSTRAINT test_refuse_practice");
+            regressions.recover();
+        }
+        var result = read(target + "/runs").get(0);
+        assertThat(result.get("status").asString()).isEqualTo("BLOCKED");
+        assertThat(result.get("reason").asString()).contains("practice-" + result.get("runId").asString());
+        assertThat(app.calls()).isEqualTo(calls);
+        jdbc.update("UPDATE regression_run SET receipt = JSON_SET(receipt, '$.check', 'private-details') WHERE project_id = ?", project);
+        assertThat(send(get(notebook), 500).get("code").asString()).isEqualTo("REGRESSION_RECEIPT_INVALID");
+        assertThat(read(root + "/review/score").get("status").asString()).isNotBlank();
     }
 
     @Test

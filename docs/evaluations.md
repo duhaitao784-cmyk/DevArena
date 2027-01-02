@@ -69,7 +69,7 @@ Start-Process .\target\agent-evaluation\report.html
 
 评测不读写训练项目，不加入 `/executions` 的统计，也不会给普通聊天新增工具权限。即使没有启用 `mysql`，也可以评测需求分析员和项目评审员。若切换了场景目录，找不到内置场景的用例会记录 `SCENARIO_NOT_FOUND`。要验证真实 SQL、会话提交、采访游标和执行记录，另用 Docker 运行 [MySQL 集成测试](database.md)。
 
-[evaluations.http](../dev-arena-server/evaluations.http) 第 7 步用固定的[模拟项目证据](../dev-arena-server/src/main/java/com/devarena/evaluation/EvaluationReview.java)调用评分引擎和项目评审员，验证建议是否针对当前版本。给自己的项目生成评语请使用[项目评审接口](project-feedback.md)，它与固定用例评测独立。第 8 步使用固定的试订失败证据，核对[王经理的交付反馈](client-delivery.md)能解释实际问题，且没有误报通过。第 9 步检查修复后的项目评审。也可把 `caseId` 换为 `review-delivery-rework`，核对[交付表现](delivery-review.md)对两次评审的影响。评测不会访问学员应用或创建预约。
+[evaluations.http](../dev-arena-server/evaluations.http) 第 7 步用固定的[模拟项目证据](../dev-arena-server/src/main/java/com/devarena/evaluation/EvaluationReview.java)调用评分引擎和项目评审员，验证建议是否针对当前版本。给自己的项目生成评语请使用[项目评审接口](project-feedback.md)，它与固定用例评测独立。第 8 步使用固定的试订失败证据，核对[王经理的交付反馈](client-delivery.md)能解释实际问题，且没有误报通过。第 9 步检查修复后的项目评审。也可把 `caseId` 换为 `review-delivery-rework`，核对[交付表现](delivery-review.md)对两次评审的影响。这两条用例还会核对推荐的[回归练习](regression-practice.md)和练习状态。固定评测不会访问学员应用或创建预约。
 
 ## 可选的真实模型复测
 

@@ -2,9 +2,11 @@
 import { computed } from 'vue'
 import { ArrowRight, FileCheck2 } from '@lucide/vue'
 import type { ComparedReport } from '../api/reportComparison'
+import type { ReviewVisit } from '../projectReview'
+import DeliveryPractice from './DeliveryPractice.vue'
 
 const props = defineProps<{ from: ComparedReport; to: ComparedReport }>()
-const emit = defineEmits<{ report: [id: string] }>()
+const emit = defineEmits<{ report: [id: string]; visit: [target: ReviewVisit] }>()
 const sides = computed(() =>
   [props.from, props.to].map((report, index) => ({
     report,
@@ -20,7 +22,11 @@ const sides = computed(() =>
       <span class="muted small">以两次评审快照为准 · 不计入分差</span>
     </header>
     <div class="pair">
-      <section v-for="{ label, report, totals } in sides" :key="report.reportId">
+      <section
+        v-for="{ label, report, totals } in sides"
+        :key="report.reportId"
+        :aria-label="label + '交付表现'"
+      >
         <header class="ac-row">
           <h3>{{ label }}</h3>
           <button class="link-btn" @click="emit('report', report.reportId)">
@@ -41,6 +47,7 @@ const sides = computed(() =>
           </p>
           <p>{{ report.delivery.evidence }}</p>
           <p class="goal">{{ report.delivery.goal }}</p>
+          <DeliveryPractice :delivery="report.delivery" comparison @visit="emit('visit', $event)" />
         </template>
         <p v-else class="muted">这份评审未保存交付快照。</p>
       </section>

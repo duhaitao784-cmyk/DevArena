@@ -123,6 +123,7 @@ const advice = computed(() => {
         :from="result.from"
         :to="result.to"
         @report="emit('report', $event)"
+        @visit="emit('visit', $event)"
       />
       <ComparisonMetrics :result="result" @visit="emit('visit', $event)" @overview="emit('overview')" />
       <div class="panel practice">
